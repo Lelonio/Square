@@ -207,6 +207,35 @@ pub type PlayerResult = Result<(), Error>;
 /// can say what is actually heard. 0 before the first song.
 pub static PLAYING_KBPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// LOCAL PATCH: the format of the song playing now, as the app shows it
+/// ("OGG" for a stream, the file's own for a download or a local file).
+pub static PLAYING_CODEC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The format of each file-backed track loaded, by URI, read as it starts.
+static CODEC_OF: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// A file's format as the app shows it, from its extension.
+fn codec_of_path(path: &std::path::Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "m4a" | "mp4" | "aac" => "AAC".into(),
+        "ogg" | "oga" => "OGG".into(),
+        "" => "OGG".into(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+fn note_codec(uri: &SpotifyUri, path: &std::path::Path) {
+    if let Ok(mut known) = CODEC_OF.lock() {
+        let key = uri.to_string();
+        known.retain(|(k, _)| *k != key);
+        known.push((key, codec_of_path(path)));
+        if known.len() > 16 {
+            known.remove(0);
+        }
+    }
+}
+
 pub struct Player {
     commands: Option<mpsc::UnboundedSender<PlayerCommand>>,
     thread_handle: Option<thread::JoinHandle<()>>,
@@ -1591,6 +1620,7 @@ impl PlayerTrackLoader {
         let lookup = self.config.download_lookup.as_ref()?;
         let track_id: SpotifyId = track_uri.try_into().ok()?;
         let downloaded = lookup(&track_id)?;
+        note_codec(track_uri, &downloaded.path);
 
         let began = Instant::now();
 
@@ -2098,6 +2128,9 @@ impl PlayerTrackLoader {
         // LOCAL PATCH: the app's matches too; see local_file::set_app_files.
         let entry = self.local_file_lookup.path_for(&track_uri);
 
+        if let Some(path) = entry.as_ref() {
+            note_codec(&track_uri, path);
+        }
         let Some(path) = entry else {
             error!("Unable to find file path for local file <{track_uri}>");
             return None;
@@ -3359,6 +3392,17 @@ impl PlayerInternal {
             (loaded_track.bytes_per_second as u64 * 8 / 1000) as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let codec = CODEC_OF
+            .lock()
+            .ok()
+            .and_then(|known| {
+                let key = track_id.to_string();
+                known.iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())
+            })
+            .unwrap_or_else(|| "OGG".into());
+        if let Ok(mut playing) = PLAYING_CODEC.lock() {
+            *playing = codec;
+        }
         let audio_item = Box::new(loaded_track.audio_item.clone());
 
         self.send_event(PlayerEvent::TrackChanged { audio_item });

@@ -1083,7 +1083,13 @@ class PlaybackService : MediaLibraryService() {
         if (playerKind != PlayerKind.SPOTIFY) return
         scope.launch {
             kotlinx.coroutines.delay(600)
-            if (playerKind == PlayerKind.SPOTIFY) StreamQuality.librespot(NativeBridge.playingKbps)
+            if (playerKind == PlayerKind.SPOTIFY) {
+                StreamQuality.librespot(
+                    NativeBridge.playingKbps,
+                    downloadedHere(player.currentMediaItem?.mediaId),
+                    NativeBridge.playingCodec,
+                )
+            }
         }
     }
 

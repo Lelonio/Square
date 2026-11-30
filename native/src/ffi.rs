@@ -689,6 +689,19 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePla
     librespot_playback::player::PLAYING_KBPS.load(std::sync::atomic::Ordering::Relaxed) as jint
 }
 
+/// The format of the song playing, as shown: see `PLAYING_CODEC`.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlayingCodec(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let codec = librespot_playback::player::PLAYING_CODEC
+        .lock()
+        .map(|c| c.clone())
+        .unwrap_or_default();
+    env.new_string(codec).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 /// Keeps this device out of the account's device lists (Soloist plays here).
 #[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetConnectHidden(

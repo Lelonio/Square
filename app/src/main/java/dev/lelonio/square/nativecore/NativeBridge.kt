@@ -174,6 +174,9 @@ object NativeBridge {
     /** The bitrate, in kbit/s, of the song librespot plays now; 0 before the first. */
     val playingKbps: Int get() = runCatching { nativePlayingKbps() }.getOrDefault(0)
 
+    /** The format of the song librespot plays ("OGG", or a file's own: "AAC", "MP3"...). */
+    val playingCodec: String get() = runCatching { nativePlayingCodec() }.getOrNull().orEmpty()
+
     /**
      * Keeps the engine's Connect device out of the account's device lists:
      * with Soloist chosen, the phone is Soloist's device there, once. Takes
@@ -599,10 +602,12 @@ object NativeBridge {
     private external fun nativeSpircLost(): Boolean
     private external fun nativeIsSounding(): Boolean
     private external fun nativePlayingKbps(): Int
+    private external fun nativePlayingCodec(): String?
     private external fun nativeSetConnectHidden(hidden: Boolean)
     private external fun nativeSpclient(method: String, path: String, body: String): String
     private external fun nativeSetQuality(bitrateKbps: Int, crossfadeMs: Int)
     private external fun nativeSetNormalisation(on: Boolean, pregainDb: Float)
+    private external fun nativeSetKeepSounding(on: Boolean)
 
     private external fun nativeSetBitrate(bitrateKbps: Int)
     private external fun nativeSetTrimSilence(enabled: Boolean)
