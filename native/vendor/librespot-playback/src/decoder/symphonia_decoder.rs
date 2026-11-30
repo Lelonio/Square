@@ -66,9 +66,18 @@ impl SymphoniaDecoder {
             DecoderError::SymphoniaDecoder("Could not retrieve sample rate".into())
         })?;
 
-        let channels = decoder.codec_params().channels.ok_or_else(|| {
-            DecoderError::SymphoniaDecoder("Could not retrieve channel configuration".into())
-        })?;
+        // LOCAL PATCH: an AAC file whose decoder leaves the channels unsaid
+        // (an M4A from a YouTube download, stereo AAC-LC) was refused outright.
+        // The track's own word, and failing that stereo, which is what such a
+        // file is; the decoded frames say what they are either way.
+        let channels = decoder
+            .codec_params()
+            .channels
+            .or(track.codec_params.channels)
+            .unwrap_or_else(|| {
+                warn!("no channel configuration given, taking the file for stereo");
+                symphonia::core::audio::Channels::FRONT_LEFT | symphonia::core::audio::Channels::FRONT_RIGHT
+            });
         if channels.count() == 0 || channels.count() > NUM_CHANNELS as usize {
             return Err(DecoderError::SymphoniaDecoder(format!(
                 "Unsupported number of channels: {channels}"

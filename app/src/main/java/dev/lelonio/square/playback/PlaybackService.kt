@@ -208,7 +208,10 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItem?.mediaId ?: return
         val nextIndex = player.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return
         val next = player.getMediaItemAt(nextIndex).mediaId
-        if (next == current || (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:"))) return
+        if (next == current) return
+        if (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(next)
+        ) return
         val target = if (downloadedHere(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
         if (target == playerKind) return
         val duration = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: return
@@ -1103,7 +1106,9 @@ class PlaybackService : MediaLibraryService() {
         if (System.currentTimeMillis() - handedOverAt < HANDOVER_SETTLE_MS) return
         if (dev.lelonio.square.playback.OfflineMode.active.value) return
         val uri = item?.mediaId ?: return
-        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:")) return
+        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(uri)
+        ) return
         // Soloist's player just built shows the account's song, which may be
         // librespot's own: handed back on it, a song tapped for Soloist went
         // to librespot with the old queue.
@@ -1196,6 +1201,9 @@ class PlaybackService : MediaLibraryService() {
     private fun downloadedHere(uri: String?): Boolean {
         // A plain URI, or the car's browse id, whose last part is the song.
         val track = uri?.substringAfterLast('/')?.takeIf { it.startsWith("spotify:") } ?: return false
+        // A local file of a playlist: librespot plays it from the phone's
+        // copy, Soloist cannot play it at all.
+        if (dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(track)) return true
         return runCatching { container.downloads.isDownloaded(track) }.getOrDefault(false)
     }
 
