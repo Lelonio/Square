@@ -738,6 +738,16 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
     });
 }
 
+/// See `engine::set_keep_sounding`.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetKeepSounding(
+    _env: JNIEnv,
+    _class: JClass,
+    on: jboolean,
+) {
+    engine::set_keep_sounding(on == JNI_TRUE);
+}
+
 /// Changes the quality asked for from the next track on, with no rebuild.
 #[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetBitrate(

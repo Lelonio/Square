@@ -208,6 +208,13 @@ object NativeBridge {
     fun setNormalisation(on: Boolean, pregainDb: Float) = nativeSetNormalisation(on, pregainDb)
 
     /**
+     * Whether the song playing goes on after the account's playback leaves
+     * this device, neither stopped nor moved on, for a handover to Soloist to
+     * dissolve into: the app fades it out and pauses it.
+     */
+    fun setKeepSounding(on: Boolean) = runCatching { nativeSetKeepSounding(on) }.getOrDefault(Unit)
+
+    /**
      * Changes the quality asked for from the next track on.
      *
      * Unlike [setQuality] this rebuilds nothing: the bitrate is only read while

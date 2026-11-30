@@ -1114,6 +1114,12 @@ impl SpircTask {
                 // announcement and the skip belong to the same one. The current
                 // track can: once the queue has moved, an announcement about
                 // the song it moved off is news about the past.
+                // LOCAL PATCH: not while handed to Soloist; see KEEP_SOUNDING.
+                if crate::KEEP_SOUNDING.load(Ordering::SeqCst) {
+                    debug!("<{track_id}> ending while handed over, not moving on");
+                    return Ok(());
+                }
+
                 let ended = track_id.to_string();
                 let current = self.connect_state.current_track(|t| t.uri.clone());
                 if !ended.is_empty() && !current.is_empty() && ended != current {
@@ -1372,7 +1378,11 @@ impl SpircTask {
                 info!("device became inactive");
                 // LOCAL PATCH: silence the local player immediately before any
                 // network disconnect PUT so a transfer never leaves audio playing.
-                self.handle_stop();
+                // LOCAL PATCH: except a song handed over to dissolve into the
+                // next device's; see KEEP_SOUNDING.
+                if !crate::KEEP_SOUNDING.load(Ordering::SeqCst) {
+                    self.handle_stop();
+                }
                 self.handle_disconnect().await?;
             } else if self.connect_state.is_active() {
                 // fixme: workaround fix, because of missing information why it behaves like it does

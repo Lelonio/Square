@@ -168,10 +168,23 @@ class LibrespotPlayer(
         onResume = { engine("play") { NativeBridge.play() } },
         onDuck = ::applyDuck,
         pauseOnLoss = {
-            (context.applicationContext as? dev.lelonio.square.SquareApplication)
+            !parked && (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
         },
     )
+
+    /**
+     * Kept behind another of this app's players (Soloist), its song playing
+     * on until that one is heard and then faded out by the service: the focus
+     * the other one takes is no one else's, and pausing on it cut the song off
+     * where the handover meant to dissolve it.
+     */
+    @Volatile
+    var parked = false
+        set(value) {
+            field = value
+            NativeBridge.setKeepSounding(value)
+        }
 
     /** Volume before ducking, so it can be put back exactly. */
     private var volumeBeforeDuck: Int? = null

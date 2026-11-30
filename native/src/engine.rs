@@ -1111,6 +1111,12 @@ static PREGAIN_CENTI_DB: std::sync::atomic::AtomicI32 = std::sync::atomic::Atomi
 /// target it brings songs to. What the next player is built with: fixed for
 /// a player's life, like the crossfade, so a change while one runs is heard
 /// once the caller has it built again (see [`set_quality`]).
+/// Whether the song playing goes on after the account's playback leaves this
+/// device, for the app to fade out: see `librespot_connect::KEEP_SOUNDING`.
+pub fn set_keep_sounding(on: bool) {
+    librespot_connect::KEEP_SOUNDING.store(on, Ordering::SeqCst);
+}
+
 pub fn set_normalisation(on: bool, pregain_db: f64) -> EngineResult<()> {
     let centi = (pregain_db * 100.0).round() as i32;
     let was_on = NORMALISATION.swap(on, Ordering::SeqCst);

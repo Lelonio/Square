@@ -1185,9 +1185,19 @@ class PlaybackService : MediaLibraryService() {
             dev.lelonio.square.playback.soloist.SoloistAudio.sounding.first { it != heardBefore }
         }
         val parked = parkedSpotify ?: return
-        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) return
-        audioOutput.fadeOutThen(HANDOVER_FADE_MS) {
-            scope.launch { if (parkedSpotify === parked) runCatching { parked.playWhenReady = false } }
+        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) {
+            parked.parked = false
+            return
+        }
+        // Over the listener's crossfade: the song left behind dissolves into
+        // Soloist's as one song into the next.
+        val fade = dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
+            .takeIf { it > 0 } ?: HANDOVER_FADE_MS
+        audioOutput.fadeOutThen(fade) {
+            scope.launch {
+                if (parkedSpotify === parked) runCatching { parked.playWhenReady = false }
+                parked.parked = false
+            }
         }
     }
 
@@ -1467,6 +1477,9 @@ class PlaybackService : MediaLibraryService() {
             // heard: see [handOver].
             if (!(keepSounding && librespot != null)) runCatching { player.playWhenReady = false }
             if (librespot != null) {
+                // Playing on under Soloist until it is heard: Soloist taking
+                // the audio focus is no reason to stop it there and then.
+                librespot?.parked = true
                 parkedSpotify = librespot
                 librespot = null
             } else {
@@ -1504,6 +1517,7 @@ class PlaybackService : MediaLibraryService() {
             runCatching { player.release() }
             releasing = false
             parkedSpotify = null
+            parked.parked = false
             librespot = parked
             playerKind = kind
             player = parked
@@ -1519,6 +1533,7 @@ class PlaybackService : MediaLibraryService() {
         // no place in it.
         parkedSpotify?.let { stale ->
             parkedSpotify = null
+            stale.parked = false
             runCatching { stale.release() }
             engineStarted = false
         }
