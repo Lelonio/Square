@@ -136,7 +136,15 @@ class LibrespotPlayer(
                 if (generation != queueLoadGeneration) return@engine
                 if (takeOver && !OfflineMode.active.value) {
                     runCatching {
-                        if (NativeBridge.playbackElsewhere) NativeBridge.takeOver()
+                        if (NativeBridge.playbackElsewhere) {
+                            android.util.Log.i("SquarePlayer", "taking playback back for this device")
+                            NativeBridge.takeOver()
+                            // Activate is handled by Spirc's own loop: loaded
+                            // before it is, the queue was refused as one for
+                            // a device not playing, and the song never began.
+                            val until = System.currentTimeMillis() + TAKE_OVER_WAIT_MS
+                            while (NativeBridge.playbackElsewhere && System.currentTimeMillis() < until) Thread.sleep(25)
+                        }
                     }.onFailure { android.util.Log.w("SquarePlayer", "could not take over", it) }
                 }
                 if (generation != queueLoadGeneration) return@engine
@@ -2184,6 +2192,10 @@ class LibrespotPlayer(
 
         /** Confirmation can arrive after a slow track fetch. */
         const val TRACK_CONFIRM_MS = 30_000L
+
+        /** How long a load waits for this device to be active after taking playback back. */
+        const val TAKE_OVER_WAIT_MS = 1_500L
+
         const val SEEK_CONFIRM_MS = 2_000L
 
         /** Steps of another device's volume on the phone's keys, as Spotify's app has it. */
