@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import dev.lelonio.square.data.LocalLibrary
 import dev.lelonio.square.data.LyricLine
+import dev.lelonio.square.data.LyricWord
 import dev.lelonio.square.data.Lyrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -254,9 +255,15 @@ object LocalLyrics {
      *
      * A line may carry several times, for a chorus written out once, and the
      * file may say `[offset:+250]` to move every line; both are honoured.
+     *
+     * Enhanced LRC times each word too, `[00:12.00]<00:12.00>So <00:12.40>close`
+     * (some editors write the word times in square brackets instead): those
+     * become the line's words, each lasting until the next time, so a file
+     * timed word by word is sung word by word rather than shown with its
+     * times in it.
      */
     internal fun parse(raw: String): Lyrics? {
-        val text = raw.removePrefix("﻿")
+        val text = raw.removePrefix("\uFEFF")
         val offset = OFFSET.find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val timed = text.lines().flatMap { line ->
             val stamps = STAMP.findAll(line).toList()
@@ -266,15 +273,64 @@ object LocalLyrics {
                 if (kept.isEmpty() || match.range.first == kept.last().range.last + 1) kept += match
                 kept
             }
-            val words = line.substring(leading.last().range.last + 1).trim()
+            val rest = line.substring(leading.last().range.last + 1)
+            val inline = WORD_STAMP.findAll(rest).toList()
+            val first = msOf(leading.first())
+            // The words with their own times, as written for the first of the
+            // line's times; a repeat of the line moves them with it.
+            val words = mutableListOf<LyricWord>()
+            val sung = if (inline.isEmpty()) {
+                rest.trim()
+            } else {
+                inline.forEachIndexed { i, stamp ->
+                    val end = inline.getOrNull(i + 1)
+                    val piece = rest.substring(stamp.range.last + 1, end?.range?.first ?: rest.length).trim()
+                    if (piece.isEmpty()) return@forEachIndexed
+                    val start = msOf(stamp)
+                    // The last word, with no time after it, lasts until the
+                    // next line; see below.
+                    words += LyricWord(start, end?.let(::msOf) ?: -1L, piece)
+                }
+                (rest.substring(0, inline.first().range.first) +
+                    inline.indices.joinToString("") { i ->
+                        rest.substring(inline[i].range.last + 1, inline.getOrNull(i + 1)?.range?.first ?: rest.length)
+                    }).replace(SPACES, " ").trim()
+            }
             leading.map { match ->
-                val (minutes, seconds, fraction) = match.destructured
-                val ms = minutes.toLong() * 60_000 + seconds.toLong() * 1_000 +
-                    fraction.padEnd(3, '0').take(3).toLong()
+                val ms = msOf(match)
+                val shift = ms - first - offset
                 // A positive offset in LRC means the words come sooner.
-                LyricLine(startTimeMs = (ms - offset).coerceAtLeast(0), text = words)
+                LyricLine(
+                    startTimeMs = (ms - offset).coerceAtLeast(0),
+                    text = sung,
+                    words = words.map { w ->
+                        LyricWord(
+                            (w.startMs + shift).coerceAtLeast(0),
+                            if (w.endMs < 0) -1L else (w.endMs + shift).coerceAtLeast(0),
+                            w.text,
+                        )
+                    },
+                )
             }
         }.sortedBy { it.startTimeMs }
+            .let { lines ->
+                // A line's last word ends where the next line begins, and not
+                // much later than it started when that is far off.
+                lines.mapIndexed { i, line ->
+                    if (line.words.none { it.endMs < 0 }) return@mapIndexed line
+                    val next = lines.getOrNull(i + 1)?.startTimeMs
+                    line.copy(
+                        words = line.words.map { w ->
+                            if (w.endMs >= 0) {
+                                w
+                            } else {
+                                val until = w.startMs + LAST_WORD_MAX_MS
+                                w.copy(endMs = next?.coerceIn(w.startMs, until) ?: until)
+                            }
+                        },
+                    )
+                }
+            }
         if (timed.isNotEmpty()) return Lyrics(timed, synced = true)
         val plain = text.lines()
             .filterNot { TAG.matches(it.trim()) }
@@ -286,6 +342,18 @@ object LocalLyrics {
     }
 
     private val STAMP = Regex("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+
+    /** A word's time in enhanced LRC: `<mm:ss.xx>`, or the same in square brackets. */
+    private val WORD_STAMP = Regex("[<\\[](\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?[>\\]]")
+    private val SPACES = Regex("\\s+")
+
+    /** How long the last word of a line may last with nothing after it to end it. */
+    private const val LAST_WORD_MAX_MS = 3_000L
+
+    private fun msOf(match: MatchResult): Long {
+        val (minutes, seconds, fraction) = match.destructured
+        return minutes.toLong() * 60_000 + seconds.toLong() * 1_000 + fraction.padEnd(3, '0').take(3).toLong()
+    }
     private val OFFSET = Regex("\\[offset:\\s*([+-]?\\d+)\\s*]", RegexOption.IGNORE_CASE)
     private val TAG = Regex("\\[[a-zA-Z]+:.*]")
 

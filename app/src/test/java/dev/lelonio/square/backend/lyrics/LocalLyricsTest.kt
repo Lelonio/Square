@@ -14,6 +14,35 @@ import java.nio.ByteOrder
 
 class LocalLyricsTest {
 
+    @Test fun readsEnhancedLrcWordByWord() {
+        val lyrics = LocalLyrics.parse(
+            """
+            [00:12.00]<00:12.00>So <00:12.40>close <00:13.10>now<00:14.00>
+            [00:15.00]<00:15.00>Again <00:15.80>here
+            [00:20.00]Plain line
+            """.trimIndent(),
+        )!!
+        assertTrue(lyrics.synced)
+        assertEquals(listOf("So close now", "Again here", "Plain line"), lyrics.lines.map { it.text })
+        assertEquals(
+            listOf(
+                dev.lelonio.square.data.LyricWord(12_000, 12_400, "So"),
+                dev.lelonio.square.data.LyricWord(12_400, 13_100, "close"),
+                dev.lelonio.square.data.LyricWord(13_100, 14_000, "now"),
+            ),
+            lyrics.lines[0].words,
+        )
+        // The last word, with no time after it, ends at the next line.
+        assertEquals(15_800L to 18_800L, lyrics.lines[1].words.last().let { it.startMs to it.endMs })
+        assertTrue(lyrics.lines[2].words.isEmpty())
+    }
+
+    @Test fun readsWordTimesInSquareBrackets() {
+        val lyrics = LocalLyrics.parse("[00:01.00]One [00:01.50]two [00:02.00]three")!!
+        assertEquals("One two three", lyrics.lines.single().text)
+        assertEquals(listOf("two", "three"), lyrics.lines.single().words.map { it.text })
+    }
+
     @Test fun readsTimedLinesRepeatedStampsAndOffset() {
         val lyrics = LocalLyrics.parse(
             """
