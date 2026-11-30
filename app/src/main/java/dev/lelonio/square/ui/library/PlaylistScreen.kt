@@ -1430,14 +1430,18 @@ fun PlaylistScreen(
         }
 
         if (!isArtist) {
-        GlassCapsule(
+        // Round buttons of their own in upstream's blend group, as the
+        // library's header has them: a pressed one swells into its neighbour
+        // and the two melt like drops. As the page scrolls shut, the keep and
+        // the dots shrink away into the search between them.
+        dev.lelonio.square.ui.glass.GlassBlendGroup(
             backdrop = pageBackdrop,
             modifier = Modifier
                 .padding(top = contentPadding.calculateTopPadding() + 8.dp, end = 14.dp)
                 .align(Alignment.TopEnd)
                 // Gone by the time the field is a third open, and faded before
                 // that. Out of the layout rather than merely invisible: an
-                // invisible capsule still takes every touch aimed at the field.
+                // invisible group still takes every touch aimed at the field.
                 .graphicsLayer { alpha = (1f - readSearch() / 0.3f).coerceIn(0f, 1f) }
                 .layout { measurable, constraints ->
                     if (readSearch() >= 0.3f) {
@@ -1448,13 +1452,15 @@ fun PlaylistScreen(
                     }
                 },
         ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val keep = { (1f - collapseFraction() / SLOT_TRAVEL).coerceIn(0f, 1f) }
             // Keeping the page, first in the row — where the reference puts the
             // one action that changes what your library holds, apart from the
             // controls that only start the music. Absent while the answer is
             // unknown and on the pages the question does not apply to.
             if (state.saved != null && state.kind != MainViewModel.DetailKind.SHOW) {
-                CollapsingSlot(collapseFraction) {
-                CapsuleAction(
+                HeaderAction(
+                    backdrop = pageBackdrop,
                     tint = chromeInk,
                     icon = if (state.saved) {
                         PhosphorIcons.Bold.Check
@@ -1465,9 +1471,9 @@ fun PlaylistScreen(
                         if (state.saved) R.string.remove_from_library else R.string.add_to_library,
                     ),
                     onClick = onToggleSaved,
+                    keep = keep,
+                    gapAfter = true,
                 )
-                }
-                CollapsingSlot(collapseFraction) { CapsuleDivider() }
             }
             // Filtering the list, where the link used to be.
             //
@@ -1476,7 +1482,8 @@ fun PlaylistScreen(
             // the page is open, and the reference gives that the place next to
             // the page's other actions. Sharing moved under the dots, which is
             // where the rest of a page's occasional business already lives.
-            CapsuleAction(
+            HeaderAction(
+                backdrop = pageBackdrop,
                 icon = if (searching) {
                     PhosphorIcons.Bold.X
                 } else {
@@ -1488,16 +1495,19 @@ fun PlaylistScreen(
                     if (!searching) query = ""
                 },
                 tint = chromeInk,
+                // Stays, so its gap goes with the dots after it.
+                gapAfter = true,
+                gapKeep = keep,
             )
-            CollapsingSlot(collapseFraction) { CapsuleDivider() }
-            CollapsingSlot(collapseFraction) {
-                CapsuleAction(
-                    icon = PhosphorIcons.Bold.DotsThree,
-                    description = stringResource(R.string.more),
-                    onClick = onMenu,
-                    tint = chromeInk,
-                )
-            }
+            HeaderAction(
+                backdrop = pageBackdrop,
+                icon = PhosphorIcons.Bold.DotsThree,
+                description = stringResource(R.string.more),
+                onClick = onMenu,
+                tint = chromeInk,
+                keep = keep,
+            )
+        }
         }
         }
 
@@ -1899,54 +1909,6 @@ private fun Modifier.growingFromEnd(progress: () -> Float, from: Dp): Modifier =
         )
         layout(full, placeable.height) { placeable.place(full - width, 0) }
     }
-
-/**
- * A part of the header's capsule that leaves once the page is scrolled.
- *
- * Back and search stay for the whole of the page — one is how you leave and the
- * other is how you find a song in a list too long to read. Keeping the record
- * and the rest of its business are things you do while looking at the top of
- * the page, so they go with the top of the page.
- *
- * Faded *and* taken out of the layout. Alpha alone leaves an invisible control
- * still taking every touch that lands on it, and leaves the capsule the width
- * of three buttons with one button in it.
- *
- * The width goes continuously, which is the whole of the motion. It used to be
- * a switch — full width while the icons faded, then nothing on the frame the
- * travel finished — so the capsule spent the scroll as wide as three buttons
- * with one visible in it and then jumped to a circle. The pane is a piece of
- * glass, and a piece of glass that changes size in one frame reads as two
- * different controls.
- *
- * Both ends over the first [SLOT_TRAVEL] of the header's own travel, the way
- * the bottom bar folds: the part that stops being readable first is the part
- * that goes first, and the capsule has finished closing well before the header
- * has. What is left of the box is cropped from both sides, so the icon is
- * squeezed out of the middle rather than sliding into its neighbour.
- */
-@Composable
-private fun CollapsingSlot(collapse: () -> Float, content: @Composable () -> Unit) {
-    val keep = { (1f - collapse() / SLOT_TRAVEL).coerceIn(0f, 1f) }
-    Box(
-        Modifier
-            .graphicsLayer { alpha = keep() }
-            .clipToBounds()
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                val width = (placeable.width * keep()).roundToInt()
-                if (width <= 0) {
-                    layout(0, 0) {}
-                } else {
-                    layout(width, placeable.height) {
-                        placeable.place((width - placeable.width) / 2, 0)
-                    }
-                }
-            },
-    ) {
-        content()
-    }
-}
 
 /** How much of the header's travel a departing capsule slot uses up. */
 private const val SLOT_TRAVEL = 0.45f
@@ -2499,61 +2461,64 @@ private fun Modifier.heroCollapse(
  * the pane is a shade lighter than what it lies on, and a bright rim where the
  * light would catch it.
  */
-/** The hairline between two actions in the capsule above. */
-@Composable
-private fun CapsuleDivider() {
-    Box(
-        Modifier
-            .height(20.dp)
-            .width(1.dp)
-            .background(Color.White.copy(alpha = 0.22f)),
-    )
-}
+/** The gap between two of the header's round buttons, as in the library. */
+private val HEADER_ACTION_GAP = 8.dp
 
+/**
+ * One of the round glass buttons at the top right of a page.
+ *
+ * [keep] shrinks it whole, glass and all, as the page scrolls shut: the blend
+ * group draws the glass from where the button is laid out, so it is the
+ * layout that shrinks, not a picture of it. [gapAfter] puts the library's gap
+ * after it, shrinking with [gapKeep] (or [keep]) too.
+ */
 @Composable
-private fun GlassCapsule(
+private fun HeaderAction(
     backdrop: Backdrop,
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(percent = 50)
-    Row(
-        modifier
-            .height(42.dp)
-            .clip(shape)
-            .liquidGlass(
-                config = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current,
-                shape = shape,
-                blurRadiusDp = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.blurRadius,
-                ownBackdrop = backdrop,
-            )
-            // The rim comes with the material now; this is the drawn edge that
-            // separates the two halves' pane from the artwork behind it.
-            .border(0.6.dp, Color.White.copy(alpha = 0.30f), shape),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}
-
-/** One half of [GlassCapsule], sized so the two halves are the same target. */
-@Composable
-private fun CapsuleAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     onClick: () -> Unit,
     tint: Color = Color.White,
+    keep: () -> Float = { 1f },
+    gapAfter: Boolean = false,
+    gapKeep: () -> Float = keep,
 ) {
-    Box(
-        Modifier
-            .size(width = 46.dp, height = 42.dp)
-            .pressable(onClick, pressedScale = 0.92f),
-        contentAlignment = Alignment.Center,
+    LiquidButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        modifier = Modifier.layout { measurable, constraints ->
+            val full = 42.dp.roundToPx()
+            val k = keep()
+            val side = (full * k).roundToInt()
+            val gap = if (gapAfter) (HEADER_ACTION_GAP.toPx() * gapKeep()).roundToInt() else 0
+            if (side <= 0) {
+                // Placed at nothing rather than left out: the blend group
+                // draws from the last place a button was laid out, and one
+                // that is simply dropped leaves a speck of glass behind.
+                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(0, 0))
+                layout(gap, full) { placeable.place(0, full / 2) }
+            } else {
+                val placeable = measurable.measure(
+                    androidx.compose.ui.unit.Constraints.fixed(side, side),
+                )
+                layout(side + gap, full) { placeable.place(0, (full - side) / 2) }
+            }
+        },
+        contentHeight = 42.dp,
+        contentPadding = 0.dp,
     ) {
         Icon(
             icon,
             contentDescription = description,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer {
+                    val k = keep()
+                    alpha = k
+                    scaleX = k
+                    scaleY = k
+                },
         )
     }
 }
@@ -2628,8 +2593,8 @@ private fun CircleAction(
     LiquidButton(
         onClick = onClick,
         backdrop = backdrop,
-        // See GlassCapsule: over the page's flat colour the refraction has
-        // nothing to bend, and only the film and the rim say this is glass.
+        // Over the page's flat colour the refraction has nothing to bend,
+        // and only the film and the rim say this is glass.
         modifier = Modifier.size(size),
         // A film of its own over the glass. The reference's round controls
         // read as pale discs against the photograph rather than as holes cut
