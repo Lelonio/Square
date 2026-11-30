@@ -208,7 +208,10 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItem?.mediaId ?: return
         val nextIndex = player.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return
         val next = player.getMediaItemAt(nextIndex).mediaId
-        if (next == current || (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:"))) return
+        if (next == current) return
+        if (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(next)
+        ) return
         val target = if (downloadedHere(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
         if (target == playerKind) return
         val duration = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: return
@@ -440,6 +443,13 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var quality: dev.lelonio.square.data.QualityStore
     private lateinit var crossfade: dev.lelonio.square.data.CrossfadeStore
     private var saveJob: Job? = null
+
+    /** The debounced save waiting to be made; see [scheduleSavePlayback]. */
+    private var pendingSave: Job? = null
+
+    /** Which snapshot is the newest, so an older one never lands on top of it. */
+    private val saveGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val saveLock = Any()
 
     private val playbackHost = object : dev.lelonio.square.backend.PlaybackHost {
         override val context get() = this@PlaybackService
@@ -1073,7 +1083,13 @@ class PlaybackService : MediaLibraryService() {
         if (playerKind != PlayerKind.SPOTIFY) return
         scope.launch {
             kotlinx.coroutines.delay(600)
-            if (playerKind == PlayerKind.SPOTIFY) StreamQuality.librespot(NativeBridge.playingKbps)
+            if (playerKind == PlayerKind.SPOTIFY) {
+                StreamQuality.librespot(
+                    NativeBridge.playingKbps,
+                    downloadedHere(player.currentMediaItem?.mediaId),
+                    NativeBridge.playingCodec,
+                )
+            }
         }
     }
 
@@ -1096,7 +1112,9 @@ class PlaybackService : MediaLibraryService() {
         if (System.currentTimeMillis() - handedOverAt < HANDOVER_SETTLE_MS) return
         if (dev.lelonio.square.playback.OfflineMode.active.value) return
         val uri = item?.mediaId ?: return
-        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:")) return
+        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(uri)
+        ) return
         // Soloist's player just built shows the account's song, which may be
         // librespot's own: handed back on it, a song tapped for Soloist went
         // to librespot with the old queue.
@@ -1167,9 +1185,19 @@ class PlaybackService : MediaLibraryService() {
             dev.lelonio.square.playback.soloist.SoloistAudio.sounding.first { it != heardBefore }
         }
         val parked = parkedSpotify ?: return
-        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) return
-        audioOutput.fadeOutThen(HANDOVER_FADE_MS) {
-            scope.launch { if (parkedSpotify === parked) runCatching { parked.playWhenReady = false } }
+        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) {
+            parked.parked = false
+            return
+        }
+        // Over the listener's crossfade: the song left behind dissolves into
+        // Soloist's as one song into the next.
+        val fade = dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
+            .takeIf { it > 0 } ?: HANDOVER_FADE_MS
+        audioOutput.fadeOutThen(fade) {
+            scope.launch {
+                if (parkedSpotify === parked) runCatching { parked.playWhenReady = false }
+                parked.parked = false
+            }
         }
     }
 
@@ -1189,6 +1217,9 @@ class PlaybackService : MediaLibraryService() {
     private fun downloadedHere(uri: String?): Boolean {
         // A plain URI, or the car's browse id, whose last part is the song.
         val track = uri?.substringAfterLast('/')?.takeIf { it.startsWith("spotify:") } ?: return false
+        // A local file of a playlist: librespot plays it from the phone's
+        // copy, Soloist cannot play it at all.
+        if (dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(track)) return true
         return runCatching { container.downloads.isDownloaded(track) }.getOrDefault(false)
     }
 
@@ -1401,6 +1432,7 @@ class PlaybackService : MediaLibraryService() {
         // the first act of restoring a queue was deleting it.
         if (player.mediaItemCount > 0) runCatching { savePlayback() }
         saveJob?.cancel()
+        pendingSave?.cancel()
 
         // The engine goes only when another *service* takes over.
         //
@@ -1445,6 +1477,9 @@ class PlaybackService : MediaLibraryService() {
             // heard: see [handOver].
             if (!(keepSounding && librespot != null)) runCatching { player.playWhenReady = false }
             if (librespot != null) {
+                // Playing on under Soloist until it is heard: Soloist taking
+                // the audio focus is no reason to stop it there and then.
+                librespot?.parked = true
                 parkedSpotify = librespot
                 librespot = null
             } else {
@@ -1482,6 +1517,7 @@ class PlaybackService : MediaLibraryService() {
             runCatching { player.release() }
             releasing = false
             parkedSpotify = null
+            parked.parked = false
             librespot = parked
             playerKind = kind
             player = parked
@@ -1497,6 +1533,7 @@ class PlaybackService : MediaLibraryService() {
         // no place in it.
         parkedSpotify?.let { stale ->
             parkedSpotify = null
+            stale.parked = false
             runCatching { stale.release() }
             engineStarted = false
         }
@@ -2121,7 +2158,7 @@ class PlaybackService : MediaLibraryService() {
                         androidx.media3.common.Player.EVENT_REPEAT_MODE_CHANGED,
                     )
                 ) {
-                    savePlayback()
+                    scheduleSavePlayback()
                     recordEpisode()
                 }
             }
@@ -2146,7 +2183,7 @@ class PlaybackService : MediaLibraryService() {
             while (true) {
                 delay(SAVE_INTERVAL_MS)
                 if (player.isPlaying) {
-                    savePlayback()
+                    scheduleSavePlayback()
                     recordEpisode()
                 }
             }
@@ -2267,13 +2304,6 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /**
-     * Snapshots the queue.
-     *
-     * Read from [PlayQueue] rather than through the Media3 timeline because only
-     * the queue knows the pre-shuffle order and the permutation on top of it;
-     * the timeline exposes just the current sequence.
-     */
     /** What was playing at the last transition, for marking it heard; see observeForSaving. */
     private var episodePlaying: String? = null
 
@@ -2293,8 +2323,56 @@ class PlaybackService : MediaLibraryService() {
      */
     private var releasing = false
 
+    /**
+     * Saves shortly after the last change rather than on every one: a skip fires
+     * several events, and serialising the whole queue for each of them stalled
+     * the main thread. The snapshot is read here, on the player's thread; the
+     * encoding and the write happen off it.
+     */
+    private fun scheduleSavePlayback() {
+        if (releasing) return
+        val source = player
+        pendingSave?.cancel()
+        pendingSave = scope.launch {
+            delay(SAVE_DEBOUNCE_MS)
+            // Swapped since: the new player may not have its queue yet, and
+            // saving it empty would clear the one it is about to restore.
+            if (player !== source) return@launch
+            val snapshot = playbackSnapshot() ?: return@launch
+            val generation = saveGeneration.incrementAndGet()
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                runCatching { writeSnapshot(snapshot, generation) }
+                    .onFailure { android.util.Log.w(TAG, "queue not saved: $it") }
+            }
+        }
+    }
+
+    /**
+     * Saves before returning, for when what comes next reads the store or may be
+     * the end of the process.
+     */
     private fun savePlayback() {
         if (releasing) return
+        pendingSave?.cancel()
+        val snapshot = playbackSnapshot() ?: return
+        writeSnapshot(snapshot, saveGeneration.incrementAndGet())
+    }
+
+    private fun writeSnapshot(snapshot: SavedPlayback, generation: Long) {
+        synchronized(saveLock) {
+            // An empty queue clears the store; see PlaybackStore.save.
+            if (generation == saveGeneration.get()) playbackStore.save(snapshot)
+        }
+    }
+
+    /**
+     * Snapshots the queue; null when what is saved is to be left alone.
+     *
+     * Read from [PlayQueue] rather than through the Media3 timeline because only
+     * the queue knows the pre-shuffle order and the permutation on top of it;
+     * the timeline exposes just the current sequence.
+     */
+    private fun playbackSnapshot(): SavedPlayback? {
         // A backend with no PlayQueue behind it — the YouTube one — is saved off
         // the Media3 timeline instead. That loses the pre-shuffle order, which
         // only librespot's queue knows, so a shuffled queue comes back in the
@@ -2305,28 +2383,26 @@ class PlaybackService : MediaLibraryService() {
         // A video in front of Soloist: what was saved as it came on is Soloist's
         // queue, the one to go back to; the parked engine's would overwrite it
         // with the queue from before Soloist played.
-        if (playerKind == PlayerKind.VIDEO && soloistWanted()) return
+        if (playerKind == PlayerKind.VIDEO && soloistWanted()) return null
         val queue = queue.takeIf { playerKind != PlayerKind.SOLOIST && playerKind != PlayerKind.SPOTIFY_WEB }
-            ?: return saveTimeline()
-        if (queue.items.isEmpty()) {
-            playbackStore.clear()
-            return
-        }
+            ?: return timelineSnapshot()
+        if (queue.items.isEmpty()) return emptySnapshot()
 
-        playbackStore.save(
-            SavedPlayback(
-                tracks = queue.originalTracks.map(::toCatalogTrack),
-                shuffleOrder = queue.shuffleOrder,
-                smartShuffle = queue.smartShuffle,
-                index = queue.currentIndex,
-                positionMs = player.currentPosition.coerceAtLeast(0),
-                repeatMode = player.repeatMode,
-                contextUri = queue.contextUri,
-                contextOrdered = queue.contextIsOrdered,
-                contextLabel = queue.contextLabel,
-            ),
+        return SavedPlayback(
+            // Copied: it is encoded on another thread.
+            tracks = queue.originalTracks.map(::toCatalogTrack),
+            shuffleOrder = queue.shuffleOrder?.toList(),
+            smartShuffle = queue.smartShuffle,
+            index = queue.currentIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            repeatMode = player.repeatMode,
+            contextUri = queue.contextUri,
+            contextOrdered = queue.contextIsOrdered,
+            contextLabel = queue.contextLabel,
         )
     }
+
+    private fun emptySnapshot() = SavedPlayback(tracks = emptyList(), index = 0, positionMs = 0)
 
     /**
      * The same snapshot, taken from the player's own timeline.
@@ -2335,12 +2411,9 @@ class PlaybackService : MediaLibraryService() {
      * track's URI, its metadata and the context it came from into each one — so
      * this is a read of what is loaded rather than a second bookkeeping of it.
      */
-    private fun saveTimeline() {
+    private fun timelineSnapshot(): SavedPlayback? {
         val count = player.mediaItemCount
-        if (count == 0) {
-            playbackStore.clear()
-            return
-        }
+        if (count == 0) return emptySnapshot()
         val tracks = (0 until count).map { index ->
             val item = player.getMediaItemAt(index)
             val metadata = item.mediaMetadata
@@ -2358,19 +2431,17 @@ class PlaybackService : MediaLibraryService() {
             )
         }
         val currentTrack = tracks.getOrNull(player.currentMediaItemIndex)
-        if (currentTrack != null && currentTrack.name.isBlank()) return
+        if (currentTrack != null && currentTrack.name.isBlank()) return null
         val extras = player.currentMediaItem?.mediaMetadata?.extras
-        playbackStore.save(
-            SavedPlayback(
-                tracks = tracks,
-                shuffleOrder = null,
-                index = player.currentMediaItemIndex,
-                positionMs = player.currentPosition.coerceAtLeast(0),
-                repeatMode = player.repeatMode,
-                contextUri = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI),
-                contextOrdered = extras?.getBoolean(dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED) == true,
-                contextLabel = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL).orEmpty(),
-            ),
+        return SavedPlayback(
+            tracks = tracks,
+            shuffleOrder = null,
+            index = player.currentMediaItemIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            repeatMode = player.repeatMode,
+            contextUri = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI),
+            contextOrdered = extras?.getBoolean(dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED) == true,
+            contextLabel = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL).orEmpty(),
         )
     }
 
@@ -2669,6 +2740,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** How often the position is written back while playing. */
         private const val SAVE_INTERVAL_MS = 10_000L
+        private const val SAVE_DEBOUNCE_MS = 300L
 
         /** What the engine reports for an account it cannot stream to. */
         private const val PREMIUM_REQUIRED = "premium account required"

@@ -1251,6 +1251,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
+        // Sent from here to another phone's Square: the same, the other way.
+        // Spotify's transfer from this Soloist to that one handed it a queue of
+        // two or three songs, and the place in the song was lost with it. This
+        // phone's songs are started there, from the one playing and where it is.
+        val here = dev.lelonio.square.playback.soloist.SoloistEngine.state.value
+        val target = devices.firstOrNull { it.id == deviceId }
+        if (soloistId != null && deviceId != soloistId && here.active && here.uri != null &&
+            target != null && target.name.endsWith("(Square)")
+        ) {
+            val uris = (listOf(here.uri) + here.upcoming.map { it.song.uri })
+                .filter { it.startsWith("spotify:track:") || it.startsWith("spotify:episode:") }
+                .distinct()
+                .take(MOVE_LIST_MAX)
+            val at = here.anchor?.now() ?: 0L
+            if (uris.isNotEmpty()) {
+                android.util.Log.i(TAG, "sending this phone's list to ${target.name}: ${uris.size} songs at $at ms")
+                val moved = withContext(Dispatchers.IO) {
+                    val source = here.contextUri?.takeIf { !it.startsWith("spotify:internal:") }
+                    dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(deviceId, uris, 0, at, source) ||
+                        (source != null && dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(deviceId, uris, 0, at, null))
+                }
+                if (moved) {
+                    delay(TRANSFER_SETTLE_MS)
+                    refreshDevices()
+                    return
+                }
+                android.util.Log.w(TAG, "list not sent there; trying the transfer")
+            }
+        }
+
         // Taken here, from a device playing a list of Square's own (another
         // phone's Soloist): a context only that phone knows, which Spotify's
         // transfer cannot carry, and this phone's Soloist was handed an empty

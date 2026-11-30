@@ -130,6 +130,7 @@ import com.adamglin.phosphoricons.regular.DeviceRotate
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowCircleDown
 import com.adamglin.phosphoricons.bold.Waveform
 import com.adamglin.phosphoricons.fill.TextAa
 import com.adamglin.phosphoricons.regular.TextAa
@@ -1703,6 +1704,10 @@ fun PlayerScreen(
                         // centred, and beside it when the song has a video too.
                         val streamLabel by dev.lelonio.square.playback.StreamQuality.label
                             .collectAsStateWithLifecycle()
+                        // A song played from its download, not streamed: said
+                        // by the button's icon.
+                        val fromDownload by dev.lelonio.square.playback.StreamQuality.downloaded
+                            .collectAsStateWithLifecycle()
                         androidx.compose.animation.AnimatedVisibility(
                             visible = streamLabel != null && !panelOpen && !sideways,
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
@@ -1711,9 +1716,10 @@ fun PlayerScreen(
                             // The library's sort button: the menu grows out of
                             // it in the same liquid glass.
                             dev.lelonio.square.ui.components.GlassPullDownButton(
-                                icon = PhosphorIcons.Bold.Waveform,
+                                icon = if (fromDownload) PhosphorIcons.Bold.ArrowCircleDown else PhosphorIcons.Bold.Waveform,
                                 label = streamLabel.orEmpty(),
-                                semanticLabel = stringResource(R.string.stream_quality) + ": " + streamLabel.orEmpty(),
+                                semanticLabel = stringResource(R.string.stream_quality) + ": " + streamLabel.orEmpty() +
+                                    if (fromDownload) ", " + stringResource(R.string.stream_downloaded) else "",
                                 onOpen = { qualityOpen = true },
                                 onAnchor = { qualityAnchor = it },
                                 backdrop = upperBackdrop,
