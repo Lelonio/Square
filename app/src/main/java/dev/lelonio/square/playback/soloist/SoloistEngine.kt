@@ -696,6 +696,13 @@ object SoloistEngine {
     @Volatile
     private var offlineRestartAt = 0L
 
+    /** A restart for a failed sign-in already waiting; see [afterFailedSignIn]. */
+    @Volatile
+    private var retryPending = false
+
+    /** How long after a sign-in the network failed Soloist is started again. */
+    private const val OFFLINE_RETRY_MS = 10_000L
+
     /**
      * Soloist started while the phone kept the app off the network (asleep,
      * just installed) never signs in afterwards: its resolver stays without an
@@ -703,13 +710,19 @@ object SoloistEngine {
      * again a little later, with the network's servers read anew.
      */
     private fun afterFailedSignIn() {
-        if (_state.value.loggedIn) return
+        if (_state.value.loggedIn || retryPending) return
         val now = System.currentTimeMillis()
-        if (now - offlineRestartAt < 60_000) return
-        offlineRestartAt = now
-        Log.w(TAG, "sign-in failed on the network: starting Soloist again shortly")
+        // A second failure within the minute (the network still gone when
+        // the first retry ran) is tried again once the minute is up, not
+        // dropped: dropped, Soloist stayed signed out for good, and with it
+        // the phone was missing from every device list.
+        val wait = maxOf(OFFLINE_RETRY_MS, offlineRestartAt + 60_000 - now)
+        retryPending = true
+        Log.w(TAG, "sign-in failed on the network: starting Soloist again in ${wait / 1000} s")
         thread(name = "soloist-retry") {
-            Thread.sleep(10_000)
+            Thread.sleep(wait)
+            retryPending = false
+            offlineRestartAt = System.currentTimeMillis()
             if (!_state.value.loggedIn && process?.isAlive == true && isWanted(app)) restart(app)
         }
     }
