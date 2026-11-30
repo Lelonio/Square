@@ -75,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -111,6 +112,8 @@ import androidx.core.graphics.scale
 import dev.lelonio.square.ui.glass.pressable
 import dev.lelonio.square.ui.glass.LocalGlassEffectConfig
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
+import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
+import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.ui.glass.liquidGlass
 import dev.lelonio.square.ui.glass.backdrop.backdrops.layerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
@@ -202,23 +205,61 @@ private const val CANVAS_HANDOVER = 500
 /** The shape the catalogue files an extended cover in: three by four. */
 private const val DETAIL_ASPECT = 3f / 4f
 
-/**
- * Where a Canvas stops being a picture, in its own slot's terms.
- *
- * The same shape as the cover's fade — see HeroBackdrop's `softening` — written
- * out here because a clip is drawn by a different path and there is nothing to
- * share but the numbers. Eased rather than straight: a linear ramp has a corner
- * at each end, and a corner across a moving picture is a band.
- */
-private val CLIP_FADE: Array<Pair<Float, Color>> = clipFade(0.82f, 0.97f)
+/** How out of focus a Canvas is under the video and quality buttons. */
+private val CLIP_FOOT_BLUR = 28.dp
 
-private fun clipFade(from: Float, to: Float): Array<Pair<Float, Color>> {
-    val steps = 8
-    return Array(steps + 1) { index ->
-        val t = index.toFloat() / steps
-        val eased = t * t * (3f - 2f * t)
-        (from + (to - from) * t) to Color.Black.copy(alpha = 1f - eased)
-    }
+/**
+ * How tall the passage from the sharp clip to the blurred one is, centred on
+ * the top of the video and quality row. Eased rather than straight: a linear
+ * ramp has a corner at each end, and a corner across a moving picture is a band.
+ */
+private val CLIP_FOOT_EDGE = 72.dp
+
+/**
+ * The Canvas again, blurred, from [topInWindow] to the foot of the screen.
+ *
+ * It draws the clip's recorded layer, so the video is decoded once and only
+ * blurred here.
+ */
+@Composable
+private fun ClipFoot(
+    backdrop: Backdrop,
+    topInWindow: Float,
+    shown: () -> Float,
+) {
+    var ownTop by remember { mutableFloatStateOf(0f) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { ownTop = it.positionInWindow().y }
+            .graphicsLayer {
+                alpha = shown()
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                val edge = CLIP_FOOT_EDGE.toPx()
+                val from = topInWindow - ownTop - edge / 2f
+                val steps = 8
+                val stops = Array(steps + 1) { index ->
+                    val t = index.toFloat() / steps
+                    val eased = t * t * (3f - 2f * t)
+                    val y = (from + edge * t) / size.height
+                    y.coerceIn(0f, 1f) to Color.Black.copy(alpha = eased)
+                }
+                drawRect(
+                    brush = Brush.verticalGradient(*stops),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { androidx.compose.ui.graphics.RectangleShape },
+                effects = { blur(CLIP_FOOT_BLUR.toPx()) },
+                highlight = null,
+                shadow = null,
+            ),
+    )
 }
 
 /**
@@ -561,6 +602,9 @@ fun PlayerScreen(
     // there it keeps refracting it.
     var clipBottom by remember { mutableFloatStateOf(Float.MAX_VALUE) }
     var lowerTop by remember { mutableFloatStateOf(0f) }
+    // The top of the video and quality row, in the window: where a Canvas
+    // starts to be blurred.
+    var blurTop by remember { mutableFloatStateOf(Float.NaN) }
     // Only for a clip, though: with the cover in its slot the same layer
     // holds the cover and its extension down to the foot of the screen, which
     // is what the panes sit on. Reading the ground alone there, the title
@@ -958,30 +1002,18 @@ fun PlayerScreen(
                 label = "clipAlpha",
             )
 
-            // The clip takes the cover's place rather than the screen's.
+            // The clip fills the whole player.
             //
-            // Full-bleed, a Canvas ran under the title, the transport and the
-            // tab bar — every one of them a pane of glass, and glass over a
-            // bright, moving, ungraded picture is not readable at any tint. The
-            // page already knows how to end a picture: the cover sits in this
-            // slot and dissolves into a blurred field made of itself. A clip is
-            // a cover that moves, so it goes in the same slot and gets the same
-            // ending, and the controls sit on the field the way they do for
-            // every other track.
+            // It used to sit in the cover's slot and dissolve into the field
+            // below, as an extended cover does; over a fast-moving clip that
+            // fade was a smear. Now it runs to the foot of the screen, and
+            // from the video and quality buttons down it is shown out of
+            // focus (see ClipFoot), so the title and the transport still sit
+            // on something calm.
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(DETAIL_ASPECT)
-                    .align(Alignment.TopCenter)
-                    .onGloballyPositioned { clipBottom = it.boundsInWindow().bottom }
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(*CLIP_FADE),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
+                    .fillMaxSize()
+                    .onGloballyPositioned { clipBottom = it.boundsInWindow().bottom },
             ) {
             Crossfade(
                 targetState = canvas,
@@ -1107,6 +1139,24 @@ fun PlayerScreen(
             if (djOver > 0f) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
+        }
+
+        // The lower part of a Canvas, from the video and quality buttons
+        // down, out of focus. Drawn from the clip's own recorded layer rather
+        // than a second player, and faded in at its top edge so the sharp
+        // picture melts into the blurred one instead of ending on a line.
+        // Behind a panel the whole clip is blurred already.
+        val clipFootShown by animateFloatAsState(
+            targetValue = if (showingClip && !panelOpen && !sideways && !blurTop.isNaN()) 1f else 0f,
+            animationSpec = tween(CLIP_FADE_MS),
+            label = "clipFoot",
+        )
+        if (clipFootShown > 0f) {
+            ClipFoot(
+                backdrop = canvasBackdrop,
+                topInWindow = blurTop,
+                shown = { clipFootShown },
+            )
         }
 
         CompositionLocalProvider(
@@ -1618,7 +1668,12 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .align(Alignment.CenterHorizontally)
-                                .height(videoRowHeight),
+                                .height(videoRowHeight)
+                                // Where a Canvas goes out of focus; at rest
+                                // only, as the title's place is measured.
+                                .onGloballyPositioned {
+                                    if (chrome == 1f) blurTop = it.positionInWindow().y
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                         Row(
