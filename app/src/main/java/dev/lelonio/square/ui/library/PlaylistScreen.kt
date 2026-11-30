@@ -526,6 +526,15 @@ fun PlaylistScreen(
     LaunchedEffect(state.uri) {
         listState.scrollToItem(0)
     }
+    // Every change to the search starts the list again from its first row:
+    // the matches are at the top of what is left, and a list held where it
+    // was showed an empty stretch below the last of them, or nothing at all.
+    // The header stays as it is, so the field over it stays put.
+    LaunchedEffect(query) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
     val collapseFraction = { (collapsed / collapseRange).coerceIn(0f, 1f) }
 
     // How much of a drag the header itself uses up, closing on the way up and
