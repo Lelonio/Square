@@ -2,7 +2,7 @@
   <img src="docs/square.png" width="112" alt="">
 </p>
 
-<h1 align="center">Square</h1
+<h1 align="center">Square</h1>
 
 <p align="center">
   An unofficial Android music client for Spotify Premium and YouTube Music,
@@ -43,6 +43,17 @@
   needed. Sign in with Google to bring in your playlists, albums and followed
   artists.
 
+### Two Spotify players
+
+- **librespot**, the open player, on every phone.
+- **Soloist**, Spotify's own official player (experimental, 64-bit phones):
+  lossless FLAC, mixed playlists with automix transitions, Spotify's DJ with
+  its voice, Jams with friends, smart shuffle and volume normalisation. Pick it
+  in Settings → Playback → Audio → Player; a short guide sets it up.
+- Downloaded songs and local files always play on librespot, and Square passes
+  from one player to the other with a crossfade. If Soloist stops working,
+  Square goes back to librespot by itself.
+
 ### Player
 
 - The cover or the song's looping canvas video behind the controls.
@@ -50,6 +61,8 @@
   queue or the position, and keep watching in picture-in-picture.
 - Radio from any song, and autoplay of similar songs when the queue ends.
 - Crossfade between songs, with an option to skip trailing silence.
+- A quality badge (FLAC, OGG, AAC...) with a menu to pick the quality. It shows
+  when a song plays from its download, with the file's real format and bitrate.
 - Sleep timer: after 5 to 60 minutes or at the end of the song, fading out
   before it stops.
 
@@ -59,11 +72,16 @@
 - Presets, so "slowed + reverb" is one tap on any song.
 - Karaoke: turn the voice down.
 - Streaming quality that follows the connection, or a fixed one.
+- Volume normalisation, from quiet to louder.
 
 ### Lyrics
 
 - Synced lyrics, word by word where they exist and line by line otherwise.
-- Translation into your language, under the original lines.
+- Translation into your language, under the original lines, and pronunciation
+  in Latin letters for songs in other scripts (pinyin, romanised Korean, kana).
+- Lyrics for your own music: a `.lrc` file beside the song (word by word with
+  enhanced LRC) or lyrics stored in its tags.
+- A lyrics delay, kept for each audio output, for Bluetooth headphones.
 
 ### Library and discovery
 
@@ -73,18 +91,24 @@
   and a **Radio** tab of stations, moods and genres.
 - Search, with your recent searches kept (swipe one away to remove it).
 - The music already on your phone, in a Local files shelf.
+- Release dates on albums and in a song's menu.
 
 ### Offline
 
 - Download playlists, albums and songs, from either source. A song kept by two
   playlists is downloaded once.
 - Downloads over Wi-Fi only, and automatic downloads of your liked songs.
+- Songs you listened to recently play offline too, from the cache (Spotify).
 - Offline mode: play only what is on the phone.
 
 ### Spotify extras
 
-- A **Connect** device: send playback to Square from any other device, and
-  control your other devices from it.
+- A **Connect** device, named after your phone with "(Square)": send playback
+  to Square from any other device, and control your other devices (queue,
+  skips, volume keys) from it. Moving playback between two phones running
+  Square takes the song, the queue and the position along.
+- When the Web API refuses requests, likes, follows, the library, the home feed
+  and playlist editing go through Spotify's own player services instead.
 - What your friends are listening to.
 - Similar playlists at the end of each playlist.
 - Song credits: performers, writers and producers.
@@ -100,11 +124,13 @@
 ### Look and language
 
 - Every control, the tab bar, the player, the sheets and the menus are made of
-  one refracting glass. Blur, refraction and tint are adjustable, with a lighter
-  mode for slower phones.
-- Twelve languages: English, Italian, Spanish, French, German, Portuguese,
-  Russian, Turkish, Hindi, Korean, Japanese and Vietnamese, chosen independently
-  of the phone's own.
+  one refracting glass, with the iOS 27 material on Android 13 and later. Blur,
+  refraction, tint and frost are adjustable, with a lighter mode for slower
+  phones.
+- Pure black pages for OLED screens.
+- Thirteen languages: English, Italian, Spanish, French, German, Portuguese,
+  Russian, Turkish, Hindi, Korean, Japanese, Vietnamese and Simplified Chinese,
+  chosen independently of the phone's own.
 
 ## Download
 
@@ -114,6 +140,10 @@ Or
 
 Download the APK from the [latest release](https://github.com/Lelonio/Square/releases/latest)
 and install it. Square needs Android 8.0 or later.
+
+- `arm64-v8a`: almost every phone from the last few years.
+- `armeabi-v7a`: older phones with a 32-bit processor. No Soloist.
+- `universal`: works on both, if you are not sure. It is larger.
 
 Square updates itself: it checks for new releases and installs them from the
 settings. It is not on the Play Store and cannot be; see the
@@ -157,6 +187,10 @@ sources" in Android Auto's developer settings and Square shows up.
 No. A free account can sign in, but Spotify only streams to a client like this
 one with Premium. YouTube Music works with no account at all.
 
+**Soloist is not offered in the settings.**
+Soloist runs only on 64-bit phones. Install the `arm64-v8a` or the universal
+APK; the `armeabi-v7a` one has no Soloist.
+
 **YouTube Music search works, but songs do not play.**
 YouTube changes how its streams are served every so often. Update to the
 latest release, which is usually where the fix is.
@@ -197,6 +231,7 @@ development on [Ko-fi](https://ko-fi.com/lelonio).
 | [LrcLib](https://lrclib.net) | n/a | Synced lyrics for the YouTube Music source, over its open API. |
 | [Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics) | AGPL-3.0 | The lyrics animation, ported to Compose by [@donutnotnut](https://github.com/donutnotnut) in [#50](https://github.com/Lelonio/Square/discussions/50). |
 | [Bungee](https://github.com/kupix/bungee) | MPL-2.0 | Time stretching, fetched at build time. |
+| [liquid_glass_widgets](https://github.com/sdegenaar/liquid_glass_widgets) | MIT | The iOS 27 glass material, its shaders translated from Flutter, built on Tim Lehmann's liquid_glass_renderer. |
 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | The glass material; the catalog components are copied with their notice. |
 | [Phosphor Icons](https://phosphoricons.com) | MIT | Every icon in the app. |
 | [ebur128](https://github.com/sdroege/ebur128) | MIT | Loudness of local files, so they play at the level of the streamed tracks. |
