@@ -208,6 +208,9 @@ private const val DETAIL_ASPECT = 3f / 4f
 /** How out of focus a Canvas is under the video and quality buttons. */
 private val CLIP_FOOT_BLUR = 28.dp
 
+/** The resolution the blurred part of a Canvas is worked at; see ClipFoot. */
+private const val CLIP_FOOT_SCALE = 0.25f
+
 /**
  * How tall the passage from the sharp clip to the blurred one is, centred on
  * the top of the video and quality row. Eased rather than straight: a linear
@@ -255,7 +258,11 @@ private fun ClipFoot(
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { androidx.compose.ui.graphics.RectangleShape },
-                effects = { blur(CLIP_FOOT_BLUR.toPx()) },
+                // At a quarter of the screen's resolution, with the radius
+                // scaled to match: the blur hides the upscaling, and every
+                // frame of the clip is blurred over a sixteenth of the pixels.
+                effects = { blur(CLIP_FOOT_BLUR.toPx() * CLIP_FOOT_SCALE) },
+                backdropScale = CLIP_FOOT_SCALE,
                 highlight = null,
                 shadow = null,
             ),
@@ -596,11 +603,11 @@ fun PlayerScreen(
     //
     // The clip's layer covers the whole screen and is redrawn with every frame
     // of the video, so every pane reading it redid its blur thirty times a
-    // second, including the title, the controls and the tabs, which on most
-    // phones sit below the clip, where the layer is empty. Measured rather
-    // than assumed: on a short screen the title does reach into the clip, and
-    // there it keeps refracting it.
-    var clipBottom by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    // second, the title, the controls and the tabs included. Below the video
+    // and quality row the clip is shown out of focus anyway (see ClipFoot),
+    // so the panes there read the still ground instead: behind that much
+    // blur and frost the motion was only a shimmer, at the price of half the
+    // player's frames.
     var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
     // starts to be blurred.
@@ -610,7 +617,7 @@ fun PlayerScreen(
     // is what the panes sit on. Reading the ground alone there, the title
     // refracted the sleeve's red from under a grey screen.
     val showingClip = canvas != null && canvasReady
-    val lowerBackdropAlone = if (showingClip && lowerTop >= clipBottom) groundBackdrop else glassBackdrop
+    val lowerBackdropAlone = if (showingClip && !blurTop.isNaN() && lowerTop >= blurTop) groundBackdrop else glassBackdrop
 
     // The panes over a moving Apple cover read the page's own blurred ground
     // instead of the cover. The cover is in the layer they refract, and every
@@ -1010,11 +1017,7 @@ fun PlayerScreen(
             // from the video and quality buttons down it is shown out of
             // focus (see ClipFoot), so the title and the transport still sit
             // on something calm.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { clipBottom = it.boundsInWindow().bottom },
-            ) {
+            Box(Modifier.fillMaxSize()) {
             Crossfade(
                 targetState = canvas,
                 animationSpec = tween(500),
