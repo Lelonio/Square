@@ -234,6 +234,8 @@ development on [Ko-fi](https://ko-fi.com/lelonio).
 | [liquid_glass_widgets](https://github.com/sdegenaar/liquid_glass_widgets) | MIT | The iOS 27 glass material, its shaders translated from Flutter, built on Tim Lehmann's liquid_glass_renderer. |
 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | The glass material; the catalog components are copied with their notice. |
 | [Phosphor Icons](https://phosphoricons.com) | MIT | Every icon in the app. |
+| [Rive Android](https://github.com/rive-app/rive-android) | MIT | Plays the animated backgrounds of the Wrapped stories, fetched from Spotify. |
+| [Roboto Flex](https://github.com/googlefonts/roboto-flex) | OFL-1.1 | The type of the Wrapped stories, set on the weights and widths the stories ask for. |
 | [ebur128](https://github.com/sdroege/ebur128) | MIT | Loudness of local files, so they play at the level of the streamed tracks. |
 | librespot-java | Apache-2.0 | The listening-event format, re-implemented from its `EventService` rather than copied. |
 | [go-librespot](https://github.com/devgianlu/go-librespot) and [go-librespot-termux](https://github.com/SEKY443/go-librespot-termux) | GPL-3.0 | The remote sleep timer's command and state fields, the check on truncated audio keys, and how Spotify's DJ is resolved and voiced (the session service, `client-tts`, the narration metadata), re-implemented from their findings rather than copied. |

@@ -7184,6 +7184,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _wrappedShelves = MutableStateFlow<List<HomeShelf>>(emptyList())
+
+    /**
+     * Home's Wrapped chip: the account's own Wrapped playlist, then Spotify's
+     * hub for the year ("The year in music"), as its app lays them out.
+     */
+    val wrappedShelves: StateFlow<List<HomeShelf>> = _wrappedShelves.asStateFlow()
+    private val _wrappedLoading = MutableStateFlow(false)
+    val wrappedLoading: StateFlow<Boolean> = _wrappedLoading.asStateFlow()
+    private var wrappedShelvesJob: Job? = null
+
+    /** Once a session, when the chip is first chosen. */
+    fun loadWrappedShelves() {
+        if (wrappedShelvesJob?.isActive == true || _wrappedShelves.value.isNotEmpty()) return
+        _wrappedLoading.value = true
+        wrappedShelvesJob = viewModelScope.launch {
+            try {
+                if (!awaitEngine()) return@launch
+                val own = dev.lelonio.square.data.SpotifyWrapped.playlists.value.mapNotNull { uri ->
+                    container.gateway.playlistMetadata(uri)?.let { meta ->
+                        CatalogPlaylist(uri = uri, name = meta.name, artworkUrl = meta.artworkUrl, subtitle = meta.description)
+                    }
+                }
+                val hub = container.gateway.browsePage(WRAPPED_PAGE)?.let { json ->
+                    withContext(Dispatchers.Default) { dev.lelonio.square.data.SpotifyBrowse.parse(json) }
+                }.orEmpty()
+                val mine = own.takeIf { it.isNotEmpty() }?.let {
+                    HomeShelf(getApplication<SquareApplication>().getString(dev.lelonio.square.R.string.wrapped_for_you), it)
+                }
+                _wrappedShelves.value = listOfNotNull(mine) + hub
+            } finally {
+                _wrappedLoading.value = false
+            }
+        }
+    }
+
     private val _savedShows = MutableStateFlow<List<CatalogPlaylist>>(emptyList())
 
     /** The podcasts the account follows, for the library's chip of them. */
@@ -7416,6 +7452,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Spotify's name for its home's podcast chip. */
         const val PODCASTS_FACET = "podcasts-chip"
+
+        /** Spotify's browse page for the year ("Il 2026 in musica"). */
+        const val WRAPPED_PAGE = "spotify:page:0JQ5DAqbMKFC7do0jUgBzi"
 
         /** Followed podcasts read, and how many of them asked for new episodes, how many at once. */
         const val MAX_SHOWS = 500

@@ -797,4 +797,9 @@
     <string name="jam_join_failed">Could not join the Jam</string>
     <string name="jam_scan">Scan a Jam code</string>
     <string name="jam_of">Jam of %1$s</string>
+    <string name="wrapped_title">Your Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Relive your year on Spotify.</string>
+    <string name="wrapped_go">Let’s go!</string>
+    <string name="wrapped_chip" translatable="false">Wrapped</string>
+    <string name="wrapped_for_you">Your top songs</string>
 </resources>
