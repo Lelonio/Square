@@ -273,16 +273,19 @@ private class DrawBackdropElement(
         // repaint, not a re-record. Conflating the two meant any recomposition
         // reaching a glass call site — every one of which allocates fresh
         // lambdas — re-sampled the screen and re-ran saturation/blur/lens.
+        val shapeChanged = node.shapeProvider != shapeProvider
         val captureChanged =
             node.backdrop !== backdrop ||
-                node.shapeProvider !== shapeProvider ||
+                shapeChanged ||
                 node.effects !== effects ||
                 node.layerBlock !== layerBlock ||
                 node.onDrawBackdrop !== onDrawBackdrop ||
                 node.backdropScale != backdropScale
 
         node.backdrop = backdrop
-        node.shapeProvider = shapeProvider
+        if (shapeChanged) {
+            node.shapeProvider = shapeProvider
+        }
         node.effects = effects
         node.layerBlock = layerBlock
         if (node.exportedBackdrop != exportedBackdrop) {
@@ -342,6 +345,9 @@ private class DrawBackdropElement(
         if (onDrawSurface != other.onDrawSurface) return false
         if (onDrawFront != other.onDrawFront) return false
         if (backdropScale != other.backdropScale) return false
+        if (frozen != other.frozen) return false
+        if (heldWhileMoving != other.heldWhileMoving) return false
+        if (loopBucket != other.loopBucket) return false
 
         return true
     }
@@ -357,6 +363,9 @@ private class DrawBackdropElement(
         result = 31 * result + (onDrawSurface?.hashCode() ?: 0)
         result = 31 * result + (onDrawFront?.hashCode() ?: 0)
         result = 31 * result + backdropScale.hashCode()
+        result = 31 * result + frozen.hashCode()
+        result = 31 * result + heldWhileMoving.hashCode()
+        result = 31 * result + (loopBucket?.hashCode() ?: 0)
         return result
     }
 }
