@@ -769,4 +769,8 @@
     <string name="jam_join_failed">Impossibile entrare nella Jam</string>
     <string name="jam_scan">Scansiona il QR di una Jam</string>
     <string name="jam_of">Jam di %1$s</string>
+    <string name="wrapped_title">Il tuo Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Rivivi il tuo anno su Spotify.</string>
+    <string name="wrapped_go">Andiamo!</string>
+    <string name="wrapped_for_you">Solo per te</string>
 </resources>

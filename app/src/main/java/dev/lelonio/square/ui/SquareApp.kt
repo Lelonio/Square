@@ -759,6 +759,8 @@ fun SquareApp(
     val savedShows by viewModel.savedShows.collectAsStateWithLifecycle()
     val podcastShelves by viewModel.podcastShelves.collectAsStateWithLifecycle()
     val podcastsLoading by viewModel.podcastsLoading.collectAsStateWithLifecycle()
+    val wrappedShelves by viewModel.wrappedShelves.collectAsStateWithLifecycle()
+    val wrappedLoading by viewModel.wrappedLoading.collectAsStateWithLifecycle()
     val newEpisodes by viewModel.newEpisodes.collectAsStateWithLifecycle()
     val videoFileId by viewModel.videoFileId.collectAsStateWithLifecycle()
     val spotifyVideoOn by dev.lelonio.square.backend.spotify.SpotifyVideoMode.enabled
@@ -1816,6 +1818,9 @@ fun SquareApp(
                                 podcastShelves = podcastShelves,
                                 podcastsLoading = podcastsLoading,
                                 onWantPodcasts = viewModel::loadPodcastShelves,
+                                wrappedShelves = wrappedShelves,
+                                wrappedLoading = wrappedLoading,
+                                onWantWrapped = viewModel::loadWrappedShelves,
                                 onPlayEpisode = { entry, label ->
                                     onPlay(
                                         listOf(

@@ -265,6 +265,8 @@ dependencies {
     implementation(libs.backdrop)
     implementation(libs.kyant.shapes)
     implementation(libs.phosphor)
+    // The Wrapped's backgrounds are Spotify's own Rive animations.
+    implementation(libs.rive)
 
     coreLibraryDesugaring(libs.desugaring)
 }
