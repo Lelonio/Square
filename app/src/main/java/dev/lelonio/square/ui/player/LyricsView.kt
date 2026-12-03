@@ -151,7 +151,8 @@ fun LyricsView(
     onSeek: (Long) -> Unit,
 ) {
     val listState = remember(lyrics) { LazyListState() }
-    val playbackSpeed by dev.lelonio.square.playback.AudioEffects.speed.collectAsStateWithLifecycle()
+    val playbackParameters by dev.lelonio.square.playback.AudioEffects.parameters.collectAsStateWithLifecycle()
+    val playbackSpeed = playbackParameters.speed
     val position by rememberSmoothPosition(positionMs, isPlaying, lyrics, playbackSpeed)
 
     val activeLine = remember(lyrics, position) {

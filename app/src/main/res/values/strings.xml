@@ -153,6 +153,7 @@
     <string name="queue_history">Played</string>
     <string name="no_lyrics">No lyrics for this song</string>
     <string name="speed">Speed</string>
+    <string name="match_pitch_with_speed">Match pitch with speed</string>
     <string name="pitch">Pitch</string>
     <string name="reverb">Reverb</string>
     <string name="sleep_timer">Sleep timer</string>

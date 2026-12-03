@@ -187,6 +187,19 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) =
             planEngineChange()
+
+        override fun onEvents(
+            player: androidx.media3.common.Player,
+            events: androidx.media3.common.Player.Events,
+        ) {
+            if (player !== this@PlaybackService.player ||
+                !events.contains(androidx.media3.common.Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)
+            ) return
+            val parameters = player.playbackParameters
+            AudioEffects.rememberSpeedAndPitch(parameters.speed, parameters.pitch)
+            val effective = AudioEffects.parameters.value
+            if (parameters != effective) player.playbackParameters = effective
+        }
     }
 
     private var engineChange: kotlinx.coroutines.Job? = null
@@ -731,30 +744,18 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        // Speed and pitch follow the sliders on whichever player is in front.
-        //
-        // The engine reads them from its own output, live. Everything else is
-        // an ExoPlayer, which was given them once when it was built — so moving
-        // a slider during a local file or a video did nothing at all until the
-        // next track.
+        // Apply the listener's effects to the active player and to parked Spotify playback.
         scope.launch {
-            kotlinx.coroutines.flow.combine(
-                AudioEffects.speed,
-                AudioEffects.pitch,
-            ) { speed, pitch -> speed to pitch }.collect { (speed, pitch) ->
-                // The phone's own files play through PlayNextPlayer, around
-                // the ExoPlayer; the YouTube player has its own way.
-                val exo = player as? androidx.media3.exoplayer.ExoPlayer
-                    ?: player.takeIf { playerKind == PlayerKind.LOCAL }
-                exo?.playbackParameters = androidx.media3.common.PlaybackParameters(speed, pitch)
-                // The Spotify player parked behind Soloist (or another front
-                // player) kept the tempo it had when it was set aside, and
-                // shows and plays it again when it comes back; set here, it
-                // comes back with what the listener chose meanwhile.
-                (librespot ?: parkedSpotify)?.let { spotify ->
-                    audioOutput.setSpeedAndPitch(speed, pitch)
-                    if (spotify.playbackParameters.speed != speed || spotify.playbackParameters.pitch != pitch) {
-                        spotify.restorePlaybackParameters(speed, pitch)
+            AudioEffects.parameters.collect { parameters ->
+                if (player.isCommandAvailable(androidx.media3.common.Player.COMMAND_SET_SPEED_AND_PITCH) &&
+                    player.playbackParameters != parameters
+                ) {
+                    player.playbackParameters = parameters
+                }
+                parkedSpotify?.let { spotify ->
+                    audioOutput.setSpeedAndPitch(parameters.speed, parameters.pitch)
+                    if (spotify.playbackParameters != parameters) {
+                        spotify.restorePlaybackParameters(parameters.speed, parameters.pitch)
                     }
                 }
             }
@@ -1273,10 +1274,7 @@ class PlaybackService : MediaLibraryService() {
             librespot = null
             playerKind = kind
             LocalPlayerFactory.create(playbackHost).also { built ->
-                built.playbackParameters = androidx.media3.common.PlaybackParameters(
-                    AudioEffects.speed.value,
-                    AudioEffects.pitch.value,
-                )
+                built.playbackParameters = AudioEffects.parameters.value
             }
         }
 
@@ -1302,10 +1300,7 @@ class PlaybackService : MediaLibraryService() {
                 )
                 .build()
                 .also { built ->
-                    built.playbackParameters = androidx.media3.common.PlaybackParameters(
-                        AudioEffects.speed.value,
-                        AudioEffects.pitch.value,
-                    )
+                    built.playbackParameters = AudioEffects.parameters.value
                     // A video that ends is a song that ended.
                     //
                     // This player holds one item — the video — and knows
@@ -1386,8 +1381,9 @@ class PlaybackService : MediaLibraryService() {
 
             // Applied straight to the output rather than waiting for the UI: the
             // service can be running with no activity attached at all.
-            audioOutput.setSpeedAndPitch(AudioEffects.speed.value, AudioEffects.pitch.value)
-            built.restorePlaybackParameters(AudioEffects.speed.value, AudioEffects.pitch.value)
+            val parameters = AudioEffects.parameters.value
+            audioOutput.setSpeedAndPitch(parameters.speed, parameters.pitch)
+            built.restorePlaybackParameters(parameters.speed, parameters.pitch)
 
             NativeBridge.initContext(this)
             // Before connectEngine: the sink is built as soon as playback starts
@@ -1405,10 +1401,7 @@ class PlaybackService : MediaLibraryService() {
         dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC -> {
             librespot = null
             container.youtubeBackend.createPlayer(playbackHost).also { built ->
-                built.playbackParameters = androidx.media3.common.PlaybackParameters(
-                    AudioEffects.speed.value,
-                    AudioEffects.pitch.value,
-                )
+                built.playbackParameters = AudioEffects.parameters.value
             }
         }
     }.also { playerKind = kindFor(backendId) }

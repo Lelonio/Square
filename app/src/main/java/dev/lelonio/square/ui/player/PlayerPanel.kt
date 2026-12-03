@@ -129,13 +129,11 @@ fun PlayerPanelSection(
         // the others, and a button for it beside the title was one more
         // control in a row that already had the radio and the heart.
         // Whether anything is being done to the sound right now.
-        val speed by dev.lelonio.square.playback.AudioEffects.speed
-            .collectAsStateWithLifecycle()
-        val pitch by dev.lelonio.square.playback.AudioEffects.pitch
+        val parameters by dev.lelonio.square.playback.AudioEffects.parameters
             .collectAsStateWithLifecycle()
         val reverb by dev.lelonio.square.playback.AudioEffects.reverb
             .collectAsStateWithLifecycle()
-        val effectsOn = speed != 1f || pitch != 1f || reverb > 0f
+        val effectsOn = parameters.speed != 1f || parameters.pitch != 1f || reverb > 0f
         val karaoke by dev.lelonio.square.playback.AudioEffects.karaoke
             .collectAsStateWithLifecycle()
         // The official SDK mixes its own audio, so it has no effects to offer.
@@ -310,6 +308,8 @@ internal fun EffectsPanel(
     onDeletePreset: (String) -> Unit,
     backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop,
 ) {
+    val matchPitchWithSpeed by dev.lelonio.square.playback.AudioEffects.matchPitchWithSpeed
+        .collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
 
     Column(
@@ -323,6 +323,7 @@ internal fun EffectsPanel(
             speed = speed,
             pitch = pitch,
             reverb = reverb,
+            matchPitchWithSpeed = matchPitchWithSpeed,
             onApply = onApplyPreset,
             onDelete = onDeletePreset,
             onSaveCurrent = { naming = true },
@@ -350,17 +351,19 @@ internal fun EffectsPanel(
             onReset = { onSpeed(1f) },
         )
 
-        EffectSlider(
-            label = stringResource(R.string.pitch),
-            value = pitch,
-            scale = RatioScale,
-            // Semitones read better than a ratio for pitch: "+3" is a musical
-            // amount, "1.19×" is not.
-            reading = ::formatSemitones,
-            backdrop = backdrop,
-            onChange = onPitch,
-            onReset = { onPitch(1f) },
-        )
+        if (!matchPitchWithSpeed) {
+            EffectSlider(
+                label = stringResource(R.string.pitch),
+                value = pitch,
+                scale = RatioScale,
+                // Semitones read better than a ratio for pitch: "+3" is a musical
+                // amount, "1.19×" is not.
+                reading = ::formatSemitones,
+                backdrop = backdrop,
+                onChange = onPitch,
+                onReset = { onPitch(1f) },
+            )
+        }
 
         val off = stringResource(R.string.off)
         EffectSlider(
@@ -515,6 +518,7 @@ private fun PresetRow(
     speed: Float,
     pitch: Float,
     reverb: Float,
+    matchPitchWithSpeed: Boolean,
     onApply: (EffectPreset) -> Unit,
     onDelete: (String) -> Unit,
     onSaveCurrent: () -> Unit,
@@ -537,7 +541,7 @@ private fun PresetRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         presets.forEach { preset ->
-            val selected = preset.matches(speed, pitch, reverb)
+            val selected = preset.matches(speed, if (matchPitchWithSpeed) preset.pitch else pitch, reverb)
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
