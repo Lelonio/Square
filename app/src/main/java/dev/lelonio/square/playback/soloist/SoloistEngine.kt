@@ -386,6 +386,7 @@ object SoloistEngine {
         val account: String? = null,
         val expiresInDays: Int? = null,
         val error: String? = null,
+        val launchFailed: Boolean = false,
     )
 
     private val _setup = MutableStateFlow(Setup())
@@ -413,11 +414,13 @@ object SoloistEngine {
         dev.lelonio.square.playback.HiFi.init(app)
         if (process?.isAlive == true || launching) return
         launching = true
+        _setup.update { it.copy(launchFailed = false) }
         thread(name = "soloist-launch") {
             try {
                 launch()
             } catch (t: Throwable) {
                 Log.e(TAG, "start failed", t)
+                _setup.update { it.copy(launchFailed = true) }
             } finally {
                 launching = false
             }
@@ -586,7 +589,7 @@ object SoloistEngine {
         }
         val builder = ProcessBuilder(
             SoloistRuntime.command(app, dir) + listOf(
-                "-n", dev.lelonio.square.playback.ConnectName.of(app),
+                "-n", dev.lelonio.square.playback.ConnectName.forSoloist(app),
                 "-D", File(dir, "data").path,
                 "-C", File(dir, "cache").path,
                 "-z", cacheSizeMb(dir).toString(),
