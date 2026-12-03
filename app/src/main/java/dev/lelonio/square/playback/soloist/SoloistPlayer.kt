@@ -227,7 +227,7 @@ class SoloistPlayer(
             heldPosition = null
         }
     }
-    private var parameters = PlaybackParameters(AudioEffects.speed.value, AudioEffects.pitch.value)
+    private var parameters = AudioEffects.parameters.value
 
     /**
      * What the player starts with: the engine, and the flows it follows.
@@ -377,7 +377,7 @@ class SoloistPlayer(
         next.anchor?.let { it.audioAtMs = maxOf(it.audioAtMs, heardAtAudio) }
         frozen = was
         main.removeCallbacks(thaw)
-        main.postDelayed(thaw, (left / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong() + 3_000)
+        main.postDelayed(thaw, (left / AudioEffects.parameters.value.speed.coerceAtLeast(0.1f)).toLong() + 3_000)
         main.removeCallbacks(heardYet)
         main.post(heardYet)
     }
@@ -1558,7 +1558,6 @@ class SoloistPlayer(
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
         parameters = playbackParameters
         output.setSpeedAndPitch(playbackParameters.speed, playbackParameters.pitch)
-        AudioEffects.rememberSpeedAndPitch(playbackParameters.speed, playbackParameters.pitch)
         return done()
     }
 
@@ -1690,7 +1689,7 @@ class SoloistPlayer(
             // As far ahead as libpulse says it holds; what it is set to keep
             // until it has said.
             val ahead = SoloistAudio.aheadMs.toLong().takeIf { it > 0 } ?: SoloistEngine.aheadMs(context)
-            val speed = AudioEffects.speed.value.coerceAtLeast(0.1f)
+            val speed = AudioEffects.parameters.value.speed.coerceAtLeast(0.1f)
             // Where the song is as the listener sees it: just after a seek,
             // Soloist's own word still has the place before it, and the end
             // was found only once Soloist had gone on to the next song.
@@ -1725,8 +1724,7 @@ class SoloistPlayer(
 
     private fun bindEffects() {
         scope.launch {
-            kotlinx.coroutines.flow.combine(AudioEffects.speed, AudioEffects.pitch) { s, p -> s to p }
-                .collect { (speed, pitch) -> output.setSpeedAndPitch(speed, pitch) }
+            AudioEffects.parameters.collect { output.setSpeedAndPitch(it.speed, it.pitch) }
         }
         scope.launch { AudioEffects.reverb.collect(output::setReverbAmount) }
         (context.applicationContext as? dev.lelonio.square.SquareApplication)?.effectQuality?.let { quality ->

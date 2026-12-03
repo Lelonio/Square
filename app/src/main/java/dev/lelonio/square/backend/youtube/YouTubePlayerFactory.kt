@@ -244,17 +244,6 @@ object YouTubePlayerFactory {
             android.util.Log.w(TAG, "playWhenReady=$playWhenReady reason=$reason")
         }
 
-        override fun onPlaybackParametersChanged(
-            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-            parameters: androidx.media3.common.PlaybackParameters,
-        ) {
-            android.util.Log.w(TAG, "params speed=${parameters.speed} pitch=${parameters.pitch}")
-            // Saved here as on the Spotify path (see LibrespotPlayer): never
-            // saved for a YouTube song, the effects button went on reading the
-            // speed of the last Spotify one, lit after "Original".
-            dev.lelonio.square.playback.AudioEffects.rememberSpeedAndPitch(parameters.speed, parameters.pitch)
-        }
-
         override fun onLoadError(
             eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
             loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,

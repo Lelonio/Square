@@ -1,6 +1,7 @@
 package dev.lelonio.square.playback
 
 import android.content.Context
+import androidx.media3.common.PlaybackParameters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,15 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * A process-wide object rather than something passed through the media session:
  * the service and the UI run in the same process here, and reverb is not part of
  * the Media3 player interface, so there is no session command that carries it.
- * Speed and pitch deliberately do *not* live here — those are real
- * [androidx.media3.common.Player] state and go through `setPlaybackParameters`,
- * so the notification and any connected controller see them too.
- *
- * Persisted, on second thoughts. The first version deliberately reset on every
- * launch, on the reasoning that an app which reopened sounding altered would
- * seem broken. In use that was the wrong call: setting a slowed-and-reverbed
- * mood and losing it on the next launch — or on the next playlist — is the more
- * annoying of the two, and the effects panel makes the current state plain.
+ * The service applies the saved speed and effective pitch to the active player.
  *
  * [load] has to be called once before the values mean anything, and it is called
  * from the application object rather than from the service. Nothing may write
@@ -36,20 +29,22 @@ object AudioEffects {
     /** How much reverb, 0 (dry) to 1 (largest space). */
     val reverb: StateFlow<Float> = _reverb.asStateFlow()
 
-    private val _speed = MutableStateFlow(1f)
+    private val _parameters = MutableStateFlow(PlaybackParameters.DEFAULT)
+    val parameters: StateFlow<PlaybackParameters> = _parameters.asStateFlow()
 
-    /**
-     * Tempo, mirrored here only so it can be saved.
-     *
-     * The player remains the source of truth for playback: speed and pitch are
-     * real [androidx.media3.common.Player] state and reach the engine through
-     * `setPlaybackParameters`, so the notification and any connected controller
-     * see them. This copy exists to survive a restart, not to drive anything.
-     */
-    val speed: StateFlow<Float> = _speed.asStateFlow()
+    private val _matchPitchWithSpeed = MutableStateFlow(false)
+    val matchPitchWithSpeed: StateFlow<Boolean> = _matchPitchWithSpeed.asStateFlow()
+    var independentPitch = 1f
+        private set
 
-    private val _pitch = MutableStateFlow(1f)
-    val pitch: StateFlow<Float> = _pitch.asStateFlow()
+    fun setMatchPitchWithSpeed(enabled: Boolean) {
+        val store = prefs ?: return
+        if (enabled == _matchPitchWithSpeed.value) return
+        val speed = _parameters.value.speed
+        _matchPitchWithSpeed.value = enabled
+        store.edit().putBoolean(KEY_MATCH_PITCH, enabled).commit()
+        _parameters.value = PlaybackParameters(speed, if (enabled) speed else independentPitch)
+    }
 
     private val _karaoke = MutableStateFlow(0f)
 
@@ -78,12 +73,14 @@ object AudioEffects {
         val store = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
         prefs = store
         _reverb.value = store.getFloat(KEY_REVERB, 0f)
-        _speed.value = store.getFloat(KEY_SPEED, 1f)
-        _pitch.value = store.getFloat(KEY_PITCH, 1f)
+        val speed = store.getFloat(KEY_SPEED, 1f)
+        independentPitch = store.getFloat(KEY_PITCH, 1f)
+        _matchPitchWithSpeed.value = store.getBoolean(KEY_MATCH_PITCH, false)
+        _parameters.value = PlaybackParameters(speed, if (_matchPitchWithSpeed.value) speed else independentPitch)
         _karaoke.value = store.getFloat(KEY_KARAOKE, 0f)
         android.util.Log.i(
             "SpotAudio",
-            "effects restored: reverb=${_reverb.value} speed=${_speed.value} pitch=${_pitch.value}",
+            "effects restored: reverb=${_reverb.value} speed=$speed pitch=${_parameters.value.pitch}",
         )
     }
 
@@ -101,28 +98,24 @@ object AudioEffects {
         store.edit().putFloat(KEY_REVERB, wanted).commit()
     }
 
-    /**
-     * Records what was last sent to the player, so a restart can restore it.
-     *
-     * Ignored until the file has been read. Media3 announces the playback
-     * parameters of a player that has just been built, which are 1.0 and 1.0,
-     * and taking that for an instruction wrote the default over a saved speed
-     * before anyone had touched anything.
-     */
+    /** Save the requested effects and publish the parameters the player should use. */
     fun rememberSpeedAndPitch(speed: Float, pitch: Float) {
         val store = prefs ?: return
-        if (speed == _speed.value && pitch == _pitch.value) return
-        _speed.value = speed
-        _pitch.value = pitch
+        val matched = _matchPitchWithSpeed.value
+        val parameters = PlaybackParameters(speed, if (matched) speed else pitch)
+        if (parameters == _parameters.value) return
+        if (!matched) independentPitch = pitch
         store.edit()
             .putFloat(KEY_SPEED, speed)
-            .putFloat(KEY_PITCH, pitch)
+            .putFloat(KEY_PITCH, independentPitch)
             .commit()
+        _parameters.value = parameters
     }
 
     private const val FILE_NAME = "spot_audio_effects"
     private const val KEY_REVERB = "reverb"
     private const val KEY_SPEED = "speed"
     private const val KEY_PITCH = "pitch"
+    private const val KEY_MATCH_PITCH = "match_pitch_with_speed"
     private const val KEY_KARAOKE = "karaoke"
 }
