@@ -383,7 +383,7 @@ private class YouTubeStreamResolver(
         }
         val id = YouTubeBackend.videoIdOfUri(base)
         val url = try {
-            SignedInStreams.url(context, id, kind, wantsLowRate())
+            SignedInStreams.url(context, id, kind, wantsLowRate(), preferOpus = wantsOpus())
         } catch (refused: SignedInStreams.SignInRequired) {
             throw refused
         } catch (refused: Exception) {
@@ -480,9 +480,18 @@ private class YouTubeStreamResolver(
             ?: info.audioStreams
                 .filter { !it.content.isNullOrEmpty() }
                 .sortedWith(
-                    compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
-                        it.format == org.schabi.newpipe.extractor.MediaFormat.M4A
-                    }.thenBy { if (wantsLowRate()) it.averageBitrate else -it.averageBitrate },
+                    if (wantsOpus()) {
+                        compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
+                            it.format == org.schabi.newpipe.extractor.MediaFormat.WEBMA_OPUS ||
+                                it.format == org.schabi.newpipe.extractor.MediaFormat.OPUS ||
+                                it.format == org.schabi.newpipe.extractor.MediaFormat.WEBMA ||
+                                it.codec.orEmpty().contains("opus", ignoreCase = true)
+                        }.thenByDescending { it.averageBitrate }
+                    } else {
+                        compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
+                            it.format == org.schabi.newpipe.extractor.MediaFormat.M4A
+                        }.thenBy { if (wantsLowRate()) it.averageBitrate else -it.averageBitrate }
+                    },
                 )
                 .firstOrNull()
                 ?.content
@@ -491,12 +500,19 @@ private class YouTubeStreamResolver(
         return dataSpec.withUri(android.net.Uri.parse(url))
     }
 
+    /** Whether the higher-bitrate Opus stream is wanted; see PreferencesStore.youtubeQuality. */
+    private fun wantsOpus(): Boolean =
+        (context.applicationContext as? dev.lelonio.square.SquareApplication)
+            ?.preferences?.youtubeQuality?.value ==
+            dev.lelonio.square.data.PreferencesStore.YouTubeQuality.OPUS
+
     /** Whether the lower rate is wanted now; see PreferencesStore.youtubeQuality. */
     private fun wantsLowRate(): Boolean {
         val chosen = (context.applicationContext as? dev.lelonio.square.SquareApplication)
             ?.preferences?.youtubeQuality?.value
         return when (chosen) {
             dev.lelonio.square.data.PreferencesStore.YouTubeQuality.LOW -> true
+            dev.lelonio.square.data.PreferencesStore.YouTubeQuality.OPUS,
             dev.lelonio.square.data.PreferencesStore.YouTubeQuality.HIGH -> false
             else -> context.getSystemService(android.net.ConnectivityManager::class.java)
                 ?.isActiveNetworkMetered == true

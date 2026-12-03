@@ -143,7 +143,7 @@ class PreferencesStore(context: Context) {
     }
 
     /** How YouTube Music's sound is chosen; see [youtubeQuality]. */
-    enum class YouTubeQuality { AUTO, HIGH, LOW }
+    enum class YouTubeQuality { AUTO, OPUS, HIGH, LOW }
 
     private val _youtubeQuality = MutableStateFlow(
         YouTubeQuality.entries.firstOrNull { it.name == prefs.getString(KEY_YOUTUBE_QUALITY, null) } ?: YouTubeQuality.AUTO,
@@ -332,6 +332,19 @@ class PreferencesStore(context: Context) {
         prefs.edit().putBoolean(KEY_PAUSE_FOR_OTHER_APPS, value).apply()
     }
 
+    private val _pauseOnZeroVolume = MutableStateFlow(prefs.getBoolean(KEY_PAUSE_ON_ZERO_VOLUME, true))
+
+    /**
+     * Whether playback pauses automatically when the media volume is lowered
+     * all the way to zero.
+     */
+    val pauseOnZeroVolume: StateFlow<Boolean> = _pauseOnZeroVolume.asStateFlow()
+
+    fun setPauseOnZeroVolume(value: Boolean) {
+        _pauseOnZeroVolume.value = value
+        prefs.edit().putBoolean(KEY_PAUSE_ON_ZERO_VOLUME, value).apply()
+    }
+
     private val _sponsorBlock = MutableStateFlow(prefs.getBoolean(KEY_SPONSOR_BLOCK, true))
 
     /**
@@ -515,6 +528,7 @@ class PreferencesStore(context: Context) {
         const val KEY_PREFERRED_LYRICS = "preferred_lyrics_source"
         const val KEY_KEEP_PLAYING = "keep_playing_on_close"
         const val KEY_PAUSE_FOR_OTHER_APPS = "pause_for_other_apps"
+        const val KEY_PAUSE_ON_ZERO_VOLUME = "pause_on_zero_volume"
         const val KEY_NORMALISATION_DB = "normalisation_db"
         const val KEY_SPONSOR_BLOCK = "sponsor_block"
         const val KEY_AUTOPLAY_INFINITE = "autoplay_infinite"

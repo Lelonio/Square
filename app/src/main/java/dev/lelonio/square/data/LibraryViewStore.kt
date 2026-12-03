@@ -22,6 +22,19 @@ class LibraryViewStore(context: Context) {
             prefs.edit().putBoolean(KEY_GRID, value).apply()
         }
 
+    /**
+     * How the library is arranged ("grid", "wide", or "list"), falling back to
+     * the legacy [grid] boolean for upgrades from older installs.
+     */
+    var layout: String
+        get() = prefs.getString(KEY_LAYOUT, null) ?: if (grid) "grid" else "list"
+        set(value) {
+            prefs.edit()
+                .putString(KEY_LAYOUT, value)
+                .putBoolean(KEY_GRID, value == "grid")
+                .apply()
+        }
+
     /** The sort, by its own key; unknown values fall back to the default. */
     var order: String?
         get() = prefs.getString(KEY_ORDER, null)
@@ -39,6 +52,7 @@ class LibraryViewStore(context: Context) {
     private companion object {
         const val FILE_NAME = "square_library_view"
         const val KEY_GRID = "grid"
+        const val KEY_LAYOUT = "layout"
         const val KEY_ORDER = "order"
         const val KEY_DESC = "descending"
     }

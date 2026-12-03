@@ -104,6 +104,7 @@ import com.adamglin.phosphoricons.regular.Broom
 import com.adamglin.phosphoricons.regular.ArrowsInLineHorizontal
 import com.adamglin.phosphoricons.regular.Pause
 import com.adamglin.phosphoricons.regular.Playlist
+import com.adamglin.phosphoricons.regular.SpeakerSlash
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.regular.HandHeart
@@ -505,6 +506,21 @@ fun SettingsScreen(
                 )
                 Text(
                     stringResource(R.string.keep_playing_on_close_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
+                    modifier = Modifier.padding(start = ROW_TEXT_START, end = 18.dp, bottom = 14.dp),
+                )
+                val pauseOnZero by prefs.pauseOnZeroVolume.collectAsStateWithLifecycle()
+                RowDivider()
+                DownloadSwitch(
+                    label = stringResource(R.string.pause_on_zero_volume),
+                    checked = pauseOnZero,
+                    backdrop = backdrop,
+                    icon = PhosphorIcons.Regular.SpeakerSlash,
+                    onChange = prefs::setPauseOnZeroVolume,
+                )
+                Text(
+                    stringResource(R.string.pause_on_zero_volume_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = InkDim,
                     modifier = Modifier.padding(start = ROW_TEXT_START, end = 18.dp, bottom = 14.dp),
@@ -2025,12 +2041,16 @@ private fun YouTubeQualitySection() {
                 label = stringResource(
                     when (quality) {
                         dev.lelonio.square.data.PreferencesStore.YouTubeQuality.AUTO -> R.string.youtube_quality_auto
+                        dev.lelonio.square.data.PreferencesStore.YouTubeQuality.OPUS -> R.string.youtube_quality_opus
                         dev.lelonio.square.data.PreferencesStore.YouTubeQuality.HIGH -> R.string.youtube_quality_high
                         dev.lelonio.square.data.PreferencesStore.YouTubeQuality.LOW -> R.string.youtube_quality_low
                     },
                 ),
                 selected = quality == chosen,
-            ) { store.setYoutubeQuality(quality) }
+            ) {
+                store.setYoutubeQuality(quality)
+                dev.lelonio.square.backend.youtube.SignedInStreams.forget()
+            }
         }
         RowDivider()
         Text(
