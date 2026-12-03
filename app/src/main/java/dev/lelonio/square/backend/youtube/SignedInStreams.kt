@@ -75,9 +75,15 @@ object SignedInStreams {
     fun forget() = urls.clear()
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
-    fun url(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
+    fun url(
+        context: android.content.Context,
+        videoId: String,
+        kind: Kind,
+        lowRate: Boolean,
+        preferOpus: Boolean = false,
+    ): String {
         if (!available) throw SignInRequired(videoId)
-        val key = "$videoId|$kind|$lowRate"
+        val key = "$videoId|$kind|$lowRate|$preferOpus"
         val now = android.os.SystemClock.elapsedRealtime()
         urls[key]?.takeIf { now - it.first < URL_TTL_MS }?.let { return it.second }
         val script = PlayerChallenges.script(context)
@@ -87,10 +93,17 @@ object SignedInStreams {
         val chosen = when (kind) {
             Kind.AUDIO -> formats?.adaptiveFormats.orEmpty()
                 .filter { it.isAudio && it.isOriginal }
-                // AAC before Opus, as for every other stream; see the resolver.
                 .sortedWith(
-                    compareByDescending<PlayerResponse.StreamingData.Format> { it.mimeType.startsWith("audio/mp4") }
-                        .thenBy { if (lowRate) it.bitrate else -it.bitrate },
+                    if (preferOpus) {
+                        compareByDescending<PlayerResponse.StreamingData.Format> {
+                            it.mimeType.contains("opus", ignoreCase = true) ||
+                                it.mimeType.startsWith("audio/webm")
+                        }.thenByDescending { it.bitrate }
+                    } else {
+                        // AAC before Opus, as for every other stream; see the resolver.
+                        compareByDescending<PlayerResponse.StreamingData.Format> { it.mimeType.startsWith("audio/mp4") }
+                            .thenBy { if (lowRate) it.bitrate else -it.bitrate }
+                    },
                 )
                 .firstOrNull()
             Kind.VIDEO -> formats?.adaptiveFormats.orEmpty()

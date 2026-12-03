@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
@@ -90,10 +91,21 @@ import com.adamglin.phosphoricons.regular.ArrowsDownUp
 import com.adamglin.phosphoricons.regular.ListBullets
 import com.adamglin.phosphoricons.regular.ChartBar
 import com.adamglin.phosphoricons.regular.Plus
+import com.adamglin.phosphoricons.regular.Rows
 import com.adamglin.phosphoricons.regular.SquaresFour
 
 /** How the playlists are arranged. */
-private enum class Layout { GRID, LIST }
+private enum class Layout(val key: String) {
+    GRID("grid"),
+    WIDE("wide"),
+    LIST("list");
+
+    fun next(): Layout = when (this) {
+        GRID -> WIDE
+        WIDE -> LIST
+        LIST -> GRID
+    }
+}
 
 /** What the library is sorted by. */
 private enum class Order(val key: String, @StringRes val label: Int) {
@@ -211,7 +223,9 @@ fun LibraryScreen(
             val view = remember(appContext) {
                 (appContext as dev.lelonio.square.SquareApplication).libraryView
             }
-            var layout by remember { mutableStateOf(if (view.grid) Layout.GRID else Layout.LIST) }
+            var layout by remember {
+                mutableStateOf(Layout.entries.firstOrNull { it.key == view.layout } ?: Layout.GRID)
+            }
             var order by remember {
                 mutableStateOf(Order.entries.firstOrNull { it.key == view.order } ?: Order.RECENT)
             }
@@ -225,6 +239,7 @@ fun LibraryScreen(
             val listBackdrop = rememberLayerBackdrop()
             val listBackdropFreeze = rememberBackdropFreeze()
             val gridState = rememberLazyGridState()
+            val wideState = rememberLazyListState()
             val listState = rememberLazyListState()
             var descending by remember { mutableStateOf(view.descending) }
             val onOrderChosen: (Order) -> Unit = {
@@ -347,7 +362,7 @@ fun LibraryScreen(
                         topPadding = contentPadding.calculateTopPadding(),
                         onLayout = {
                             layout = it
-                            view.grid = it == Layout.GRID
+                            view.layout = it.key
                         },
                         onOrder = { onOrderChosen(it) },
                         onFilter = { filter = it },
@@ -430,6 +445,70 @@ fun LibraryScreen(
                                     null
                                 },
                             )
+                        }
+                    }
+
+                    Layout.WIDE -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // Shorter than a full square tile so three full-width rows fit cleanly on screen.
+                        val contentWidth = (maxWidth - 40.dp).coerceAtLeast(150.dp)
+                        val gridColumns = maxOf((contentWidth / 150.dp).toInt(), 1)
+                        val squareHeight = (contentWidth - 14.dp * (gridColumns - 1)) / gridColumns
+                        val wideHeight = (squareHeight * 0.68f).coerceIn(104.dp, 124.dp)
+
+                        LazyColumn(
+                            state = wideState,
+                            contentPadding = listPadding,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .topFade { scrolledAway(wideState.firstVisibleItemIndex, wideState.firstVisibleItemScrollOffset) }
+                                .nestedScroll(listBackdropFreeze.connection)
+                                .layerBackdrop(
+                                    listBackdrop,
+                                    frozen = { listBackdropFreeze.frozen() || wideState.isScrollInProgress },
+                                ),
+                        ) {
+                            if (sideways) {
+                                item(key = "heading") { Box(Modifier.bleed(20.dp)) { heading() } }
+                            }
+                            item(key = "search") {
+                                dev.lelonio.square.ui.components.ListSearchField(
+                                    query = query,
+                                    onQuery = { query = it },
+                                    placeholder = stringResource(R.string.search_library),
+                                    backdrop = backdrop,
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                            }
+
+                            item(key = "offline") {
+                                dev.lelonio.square.ui.components.OfflineNotice(onRetry = onRetryOnline)
+                            }
+
+                            if (signInHint) {
+                                item(key = "sign-in") {
+                                    dev.lelonio.square.ui.components.SignInHint(onSignIn = onSignIn)
+                                }
+                            }
+
+                            if (artists.isNotEmpty() && filter == Filter.ALL) {
+                                item(key = "artists") { ArtistShelf(artists, onOpenArtist) }
+                            }
+
+                            items(playlists, key = { "pl_${it.uri}" }) { playlist ->
+                                WideTile(
+                                    playlist = playlist,
+                                    artworkHeight = wideHeight,
+                                    decodeWidth = contentWidth,
+                                    pinned = playlist.uri in pinned,
+                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                    onLongClick = if (canEdit) {
+                                        { onPlaylistMenu(playlist) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -649,19 +728,20 @@ private fun Header(
                         }
                     }
 
-                    // One button that swaps between the two arrangements rather than a
-                    // pair of them: with two options, a toggle showing the *other* one
-                    // is both smaller and unambiguous.
+                    // One button that cycles through the arrangements, showing the next one.
                     LiquidButton(
-                        onClick = { onLayout(if (layout == Layout.GRID) Layout.LIST else Layout.GRID) },
+                        onClick = { onLayout(layout.next()) },
                         backdrop = backdrop,
                         modifier = Modifier.size(42.dp),
                         contentHeight = 42.dp,
                         contentPadding = 0.dp,
                     ) {
                         Icon(
-                            if (layout == Layout.GRID) PhosphorIcons.Regular.ListBullets
-                            else PhosphorIcons.Regular.SquaresFour,
+                            when (layout) {
+                                Layout.GRID -> PhosphorIcons.Regular.Rows
+                                Layout.WIDE -> PhosphorIcons.Regular.ListBullets
+                                Layout.LIST -> PhosphorIcons.Regular.SquaresFour
+                            },
                             contentDescription = stringResource(R.string.change_layout),
                             tint = Ink,
                             modifier = Modifier.size(20.dp),
@@ -735,6 +815,45 @@ private fun GridTile(
                 playlist.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WideTile(
+    playlist: CatalogPlaylist,
+    artworkHeight: Dp,
+    decodeWidth: Dp,
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pressable(onClick, pressedScale = 0.98f, onLongClick = onLongClick),
+    ) {
+        Artwork(
+            url = playlist.artworkUrl,
+            title = playlist.name,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(artworkHeight)
+                .softShadow(RoundedCornerShape(20.dp), elevation = 18.dp, spot = 0.4f),
+            corner = 20.dp,
+            decodeSize = decodeWidth,
+        )
+        Row(
+            Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (pinned) PinMark(Modifier.padding(end = 6.dp))
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
