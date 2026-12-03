@@ -750,7 +750,7 @@
     <string name="soloist_download_failed">Tải thất bại: %1$s</string>
     <string name="soloist_step_account">3. Đăng nhập</string>
     <string name="soloist_account_wait">Hãy làm bước 1 và 2 trước.</string>
-    <string name="soloist_account_pair">Mở ứng dụng Spotify trên thiết bị cùng mạng Wi-Fi, nhấn nút thiết bị và chọn Square. Chỉ cần làm một lần.</string>
+    <string name="soloist_account_pair">Mở ứng dụng Spotify trên thiết bị cùng mạng Wi-Fi, nhấn nút thiết bị và chọn %1$s. Chỉ cần làm một lần.</string>
     <string name="soloist_account_done">Đã đăng nhập: %1$s</string>
     <string name="soloist_error">Soloist báo: %1$s</string>
     <string name="onboarding_engine_intro">Square có thể phát Spotify bằng một trong hai trình phát. librespot dùng được ngay. Soloist là trình phát chính thức của Spotify, âm thanh lossless, cài đặt trong vài phút.</string>

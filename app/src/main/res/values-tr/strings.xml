@@ -703,7 +703,7 @@
     <string name="soloist_download_failed">İndirme başarısız: %1$s</string>
     <string name="soloist_step_account">3. Giriş</string>
     <string name="soloist_account_wait">Önce 1. ve 2. adımları tamamla.</string>
-    <string name="soloist_account_pair">Bu Wi-Fi ağındaki bir cihazda Spotify uygulamasını aç, cihazlar düğmesine dokun ve Square\'i seç. Yalnızca bir kez gerekir.</string>
+    <string name="soloist_account_pair">Bu Wi-Fi ağındaki bir cihazda Spotify uygulamasını aç, cihazlar düğmesine dokun ve %1$s\'i seç. Yalnızca bir kez gerekir.</string>
     <string name="soloist_account_done">%1$s olarak giriş yapıldı</string>
     <string name="soloist_error">Soloist diyor ki: %1$s</string>
     <string name="onboarding_engine_intro">Square, Spotify\'ı iki oynatıcıdan biriyle çalabilir. librespot hemen çalışır. Soloist, kayıpsız sese sahip resmi Spotify oynatıcısıdır ve birkaç dakikada kurulur.</string>

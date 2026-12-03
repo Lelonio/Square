@@ -705,7 +705,7 @@
     <string name="soloist_download_failed">डाउनलोड विफल: %1$s</string>
     <string name="soloist_step_account">3. साइन इन</string>
     <string name="soloist_account_wait">पहले चरण 1 और 2 पूरे करें।</string>
-    <string name="soloist_account_pair">इसी Wi-Fi पर किसी डिवाइस में Spotify ऐप खोलें, डिवाइस बटन दबाएं और Square चुनें। यह सिर्फ़ एक बार करना है।</string>
+    <string name="soloist_account_pair">इसी Wi-Fi पर किसी डिवाइस में Spotify ऐप खोलें, डिवाइस बटन दबाएं और %1$s चुनें। यह सिर्फ़ एक बार करना है।</string>
     <string name="soloist_account_done">%1$s के रूप में साइन इन</string>
     <string name="soloist_error">Soloist का संदेश: %1$s</string>
     <string name="onboarding_engine_intro">Square दो में से किसी एक प्लेयर से Spotify चला सकता है। librespot तुरंत काम करता है। Soloist, Spotify का आधिकारिक प्लेयर है, लॉसलेस ऑडियो के साथ, और कुछ मिनटों में सेट हो जाता है।</string>

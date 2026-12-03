@@ -25,7 +25,7 @@ internal object ZeroConf {
         val nsd = context.getSystemService(NsdManager::class.java) ?: return
         withdraw(context)
         val info = NsdServiceInfo().apply {
-            serviceName = dev.lelonio.square.playback.ConnectName.of(context)
+            serviceName = dev.lelonio.square.playback.ConnectName.forSoloist(context)
             serviceType = TYPE
             setPort(port)
             setAttribute("CPath", path)

@@ -719,7 +719,7 @@
     <string name="soloist_download_failed">Не удалось скачать: %1$s</string>
     <string name="soloist_step_account">3. Вход</string>
     <string name="soloist_account_wait">Сначала выполните шаги 1 и 2.</string>
-    <string name="soloist_account_pair">Откройте приложение Spotify на устройстве в этой сети Wi-Fi, нажмите кнопку устройств и выберите Square. Это нужно сделать один раз.</string>
+    <string name="soloist_account_pair">Откройте приложение Spotify на устройстве в этой сети Wi-Fi, нажмите кнопку устройств и выберите %1$s. Это нужно сделать один раз.</string>
     <string name="soloist_account_done">Вход выполнен: %1$s</string>
     <string name="soloist_error">Soloist сообщает: %1$s</string>
     <string name="onboarding_engine_intro">Square может воспроизводить Spotify одним из двух плееров. librespot работает сразу. Soloist — официальный плеер Spotify со звуком без потерь, настраивается за несколько минут.</string>
