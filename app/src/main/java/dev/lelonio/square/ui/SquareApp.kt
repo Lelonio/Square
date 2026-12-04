@@ -3541,6 +3541,7 @@ fun SquareApp(
                                 onSelectDevice = {
                                     viewModel.transferPlayback(it, positionMs.value)
                                 },
+                                onControlDevice = { id, control -> viewModel.controlConnectDevice(id, control) },
                                 onOpenUri = { uri, name ->
                                     viewModel.openContext(uri, name)
                                     if (navController.currentDestination?.route != Routes.PLAYLIST) {

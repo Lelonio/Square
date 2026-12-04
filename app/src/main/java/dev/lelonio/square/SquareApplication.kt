@@ -324,6 +324,10 @@ class SquareApplication : Application(), ImageLoaderFactory {
         )
     }
 
+    internal val connectWebApi: SpotifyApi by lazy {
+        ApiFactory.create(tokens = webApi.tokens, baseClient = sharedHttpClient)
+    }
+
     /** Checks the project's own releases; there is no store to do it. */
     val updater: dev.lelonio.square.update.Updater by lazy {
         dev.lelonio.square.update.Updater(this)
