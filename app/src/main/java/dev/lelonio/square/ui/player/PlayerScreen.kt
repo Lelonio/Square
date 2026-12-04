@@ -467,6 +467,7 @@ fun PlayerScreen(
     onCloseDevices: () -> Unit,
     onRefreshDevices: () -> Unit,
     onSelectDevice: (String) -> Unit,
+    onControlDevice: (String, dev.lelonio.square.data.ConnectControl) -> Unit,
     /**
      * Opens the "add to playlist" sheet.
      *
@@ -537,6 +538,12 @@ fun PlayerScreen(
     onAnotherDevice: Boolean = false,
 ) {
     var panel by remember { mutableStateOf(PlayerPanel.NONE) }
+    val closeDevices by rememberUpdatedState(onCloseDevices)
+    if (panel == PlayerPanel.DEVICES) {
+        DisposableEffect(Unit) {
+            onDispose { closeDevices() }
+        }
+    }
     // The official SDK mixes its own audio: no effects or karaoke reach it.
     val sdkPlayback by dev.lelonio.square.playback.websdk.WebSdkRecovery.inUse.collectAsStateWithLifecycle()
     LaunchedEffect(sdkPlayback) {
@@ -1589,6 +1596,7 @@ fun PlayerScreen(
                                         state = devices,
                                         onSelect = onSelectDevice,
                                         onRefresh = onRefreshDevices,
+                                        onControl = onControlDevice,
                                     )
                                 }
 

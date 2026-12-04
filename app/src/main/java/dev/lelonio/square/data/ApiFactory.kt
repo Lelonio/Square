@@ -148,7 +148,10 @@ object ApiFactory {
             // reason anybody can act on, and it is over by the time the message
             // reaches the screen. One immediate retry turns "Errore 502" on an
             // artist page into a page that simply loaded.
-            if (response.code == 502 || response.code == 503) {
+            val path = chain.request().url.encodedPath
+            // A gateway failure can arrive after a skip has already taken effect.
+            val isSkip = path == "/v1/me/player/next" || path == "/v1/me/player/previous"
+            if (!isSkip && (response.code == 502 || response.code == 503)) {
                 android.util.Log.w(TAG, "upstream ${response.code}, retrying once")
                 response.close()
                 return chain.proceed(chain.request())
