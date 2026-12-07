@@ -1649,6 +1649,12 @@ fun PlayerScreen(
                         )
                         Spacer(Modifier.height(gapBelowStage))
 
+                        // The video and quality buttons and the title's
+                        // capsule in one blend group: dragged, a button swells
+                        // as a drop and melts into its neighbour or into the
+                        // capsule, as the transport's discs do.
+                        GlassBlendGroup(backdrop = lowerBackdrop, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
                         // Only for the few tracks that have a video, and above
                         // the title because that is where the official client
                         // puts it: it is a choice about this song, not about
@@ -1692,28 +1698,21 @@ fun PlayerScreen(
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
-                            GlassSurface(
+                            LiquidButton(
+                                onClick = { onSpeed(nextSpeed(state.speed)) },
                                 backdrop = upperBackdrop,
-                                surfaceColor = LocalPlayerFilm.current,
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.pressable(onClick = { onSpeed(nextSpeed(state.speed)) }),
+                                contentHeight = 40.dp,
+                                contentPadding = 16.dp,
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        PhosphorIcons.Regular.Gauge,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .padding(end = 8.dp)
-                                            .size(18.dp),
-                                    )
-                                    Text(
-                                        speedLabel(state.speed),
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                                Icon(
+                                    PhosphorIcons.Regular.Gauge,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    speedLabel(state.speed),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(
@@ -1721,40 +1720,30 @@ fun PlayerScreen(
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
-                            GlassSurface(
+                            // A drop like the quality button beside it and
+                            // the title below: the three in one blend group.
+                            LiquidButton(
+                                onClick = onToggleVideo,
                                 backdrop = upperBackdrop,
-                                surfaceColor = LocalPlayerFilm.current,
-                                shape = RoundedCornerShape(50),
-                                // The gap to the title lives here rather than
-                                // in a spacer beside it: what a visibility
-                                // block holds is stacked in a box, so a spacer
-                                // next to the button sat *on* it and the button
-                                // ended up against the title.
-                                modifier = Modifier.pressable(onClick = onToggleVideo),
+                                contentHeight = 40.dp,
+                                contentPadding = 16.dp,
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // The icon says what the button leads to,
-                                    // like the words beside it: a screen while
-                                    // listening, a note while watching.
-                                    Icon(
-                                        if (videoMode) PhosphorIcons.Regular.MusicNotes
-                                        else PhosphorIcons.Regular.MonitorPlay,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .padding(end = 8.dp)
-                                            .size(18.dp),
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (videoMode) R.string.switch_to_audio
-                                            else R.string.switch_to_video,
-                                        ),
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                                // The icon says what the button leads to,
+                                // like the words beside it: a screen while
+                                // listening, a note while watching.
+                                Icon(
+                                    if (videoMode) PhosphorIcons.Regular.MusicNotes
+                                    else PhosphorIcons.Regular.MonitorPlay,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    stringResource(
+                                        if (videoMode) R.string.switch_to_audio
+                                        else R.string.switch_to_video,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                         // What Soloist streams the song as, and the button that
@@ -1772,10 +1761,7 @@ fun PlayerScreen(
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
                             // The library's sort button: the menu grows out of
-                            // it in the same liquid glass. In a blend group of
-                            // its own, so that dragged it swells as a drop, as
-                            // the transport's discs do.
-                            GlassBlendGroup(backdrop = upperBackdrop) {
+                            // it in the same liquid glass.
                             dev.lelonio.square.ui.components.GlassPullDownButton(
                                 icon = if (fromDownload) PhosphorIcons.Bold.ArrowCircleDown else PhosphorIcons.Bold.Waveform,
                                 label = streamLabel.orEmpty(),
@@ -1791,7 +1777,6 @@ fun PlayerScreen(
                                 iconSize = 18.dp,
                                 ink = LocalContentColor.current,
                             )
-                            }
                         }
                         }
                         }
@@ -1832,6 +1817,9 @@ fun PlayerScreen(
                                 surfaceColor = LocalPlayerFilm.current,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.matchParentSize(),
+                                // In the group above while it is all there;
+                                // folding away, it fades as its own pane.
+                                blend = chrome == 1f,
                             ) {}
                             Row(
                                 Modifier.padding(start = 22.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
@@ -1934,6 +1922,9 @@ fun PlayerScreen(
                                 }
                                 }
                             }
+                        }
+
+                        }
                         }
 
                         Column(Modifier.retreat(chrome)) {

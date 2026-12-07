@@ -4,10 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
@@ -93,6 +97,13 @@ fun GlassSurface(
      * through its own rows and could not be read (#132).
      */
     minBlurDp: Float = 0f,
+    /**
+     * Drawn by the [dev.lelonio.square.ui.glass.GlassBlendGroup] around it,
+     * when there is one, so a button of the group dragged against it melts
+     * into it as a drop. Only while the pane stays put: the group draws
+     * where it is laid out, not where a transition or a fade has it.
+     */
+    blend: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // The same material the bottom bar is made of, so one app has one glass.
@@ -127,6 +138,30 @@ fun GlassSurface(
 
     // Held rather than dropped while the player travels; see LocalGlassEnabled.
     val moving = !LocalGlassEnabled.current
+
+    val group = if (blend && !moving) dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current else null
+    if (group != null) {
+        val member = remember(group) { dev.lelonio.square.ui.glass.GlassGroupMember(null) }
+        DisposableEffect(group, member) {
+            group.register(member)
+            onDispose { group.unregister(member) }
+        }
+        if (group.draws(member)) {
+            val density = LocalDensity.current
+            Box(
+                modifier.onGloballyPositioned {
+                    member.coordinates = it
+                    member.cornerRadiusPx = cornerShape.topStart.toPx(
+                        androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                        density,
+                    )
+                },
+            ) {
+                content()
+            }
+            return
+        }
+    }
 
     Box(
         modifier.liquidGlass(
