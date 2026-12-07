@@ -898,6 +898,11 @@ class SoloistPlayer(
         val contextFirst = lastInContext >= localIndex.coerceIn(items.indices) && inContext.take(lastInContext + 1).all { it }
         val asContext = contextUri != null && (keepSmart || contextFirst) &&
             !dev.lelonio.square.playback.Mixes.offHere(context, contextUri)
+        // A playlist's page sorted its way: the playlist itself, with the
+        // sort in Spotify's words, as Spotify's app sends it; see ContextSort.
+        val sorting = contextUri?.takeIf { uri ->
+            !asContext && items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }
+        }?.let(ContextSort::of)
         val position = localPosition
         val paused = !wantPlay
         // The same play again a moment later (the queue set and then play
@@ -919,7 +924,13 @@ class SoloistPlayer(
         sentUri = current.mediaId
         commandedAt = now
         SoloistEngine.listSource = contextUri
-        sentContext = if ((asContext && !djQueue) || dj) contextUri else SoloistEngine.LIST_CONTEXT
+        sentContext = when {
+            (asContext && !djQueue) || dj -> contextUri
+            sorting != null -> contextUri
+            // Anything else goes as the song on its own, the rest queued
+            // after it; see SoloistEngine.playTrack.
+            else -> current.mediaId
+        }
         sentSerial = state.trackSerial
         sentAt = now
         sentPosition = position
@@ -958,14 +969,23 @@ class SoloistPlayer(
                     kotlinx.coroutines.delay(500)
                     SoloistEngine.setShuffleMode(true, true)
                 }
-            } else {
-                // Not under the playlist's name: Soloist opens a context it knows
-                // itself and plays it in Spotify's order, so a playlist shown
-                // sorted otherwise started its top song at Spotify's end, with
-                // nothing after it.
+            } else if (sorting != null) {
+                // Under the playlist's name after all, with the order named:
+                // Soloist sorts it as the page does.
                 val from = (index - LIST_BEFORE).coerceAtLeast(0)
                 val window = items.subList(from, minOf(items.size, index + LIST_PAGE)).map { it.mediaId }
-                if (SoloistEngine.playList(window, index - from, position, paused, null) && paused) seekWhilePaused(position)
+                val sent = SoloistEngine.playContext(contextUri!!, window, index - from, position, paused, sorting)
+                if (sent && paused) seekWhilePaused(position)
+            } else {
+                // A list of Square's own (picked from the queue, a search, a
+                // page sorted in a way Spotify has no name for). Soloist no
+                // longer takes one under a name of Square's, so the song goes
+                // on its own, as a song from search does in Spotify's app, and
+                // the rest of the list as its queue, ahead of the autoplay.
+                val rest = items.subList(index + 1, minOf(items.size, index + 1 + QUEUE_AFTER)).map { it.mediaId }
+                val sent = SoloistEngine.playTrack(current.mediaId, position, paused)
+                if (sent && paused) seekWhilePaused(position)
+                if (sent) SoloistEngine.queueAfter(current.mediaId, rest)
             }
         }
         invalidateState()
@@ -1393,7 +1413,8 @@ class SoloistPlayer(
      * shuffle is asked for once Soloist plays it.
      */
     fun cycleShuffle() {
-        val ownList = state.contextUri == null || state.contextUri == SoloistEngine.LIST_CONTEXT
+        val ownList = state.contextUri == null || state.contextUri == SoloistEngine.LIST_CONTEXT ||
+            state.contextUri?.startsWith("spotify:track:") == true
         val source = (if (ownList) SoloistEngine.listSource else state.contextUri)
             ?.takeIf { smartable(it) && smartRefusedFor != it }
         val wantSmart = state.shuffle && !state.smartShuffle && source != null && local == null
@@ -1441,6 +1462,9 @@ class SoloistPlayer(
                 // a moment for Soloist to open it.
                 if (!ownList) Thread.sleep(1_500)
             }
+            // Before smart shuffle is asked for: the queue stays ahead of any
+            // context, and the list's songs would play before the playlist.
+            SoloistEngine.dropOwnList()
             if (!SoloistEngine.setShuffleMode(true, true)) refuseSmart(source!!)
         }
     }
@@ -1537,6 +1561,9 @@ class SoloistPlayer(
 
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         SoloistEngine.setShuffle(shuffleModeEnabled)
+        // Spotify's shuffle leaves the queue alone, and a list of Square's
+        // own is in the queue; see SoloistEngine.reorderOwnList.
+        SoloistEngine.reorderOwnList(shuffleModeEnabled)
         return done()
     }
 
@@ -1740,7 +1767,8 @@ class SoloistPlayer(
 
     /** A song of Soloist's as a queue item, with what the app reads from one. */
     private fun item(song: SoloistEngine.Song, source: String, contextUri: String?): MediaItem {
-        val fromContext = source == "context" && contextUri != null && contextUri != SoloistEngine.LIST_CONTEXT
+        val fromContext = source == "context" && contextUri != null && contextUri != SoloistEngine.LIST_CONTEXT &&
+            !contextUri.startsWith("spotify:track:")
         if (song.name.isEmpty()) {
             known[song.uri]?.let { described ->
                 val extras = Bundle(described.extras ?: Bundle()).apply {
@@ -1805,7 +1833,7 @@ class SoloistPlayer(
         }
         val account = seen ?: return
         val uri = account.optString("uri")
-        val contextUri = account.optString("contextUri").takeIf { it.startsWith("spotify:") && it != SoloistEngine.LIST_CONTEXT }
+        val contextUri = account.optString("contextUri").takeIf { it.startsWith("spotify:") && it != SoloistEngine.LIST_CONTEXT && !it.startsWith("spotify:track:") }
         if (state.playing || wantPlay) return
         val shown = showing().getOrNull(currentIndex())?.mediaId
         if (shown == uri) return
@@ -1849,6 +1877,9 @@ class SoloistPlayer(
 
         /** Songs sent as a list's pages in one play. */
         private const val LIST_PAGE = 400
+
+        /** How much of a list of Square's own is queued after its song; see send. */
+        private const val QUEUE_AFTER = 80
         private const val LIST_BEFORE = 100
         private const val CONTEXT_PAGE = 1000
         private const val HOLD_MS = 4000L
