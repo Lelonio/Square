@@ -599,15 +599,15 @@ fun PlayerScreen(
     val groundBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop)
     val glassBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop, canvasBackdrop)
 
-    // The panes below the clip only refract it when they are actually over it.
+    // The panes below the clip refract it too, as the video and quality pills
+    // above them do.
     //
-    // The clip's layer covers the whole screen and is redrawn with every frame
-    // of the video, so every pane reading it redid its blur thirty times a
-    // second, the title, the controls and the tabs included. Below the video
-    // and quality row the clip is shown out of focus anyway (see ClipFoot),
-    // so the panes there read the still ground instead: behind that much
-    // blur and frost the motion was only a shimmer, at the price of half the
-    // player's frames.
+    // They used to read the still ground instead, below the row where the clip
+    // goes out of focus (see ClipFoot), since the clip's layer is redrawn with
+    // every frame of the video. But the ground is not what is on the screen
+    // there: where it differed from the clip, the previous and play discs and
+    // the tabs came out a flat milky fill beside a next disc and a title that
+    // happened to sit over matching colours, and read as another glass.
     var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
     // starts to be blurred.
@@ -617,7 +617,7 @@ fun PlayerScreen(
     // is what the panes sit on. Reading the ground alone there, the title
     // refracted the sleeve's red from under a grey screen.
     val showingClip = canvas != null && canvasReady
-    val lowerBackdropAlone = if (showingClip && !blurTop.isNaN() && lowerTop >= blurTop) groundBackdrop else glassBackdrop
+    val lowerBackdropAlone = glassBackdrop
 
     // The panes over a moving Apple cover read the page's own blurred ground
     // instead of the cover. The cover is in the layer they refract, and every
@@ -1772,7 +1772,10 @@ fun PlayerScreen(
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
                             // The library's sort button: the menu grows out of
-                            // it in the same liquid glass.
+                            // it in the same liquid glass. In a blend group of
+                            // its own, so that dragged it swells as a drop, as
+                            // the transport's discs do.
+                            GlassBlendGroup(backdrop = upperBackdrop) {
                             dev.lelonio.square.ui.components.GlassPullDownButton(
                                 icon = if (fromDownload) PhosphorIcons.Bold.ArrowCircleDown else PhosphorIcons.Bold.Waveform,
                                 label = streamLabel.orEmpty(),
@@ -1788,6 +1791,7 @@ fun PlayerScreen(
                                 iconSize = 18.dp,
                                 ink = LocalContentColor.current,
                             )
+                            }
                         }
                         }
                         }
@@ -1842,6 +1846,11 @@ fun PlayerScreen(
                                     },
                                     onOpenAlbum = onOpenAlbum,
                                 )
+                                // The two discs in one blend group, as the
+                                // transport's are: dragged, one swells as a
+                                // drop and melts into the other.
+                                GlassBlendGroup(backdrop = lowerBackdrop) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                 // A station built from this track, the way the
                                 // official client's own radio button does it.
                                 if (onRadio != null) {
@@ -1920,6 +1929,8 @@ fun PlayerScreen(
                                         },
                                         modifier = Modifier.size(20.dp),
                                     )
+                                }
+                                }
                                 }
                                 }
                             }
