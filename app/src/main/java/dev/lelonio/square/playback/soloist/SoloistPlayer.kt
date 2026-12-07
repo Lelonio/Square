@@ -959,6 +959,9 @@ class SoloistPlayer(
                 val at = if (keepSmart) page.indexOf(current.mediaId).coerceAtLeast(0) else index - from
                 val sent = SoloistEngine.playContext(contextUri!!, page, at, position, paused)
                 if (sent && paused) seekWhilePaused(position)
+                // The context's own songs next, as in Spotify's app: nothing
+                // left of a list of Square's own ahead of them.
+                if (sent && !keepSmart) SoloistEngine.dropOwnLeftovers(current.mediaId)
                 if (sent && keepSmart) {
                     // The play sets shuffle off; smart shuffle again once
                     // Soloist has the context open.
@@ -976,6 +979,7 @@ class SoloistPlayer(
                 val window = items.subList(from, minOf(items.size, index + LIST_PAGE)).map { it.mediaId }
                 val sent = SoloistEngine.playContext(contextUri!!, window, index - from, position, paused, sorting)
                 if (sent && paused) seekWhilePaused(position)
+                if (sent) SoloistEngine.dropOwnLeftovers(current.mediaId)
             } else {
                 // A list of Square's own (picked from the queue, a search, a
                 // page sorted in a way Spotify has no name for). Soloist no
@@ -1343,14 +1347,6 @@ class SoloistPlayer(
         return done()
     }
 
-    /**
-     * An edit of Soloist's own queue, made in the songs still to come: [edit]
-     * gets them and the playing song's index in the list shown, and returns
-     * them changed, or null when there is nothing it may change. Shown at
-     * once; Soloist is told with a Connect `set_queue`.
-     */
-    private var appendSerial = 0
-
     /** [items] after everything Soloist has still to play, as songs of the list, not queued ones. */
     private fun appendToSoloist(items: List<MediaItem>) {
         // Square's own (autoplay, the DJ's next page): not smart shuffle's.
@@ -1359,7 +1355,7 @@ class SoloistPlayer(
         val now = state
         val added = items.map { item ->
             SoloistEngine.QueueEntry(
-                uid = "sq${appendSerial++}",
+                uid = SoloistEngine.ownUid(),
                 // Spotify's own name for songs that carry on past a list.
                 source = "autoplay",
                 song = SoloistEngine.Song(
@@ -1381,6 +1377,12 @@ class SoloistPlayer(
         scope.launch(Dispatchers.IO) { SoloistEngine.setQueue(previous, next) }
     }
 
+    /**
+     * An edit of Soloist's own queue, made in the songs still to come: [edit]
+     * gets them and the playing song's index in the list shown, and returns
+     * them changed, or null when there is nothing it may change. Shown at
+     * once; Soloist is told with a Connect `set_queue`.
+     */
     private fun editSoloistQueue(
         edit: (next: List<SoloistEngine.QueueEntry>, current: Int) -> List<SoloistEngine.QueueEntry>?,
     ): ListenableFuture<*> {

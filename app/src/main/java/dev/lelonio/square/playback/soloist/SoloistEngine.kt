@@ -1248,11 +1248,13 @@ object SoloistEngine {
         // Once the play is Soloist's on the account (its queue revision is
         // read from there).
         Thread.sleep(500)
-        val next = uris.map(::queued)
+        // Songs queued by hand stay ahead of it; what an earlier list of
+        // Square's own left goes.
+        val hand = settled().upcoming.filter { it.source == "queue" && !isOwn(it) }
+        val next = hand + uris.map(::queued)
         val set = setQueue(emptyList(), next)
         if (set) {
             ownList = uris
-            stillQueued = uris
             ownPlayed.clear()
             ownPlayed.add(trackUri)
             expectQueue(next)
@@ -1275,16 +1277,9 @@ object SoloistEngine {
      */
     private val ownPlayed: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
-    /**
-     * The same, kept through the next play: smart shuffle plays the
-     * playlist anew before the list is taken out of the queue.
-     */
-    @Volatile
-    private var stillQueued: List<String> = emptyList()
-
     private fun ownEntries(entries: List<QueueEntry>, list: List<String> = ownList): Pair<List<QueueEntry>, List<QueueEntry>> {
         val own = list.toSet()
-        return entries.partition { it.source == "queue" && it.song.uri in own && it.song.uri !in queuedByHand }
+        return entries.partition { isOwn(it) && it.song.uri in own }
     }
 
     /**
@@ -1336,15 +1331,12 @@ object SoloistEngine {
      * context, so its eighty songs were still played first.
      */
     fun dropOwnList() {
-        val list = stillQueued
-        if (list.isEmpty()) return
         val now = settled()
-        val (mine, others) = ownEntries(now.upcoming, list)
+        val (mine, others) = now.upcoming.partition(::isOwn)
         ownList = emptyList()
-        stillQueued = emptyList()
         if (mine.isEmpty()) return
         Log.i(TAG, "own list taken out of the queue: ${mine.size} songs")
-        if (setQueue(now.previous.reversed(), others)) expectQueue(others)
+        keepOnlyHand(now, others)
     }
 
     /**
@@ -1408,9 +1400,8 @@ object SoloistEngine {
         val now = _state.value
         if (!now.smartShuffle || now.upcoming.size < 3) return
         // A list of Square's own is in the queue too, and is not the hand's.
-        val ownQueued = stillQueued.toSet()
         val (hand, rest) = now.upcoming
-            .filterNot { it.source == "queue" && it.song.uri in ownQueued && it.song.uri !in queuedByHand }
+            .filterNot(::isOwn)
             .partition { it.source == "queue" || it.song.uri in queuedByHand }
         // The playlist's own songs and the recommendations each mixed up,
         // then one recommendation every third song, as smart shuffle spaces
@@ -1523,9 +1514,58 @@ object SoloistEngine {
         return setQueueOn(device, emptyList(), uris.map(::queued))
     }
 
-    /** A song queued by hand, as Spotify's apps queue one. */
-    private fun queued(uri: String) =
-        QueueEntry(java.util.UUID.randomUUID().toString().replace("-", "").take(16), "queue", Song(uri))
+    /**
+     * A song of a list of Square's own, queued as Spotify's apps queue one,
+     * under a uid that starts with [OWN_UID]: told apart from those queued by
+     * hand by that alone, so whatever is left of one after another play (or
+     * after Soloist has started again, the queue coming back from the
+     * account) is found and taken out; see [dropOwnLeftovers].
+     */
+    private fun queued(uri: String) = QueueEntry(ownUid(), "queue", Song(uri))
+
+    private const val OWN_UID = "5c0a5c0a"
+
+    /** A uid for a song Square puts in Soloist's queue itself; see [queued]. */
+    fun ownUid() = OWN_UID + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
+
+    /**
+     * Put in the queue by Square, not by hand: a list of Square's own, or
+     * songs carrying on past one (Soloist takes those as queued too). Also
+     * the `sq` uids those had before, still in queues kept by the account.
+     */
+    private fun isOwn(entry: QueueEntry) =
+        entry.source != "context" && (entry.uid.startsWith(OWN_UID) || LEGACY_UID.matches(entry.uid))
+
+    private val LEGACY_UID = Regex("sq\\d+")
+
+    /**
+     * What a list of Square's own left in the queue taken out, once Soloist
+     * plays [trackUri]: Spotify keeps the queue ahead of any context, as its
+     * app does with songs queued by hand, so a playlist played after one
+     * went on with that list's songs first. Blocking.
+     */
+    fun dropOwnLeftovers(trackUri: String) {
+        val until = System.currentTimeMillis() + 8_000
+        while (_state.value.uri != trackUri && System.currentTimeMillis() < until) Thread.sleep(150)
+        if (_state.value.uri != trackUri) return
+        val now = settled()
+        val (mine, others) = now.upcoming.partition(::isOwn)
+        if (mine.isEmpty()) return
+        ownList = emptyList()
+        Log.i(TAG, "own list left in the queue taken out: ${mine.size} songs")
+        keepOnlyHand(now, others)
+    }
+
+    /**
+     * The queue left with the songs queued by hand in [others] alone. Only
+     * those are sent: the context's songs go on as Soloist has them. Sent
+     * with them, they were the ten or so Soloist had given out, and the
+     * context ended there, with songs of Soloist's choosing after.
+     */
+    private fun keepOnlyHand(now: State, others: List<QueueEntry>) {
+        val hand = others.filter { it.source == "queue" }
+        setQueue(now.previous.reversed(), hand)
+    }
 
     /**
      * Spotify's DJ, started as Spotify's own apps start it: the DJ's playlist
