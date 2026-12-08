@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -227,7 +228,7 @@ private val CLIP_FOOT_EDGE = 72.dp
 @Composable
 private fun ClipFoot(
     backdrop: Backdrop,
-    topInWindow: Float,
+    topInWindow: () -> Float,
     shown: () -> Float,
 ) {
     var ownTop by remember { mutableFloatStateOf(0f) }
@@ -242,7 +243,7 @@ private fun ClipFoot(
             .drawWithContent {
                 drawContent()
                 val edge = CLIP_FOOT_EDGE.toPx()
-                val from = topInWindow - ownTop - edge / 2f
+                val from = topInWindow() - ownTop - edge / 2f
                 val steps = 8
                 val stops = Array(steps + 1) { index ->
                     val t = index.toFloat() / steps
@@ -349,8 +350,16 @@ private const val LYRICS_ALONE_RETURN_MS = 300
  * rather than removed: the title pill is the one the mini player grows out
  * of, and a pill that was not there could not be shared.
  */
-private fun Modifier.retreat(shown: Float): Modifier = this
+/** [Modifier.height] of a height read while laying out, not while composing. */
+private fun Modifier.heightOf(height: () -> Dp): Modifier = layout { measurable, constraints ->
+    val px = height().roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+    val placeable = measurable.measure(constraints.copy(minHeight = px, maxHeight = px))
+    layout(placeable.width, px) { placeable.place(0, 0) }
+}
+
+private fun Modifier.retreat(shown: () -> Float): Modifier = this
     .graphicsLayer {
+        val shown = shown()
         alpha = shown * shown
         // Cut to what is left of it, for touches as much as for the eye: a
         // pane folded away but still laid out over its neighbour took their
@@ -359,7 +368,7 @@ private fun Modifier.retreat(shown: Float): Modifier = this
     }
     .layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val height = (placeable.height * shown).roundToInt()
+        val height = (placeable.height * shown()).roundToInt()
         layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
     }
 
@@ -612,6 +621,11 @@ fun PlayerScreen(
     // The top of the video and quality row, in the window: where a Canvas
     // starts to be blurred.
     var blurTop by remember { mutableFloatStateOf(Float.NaN) }
+    // Whether it has been measured, which is all composition asks of it.
+    // The place itself is read while ClipFoot draws: it moves with every
+    // frame of the player's travel, and read here it had the whole player
+    // composed again for each of them, close to thirty times an opening.
+    var blurKnown by remember { mutableStateOf(false) }
     // Only for a clip, though: with the cover in its slot the same layer
     // holds the cover and its extension down to the foot of the screen, which
     // is what the panes sit on. Reading the ground alone there, the title
@@ -714,6 +728,12 @@ fun PlayerScreen(
         animationSpec = tween(if (lyricsAlone) LYRICS_ALONE_LEAVE_MS else LYRICS_ALONE_RETURN_MS),
         label = "chrome",
     )
+    // The animations below are read while laying out and drawing, never
+    // while composing: read here, each of their frames had the whole player
+    // composed again, close to thirty times as it opened (the cover handing
+    // over to a Canvas, the clip's foot fading in) and as a panel opened.
+    // Composition asks only whether they are there at all.
+    val chromeAtRest by remember { derivedStateOf { chrome == 1f } }
 
     val canvasBlur by animateDpAsState(
         targetValue = if (panelOpen) PANEL_BLUR else 0.dp,
@@ -800,14 +820,29 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djShown",
             )
-            if (djShown > 0f) {
+            val djShownOn by remember { derivedStateOf { djShown > 0f } }
+            if (djShownOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djShown })
             }
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (canvasBlur > 0.dp) Modifier.blur(canvasBlur) else Modifier)
+                // As Modifier.blur does it, its radius read while drawing.
+                .graphicsLayer {
+                    val radius = canvasBlur.toPx()
+                    if (radius > 0f) {
+                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                            radius,
+                            radius,
+                            androidx.compose.ui.graphics.TileMode.Clamp,
+                        )
+                        clip = true
+                    } else {
+                        renderEffect = null
+                        clip = false
+                    }
+                }
                 // The clip follows a track-change swipe, since with a Canvas
                 // playing it is the only thing on screen the gesture could be
                 // about. Damped, because the clip is the backdrop of everything
@@ -861,7 +896,8 @@ fun PlayerScreen(
                 animationSpec = tween(420),
                 label = "coverPausedDim",
             )
-            if (coverFade > 0f) {
+            val coverFadeOn by remember { derivedStateOf { coverFade > 0f } }
+            if (coverFadeOn) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1124,11 +1160,12 @@ fun PlayerScreen(
             // so the glass above refracts what the reader sees rather than the
             // bright original. Not over a Canvas: that one is darkened by the
             // gradient above, which already answers an open panel.
-            if (panelDim > 0f && canvas == null) {
+            val panelDimOn by remember { derivedStateOf { panelDim > 0f } }
+            if (panelDimOn && canvas == null) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = panelDim)),
+                        .drawBehind { drawRect(Color.Black.copy(alpha = panelDim)) },
                 )
             }
 
@@ -1139,7 +1176,8 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djOver",
             )
-            if (djOver > 0f) {
+            val djOverOn by remember { derivedStateOf { djOver > 0f } }
+            if (djOverOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
         }
@@ -1150,14 +1188,15 @@ fun PlayerScreen(
         // picture melts into the blurred one instead of ending on a line.
         // Behind a panel the whole clip is blurred already.
         val clipFootShown by animateFloatAsState(
-            targetValue = if (showingClip && !panelOpen && !sideways && !blurTop.isNaN()) 1f else 0f,
+            targetValue = if (showingClip && !panelOpen && !sideways && blurKnown) 1f else 0f,
             animationSpec = tween(CLIP_FADE_MS),
             label = "clipFoot",
         )
-        if (clipFootShown > 0f) {
+        val clipFootOn by remember { derivedStateOf { clipFootShown > 0f } }
+        if (clipFootOn) {
             ClipFoot(
                 backdrop = canvasBackdrop,
-                topInWindow = blurTop,
+                topInWindow = { blurTop },
                 shown = { clipFootShown },
             )
         }
@@ -1222,7 +1261,7 @@ fun PlayerScreen(
                         dj = isDjQueue(state.contextUri),
                     )
                     }
-                    if (!sideways) topBar(Modifier.retreat(chrome))
+                    if (!sideways) topBar(Modifier.retreat { chrome })
 
                     // In its place while the lyrics are read alone: the song,
                     // and the way back to its cover.
@@ -1237,7 +1276,7 @@ fun PlayerScreen(
                         onClick = { panel = PlayerPanel.NONE },
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .retreat(if (readingSideways) 0f else 1f - chrome),
+                            .retreat { if (readingSideways) 0f else 1f - chrome },
                     )
 
                     // Everything sits at the bottom, as in the reference: the
@@ -1273,7 +1312,7 @@ fun PlayerScreen(
                             onSavePreset = onSavePreset,
                             onDeletePreset = onDeletePreset,
                             backdrop = lowerBackdrop,
-                            modifier = Modifier.retreat(chrome),
+                            modifier = Modifier.retreat { chrome },
                             showCover = !sideways,
                         )
                     }
@@ -1344,8 +1383,6 @@ fun PlayerScreen(
                             ),
                             label = "stageFade",
                         )
-                        val coverAlpha = (1f - phase * 2f).coerceIn(0f, 1f)
-                        val panelAlpha = ((phase - 0.5f) * 2f).coerceIn(0f, 1f)
 
                         Box(
                             Modifier
@@ -1443,7 +1480,7 @@ fun PlayerScreen(
                             // Between one panel and another, where no cover
                             // is involved, this is the whole animation. Going to
                             // or from the cover it is held at nothing until its
-                            // turn; see panelAlpha.
+                            // turn: the second half of `phase`, below.
                             transitionSpec = {
                                 fadeIn(tween(STAGE_FADE_MS)) togetherWith
                                     fadeOut(tween(STAGE_FADE_MS)) using null
@@ -1451,7 +1488,7 @@ fun PlayerScreen(
                             label = "stage",
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = panelAlpha },
+                                .graphicsLayer { alpha = ((phase - 0.5f) * 2f).coerceIn(0f, 1f) },
                         ) { stage ->
                             when (stage) {
                                 // Nothing to draw: the cover is the picture
@@ -1647,7 +1684,7 @@ fun PlayerScreen(
                             tween(STAGE_FADE_MS * 2),
                             label = "videoRowHeight",
                         )
-                        Spacer(Modifier.height(gapBelowStage))
+                        Spacer(Modifier.heightOf { gapBelowStage })
 
                         // The video and quality buttons and the title's
                         // capsule in one blend group: dragged, a button swells
@@ -1677,11 +1714,14 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .align(Alignment.CenterHorizontally)
-                                .height(videoRowHeight)
+                                .heightOf { videoRowHeight }
                                 // Where a Canvas goes out of focus; at rest
                                 // only, as the title's place is measured.
                                 .onGloballyPositioned {
-                                    if (chrome == 1f) blurTop = it.positionInWindow().y
+                                    if (chrome == 1f) {
+                                        blurTop = it.positionInWindow().y
+                                        if (!blurKnown) blurKnown = true
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1803,7 +1843,7 @@ fun PlayerScreen(
                         // cut off at the capsule's edge.
                         Box(
                             Modifier
-                                .retreat(chrome)
+                                .retreat { chrome }
                                 .fillMaxWidth()
                                 // Measured at rest only. Folding away moves
                                 // the pill, and the transport, which reads
@@ -1819,7 +1859,7 @@ fun PlayerScreen(
                                 modifier = Modifier.matchParentSize(),
                                 // In the group above while it is all there;
                                 // folding away, it fades as its own pane.
-                                blend = chrome == 1f,
+                                blend = chromeAtRest,
                             ) {}
                             Row(
                                 Modifier.padding(start = 22.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
@@ -1927,7 +1967,7 @@ fun PlayerScreen(
                         }
                         }
 
-                        Column(Modifier.retreat(chrome)) {
+                        Column(Modifier.retreat { chrome }) {
                             // Tighter on its side, where the column is short.
                             Spacer(Modifier.height(if (sideways) 10.dp else 18.dp))
 
