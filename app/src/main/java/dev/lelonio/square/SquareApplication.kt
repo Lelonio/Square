@@ -34,6 +34,9 @@ class SquareApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         // First, so a crash anywhere below is written down; see Report.
         dev.lelonio.square.diagnostics.Report.install(this)
+        // Dev builds only: each composable's name in a system trace, while
+        // one is being recorded (atrace -a dev.lelonio.square).
+        if (BuildConfig.GLASS_FLAGS) traceCompositions()
         // Dev builds only: the glass's switches from adb, e.g.
         //   adb shell am broadcast -a dev.lelonio.square.GLASS --ez frost false
         if (BuildConfig.GLASS_FLAGS) {
@@ -43,6 +46,13 @@ class SquareApplication : Application(), ImageLoaderFactory {
                     override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                         if (intent.hasExtra("frost")) glass.setFrost(intent.getBooleanExtra("frost", true))
                         if (intent.hasExtra("ios27")) glass.setIos27(intent.getBooleanExtra("ios27", true))
+                        // TRANSPARENT, BLUR, LIQUID, or "own" for the saved one.
+                        if (intent.hasExtra("style")) {
+                            glass.tryStyle(
+                                dev.lelonio.square.ui.glass.GlassStyle.entries
+                                    .firstOrNull { it.name == intent.getStringExtra("style") },
+                            )
+                        }
                         // As a GPU that refuses the library's shader leaves it,
                         // until the app is started again.
                         if (intent.hasExtra("upstream") && !intent.getBooleanExtra("upstream", true)) {
@@ -373,4 +383,19 @@ class SquareApplication : Application(), ImageLoaderFactory {
             dev.lelonio.square.backend.BackendId.SPOTIFY -> spotifyBackend
             dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC -> youtubeBackend
         }
+}
+
+@OptIn(androidx.compose.runtime.InternalComposeTracingApi::class)
+private fun traceCompositions() {
+    androidx.compose.runtime.Composer.setTracer(
+        object : androidx.compose.runtime.CompositionTracer {
+            override fun isTraceInProgress(): Boolean = android.os.Trace.isEnabled()
+
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+                android.os.Trace.beginSection(info.substringBefore(" (").substringAfterLast('.').take(120))
+            }
+
+            override fun traceEventEnd() = android.os.Trace.endSection()
+        },
+    )
 }
