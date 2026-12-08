@@ -1,5 +1,7 @@
 package dev.lelonio.square.ui.player
 
+import dev.lelonio.square.ui.glass.LocalGlassFrozen
+import dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -90,6 +92,15 @@ fun NowPlayingSheet(
     val settled by remember {
         derivedStateOf { progress.value <= 0.001f || progress.value >= 0.999f }
     }
+    // The same, asked while a frame is drawn: every pane on the player holds
+    // its capture for the length of the travel; see LocalGlassHeldWhileMoving.
+    val travelling: () -> Boolean = remember(progress) {
+        { progress.value > 0.001f && progress.value < 0.999f }
+    }
+    val pageFrozen = LocalGlassFrozen.current
+    val glassHeld: () -> Boolean = remember(pageFrozen, travelling) {
+        { travelling() || pageFrozen() }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // One spec for both directions, and the same one the tap uses: closing
@@ -146,6 +157,8 @@ fun NowPlayingSheet(
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalGlassEnabled provides settled,
                     LocalPlayerSettled provides settled,
+                    LocalGlassFrozen provides glassHeld,
+                    LocalGlassHeldWhileMoving provides travelling,
                 ) {
                     expandedContent()
                 }
