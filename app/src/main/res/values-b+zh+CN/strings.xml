@@ -769,4 +769,17 @@
     <string name="jam_join_failed">无法加入 Jam</string>
     <string name="jam_scan">扫描 Jam 二维码</string>
     <string name="jam_of">%1$s 的 Jam</string>
+    <string name="normalisation">音量标准化</string>
+    <string name="normalisation_off">关闭：保留每首歌的原始母带响度</string>
+    <string name="normalisation_quiet">安静</string>
+    <string name="normalisation_normal">正常（Spotify）</string>
+    <string name="normalisation_loud">响亮</string>
+    <string name="normalisation_louder">更响亮</string>
+    <string name="normalisation_note">在两种引擎上都将每首歌统一到相同响度。较响的档位会使用限幅器抑制峰值。</string>
+    <string name="stream_downloaded">播放自下载文件</string>
+    <string name="wrapped_title">你的 %1$d 年度回顾</string>
+    <string name="wrapped_subtitle">重温你在 Spotify 的这一年。</string>
+    <string name="wrapped_go">出发！</string>
+    <string name="wrapped_chip" translatable="false">Wrapped</string>
+    <string name="wrapped_for_you">你的年度热门歌曲</string>
 </resources>
