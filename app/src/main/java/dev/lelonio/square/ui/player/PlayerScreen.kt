@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -205,69 +206,15 @@ private const val CANVAS_HANDOVER = 500
 /** The shape the catalogue files an extended cover in: three by four. */
 private const val DETAIL_ASPECT = 3f / 4f
 
-/** How out of focus a Canvas is under the video and quality buttons. */
-private val CLIP_FOOT_BLUR = 28.dp
-
-/** The resolution the blurred part of a Canvas is worked at; see ClipFoot. */
-private const val CLIP_FOOT_SCALE = 0.25f
-
 /**
- * How tall the passage from the sharp clip to the blurred one is, centred on
+ * How tall the passage from the sharp clip to the shaded one is, centred on
  * the top of the video and quality row. Eased rather than straight: a linear
  * ramp has a corner at each end, and a corner across a moving picture is a band.
  */
 private val CLIP_FOOT_EDGE = 72.dp
 
-/**
- * The Canvas again, blurred, from [topInWindow] to the foot of the screen.
- *
- * It draws the clip's recorded layer, so the video is decoded once and only
- * blurred here.
- */
-@Composable
-private fun ClipFoot(
-    backdrop: Backdrop,
-    topInWindow: Float,
-    shown: () -> Float,
-) {
-    var ownTop by remember { mutableFloatStateOf(0f) }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { ownTop = it.positionInWindow().y }
-            .graphicsLayer {
-                alpha = shown()
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .drawWithContent {
-                drawContent()
-                val edge = CLIP_FOOT_EDGE.toPx()
-                val from = topInWindow - ownTop - edge / 2f
-                val steps = 8
-                val stops = Array(steps + 1) { index ->
-                    val t = index.toFloat() / steps
-                    val eased = t * t * (3f - 2f * t)
-                    val y = (from + edge * t) / size.height
-                    y.coerceIn(0f, 1f) to Color.Black.copy(alpha = eased)
-                }
-                drawRect(
-                    brush = Brush.verticalGradient(*stops),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { androidx.compose.ui.graphics.RectangleShape },
-                // At a quarter of the screen's resolution, with the radius
-                // scaled to match: the blur hides the upscaling, and every
-                // frame of the clip is blurred over a sixteenth of the pixels.
-                effects = { blur(CLIP_FOOT_BLUR.toPx() * CLIP_FOOT_SCALE) },
-                backdropScale = CLIP_FOOT_SCALE,
-                highlight = null,
-                shadow = null,
-            ),
-    )
-}
+/** How dark a Canvas is at the foot of the screen, under the controls. */
+private const val CLIP_FOOT_SHADE = 0.62f
 
 /**
  * The row the "watch the video" button sits in, kept whether there is one or
@@ -349,8 +296,16 @@ private const val LYRICS_ALONE_RETURN_MS = 300
  * rather than removed: the title pill is the one the mini player grows out
  * of, and a pill that was not there could not be shared.
  */
-private fun Modifier.retreat(shown: Float): Modifier = this
+/** [Modifier.height] of a height read while laying out, not while composing. */
+private fun Modifier.heightOf(height: () -> Dp): Modifier = layout { measurable, constraints ->
+    val px = height().roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+    val placeable = measurable.measure(constraints.copy(minHeight = px, maxHeight = px))
+    layout(placeable.width, px) { placeable.place(0, 0) }
+}
+
+private fun Modifier.retreat(shown: () -> Float): Modifier = this
     .graphicsLayer {
+        val shown = shown()
         alpha = shown * shown
         // Cut to what is left of it, for touches as much as for the eye: a
         // pane folded away but still laid out over its neighbour took their
@@ -359,7 +314,7 @@ private fun Modifier.retreat(shown: Float): Modifier = this
     }
     .layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val height = (placeable.height * shown).roundToInt()
+        val height = (placeable.height * shown()).roundToInt()
         layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
     }
 
@@ -467,6 +422,7 @@ fun PlayerScreen(
     onCloseDevices: () -> Unit,
     onRefreshDevices: () -> Unit,
     onSelectDevice: (String) -> Unit,
+    onControlDevice: (String, dev.lelonio.square.data.ConnectControl) -> Unit,
     /**
      * Opens the "add to playlist" sheet.
      *
@@ -537,6 +493,12 @@ fun PlayerScreen(
     onAnotherDevice: Boolean = false,
 ) {
     var panel by remember { mutableStateOf(PlayerPanel.NONE) }
+    val closeDevices by rememberUpdatedState(onCloseDevices)
+    if (panel == PlayerPanel.DEVICES) {
+        DisposableEffect(Unit) {
+            onDispose { closeDevices() }
+        }
+    }
     // The official SDK mixes its own audio: no effects or karaoke reach it.
     val sdkPlayback by dev.lelonio.square.playback.websdk.WebSdkRecovery.inUse.collectAsStateWithLifecycle()
     LaunchedEffect(sdkPlayback) {
@@ -599,25 +561,30 @@ fun PlayerScreen(
     val groundBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop)
     val glassBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop, canvasBackdrop)
 
-    // The panes below the clip only refract it when they are actually over it.
+    // The panes below the clip refract it too, as the video and quality pills
+    // above them do.
     //
-    // The clip's layer covers the whole screen and is redrawn with every frame
-    // of the video, so every pane reading it redid its blur thirty times a
-    // second, the title, the controls and the tabs included. Below the video
-    // and quality row the clip is shown out of focus anyway (see ClipFoot),
-    // so the panes there read the still ground instead: behind that much
-    // blur and frost the motion was only a shimmer, at the price of half the
-    // player's frames.
+    // They used to read the still ground instead, below the row where the clip
+    // goes into its shade (see the clip's foot), since the clip's layer is redrawn with
+    // every frame of the video. But the ground is not what is on the screen
+    // there: where it differed from the clip, the previous and play discs and
+    // the tabs came out a flat milky fill beside a next disc and a title that
+    // happened to sit over matching colours, and read as another glass.
     var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
-    // starts to be blurred.
+    // starts to be shaded.
     var blurTop by remember { mutableFloatStateOf(Float.NaN) }
+    // Whether it has been measured, which is all composition asks of it.
+    // The place itself is read while the clip's foot draws: it moves with every
+    // frame of the player's travel, and read here it had the whole player
+    // composed again for each of them, close to thirty times an opening.
+    var blurKnown by remember { mutableStateOf(false) }
     // Only for a clip, though: with the cover in its slot the same layer
     // holds the cover and its extension down to the foot of the screen, which
     // is what the panes sit on. Reading the ground alone there, the title
     // refracted the sleeve's red from under a grey screen.
     val showingClip = canvas != null && canvasReady
-    val lowerBackdropAlone = if (showingClip && !blurTop.isNaN() && lowerTop >= blurTop) groundBackdrop else glassBackdrop
+    val lowerBackdropAlone = glassBackdrop
 
     // The panes over a moving Apple cover read the page's own blurred ground
     // instead of the cover. The cover is in the layer they refract, and every
@@ -714,6 +681,12 @@ fun PlayerScreen(
         animationSpec = tween(if (lyricsAlone) LYRICS_ALONE_LEAVE_MS else LYRICS_ALONE_RETURN_MS),
         label = "chrome",
     )
+    // The animations below are read while laying out and drawing, never
+    // while composing: read here, each of their frames had the whole player
+    // composed again, close to thirty times as it opened (the cover handing
+    // over to a Canvas, the clip's foot fading in) and as a panel opened.
+    // Composition asks only whether they are there at all.
+    val chromeAtRest by remember { derivedStateOf { chrome == 1f } }
 
     val canvasBlur by animateDpAsState(
         targetValue = if (panelOpen) PANEL_BLUR else 0.dp,
@@ -800,14 +773,29 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djShown",
             )
-            if (djShown > 0f) {
+            val djShownOn by remember { derivedStateOf { djShown > 0f } }
+            if (djShownOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djShown })
             }
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (canvasBlur > 0.dp) Modifier.blur(canvasBlur) else Modifier)
+                // As Modifier.blur does it, its radius read while drawing.
+                .graphicsLayer {
+                    val radius = canvasBlur.toPx()
+                    if (radius > 0f) {
+                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                            radius,
+                            radius,
+                            androidx.compose.ui.graphics.TileMode.Clamp,
+                        )
+                        clip = true
+                    } else {
+                        renderEffect = null
+                        clip = false
+                    }
+                }
                 // The clip follows a track-change swipe, since with a Canvas
                 // playing it is the only thing on screen the gesture could be
                 // about. Damped, because the clip is the backdrop of everything
@@ -861,7 +849,8 @@ fun PlayerScreen(
                 animationSpec = tween(420),
                 label = "coverPausedDim",
             )
-            if (coverFade > 0f) {
+            val coverFadeOn by remember { derivedStateOf { coverFade > 0f } }
+            if (coverFadeOn) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1014,8 +1003,8 @@ fun PlayerScreen(
             // It used to sit in the cover's slot and dissolve into the field
             // below, as an extended cover does; over a fast-moving clip that
             // fade was a smear. Now it runs to the foot of the screen, and
-            // from the video and quality buttons down it is shown out of
-            // focus (see ClipFoot), so the title and the transport still sit
+            // from the video and quality buttons down it is shaded (see the
+            // clip's foot, below), so the title and the transport still sit
             // on something calm.
             Box(Modifier.fillMaxSize()) {
             Crossfade(
@@ -1117,6 +1106,41 @@ fun PlayerScreen(
                             drawRect(Color.Black, alpha = dim * PAUSED_DIM)
                         },
                 )
+                // From the video and quality buttons down, a shade rather than
+                // the clip out of focus, as Spotify's own player does it. The
+                // blur was the clip blurred again for every one of its frames,
+                // and it is what held a Canvas back from the screen's own rate;
+                // a shade costs nothing. Inside the recorded layer, so the
+                // panes over it refract the darkened picture the listener sees.
+                val footShade by animateFloatAsState(
+                    targetValue = if (!panelOpen && !sideways && blurKnown) 1f else 0f,
+                    animationSpec = tween(CLIP_FADE_MS),
+                    label = "clipFoot",
+                )
+                var shadeTop by remember { mutableFloatStateOf(0f) }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { shadeTop = it.positionInWindow().y }
+                        .drawBehind {
+                            val shown = footShade
+                            if (shown <= 0f) return@drawBehind
+                            val edge = CLIP_FOOT_EDGE.toPx()
+                            val from = blurTop - shadeTop - edge / 2f
+                            val steps = 8
+                            val stops = Array(steps + 2) { index ->
+                                if (index == steps + 1) {
+                                    1f to Color.Black.copy(alpha = CLIP_FOOT_SHADE * shown)
+                                } else {
+                                    val t = index.toFloat() / steps
+                                    val eased = t * t * (3f - 2f * t)
+                                    val y = (from + edge * t) / size.height
+                                    y.coerceIn(0f, 1f) to Color.Black.copy(alpha = CLIP_FOOT_SHADE * 0.8f * eased * shown)
+                                }
+                            }
+                            drawRect(Brush.verticalGradient(*stops))
+                        },
+                )
             }
             }
 
@@ -1124,11 +1148,12 @@ fun PlayerScreen(
             // so the glass above refracts what the reader sees rather than the
             // bright original. Not over a Canvas: that one is darkened by the
             // gradient above, which already answers an open panel.
-            if (panelDim > 0f && canvas == null) {
+            val panelDimOn by remember { derivedStateOf { panelDim > 0f } }
+            if (panelDimOn && canvas == null) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = panelDim)),
+                        .drawBehind { drawRect(Color.Black.copy(alpha = panelDim)) },
                 )
             }
 
@@ -1139,27 +1164,10 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djOver",
             )
-            if (djOver > 0f) {
+            val djOverOn by remember { derivedStateOf { djOver > 0f } }
+            if (djOverOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
-        }
-
-        // The lower part of a Canvas, from the video and quality buttons
-        // down, out of focus. Drawn from the clip's own recorded layer rather
-        // than a second player, and faded in at its top edge so the sharp
-        // picture melts into the blurred one instead of ending on a line.
-        // Behind a panel the whole clip is blurred already.
-        val clipFootShown by animateFloatAsState(
-            targetValue = if (showingClip && !panelOpen && !sideways && !blurTop.isNaN()) 1f else 0f,
-            animationSpec = tween(CLIP_FADE_MS),
-            label = "clipFoot",
-        )
-        if (clipFootShown > 0f) {
-            ClipFoot(
-                backdrop = canvasBackdrop,
-                topInWindow = blurTop,
-                shown = { clipFootShown },
-            )
         }
 
         CompositionLocalProvider(
@@ -1222,7 +1230,7 @@ fun PlayerScreen(
                         dj = isDjQueue(state.contextUri),
                     )
                     }
-                    if (!sideways) topBar(Modifier.retreat(chrome))
+                    if (!sideways) topBar(Modifier.retreat { chrome })
 
                     // In its place while the lyrics are read alone: the song,
                     // and the way back to its cover.
@@ -1237,7 +1245,7 @@ fun PlayerScreen(
                         onClick = { panel = PlayerPanel.NONE },
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .retreat(if (readingSideways) 0f else 1f - chrome),
+                            .retreat { if (readingSideways) 0f else 1f - chrome },
                     )
 
                     // Everything sits at the bottom, as in the reference: the
@@ -1273,7 +1281,7 @@ fun PlayerScreen(
                             onSavePreset = onSavePreset,
                             onDeletePreset = onDeletePreset,
                             backdrop = lowerBackdrop,
-                            modifier = Modifier.retreat(chrome),
+                            modifier = Modifier.retreat { chrome },
                             showCover = !sideways,
                         )
                     }
@@ -1344,8 +1352,6 @@ fun PlayerScreen(
                             ),
                             label = "stageFade",
                         )
-                        val coverAlpha = (1f - phase * 2f).coerceIn(0f, 1f)
-                        val panelAlpha = ((phase - 0.5f) * 2f).coerceIn(0f, 1f)
 
                         Box(
                             Modifier
@@ -1443,7 +1449,7 @@ fun PlayerScreen(
                             // Between one panel and another, where no cover
                             // is involved, this is the whole animation. Going to
                             // or from the cover it is held at nothing until its
-                            // turn; see panelAlpha.
+                            // turn: the second half of `phase`, below.
                             transitionSpec = {
                                 fadeIn(tween(STAGE_FADE_MS)) togetherWith
                                     fadeOut(tween(STAGE_FADE_MS)) using null
@@ -1451,7 +1457,7 @@ fun PlayerScreen(
                             label = "stage",
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = panelAlpha },
+                                .graphicsLayer { alpha = ((phase - 0.5f) * 2f).coerceIn(0f, 1f) },
                         ) { stage ->
                             when (stage) {
                                 // Nothing to draw: the cover is the picture
@@ -1589,6 +1595,7 @@ fun PlayerScreen(
                                         state = devices,
                                         onSelect = onSelectDevice,
                                         onRefresh = onRefreshDevices,
+                                        onControl = onControlDevice,
                                     )
                                 }
 
@@ -1647,8 +1654,14 @@ fun PlayerScreen(
                             tween(STAGE_FADE_MS * 2),
                             label = "videoRowHeight",
                         )
-                        Spacer(Modifier.height(gapBelowStage))
+                        Spacer(Modifier.heightOf { gapBelowStage })
 
+                        // The video and quality buttons and the title's
+                        // capsule in one blend group: dragged, a button swells
+                        // as a drop and melts into its neighbour or into the
+                        // capsule, as the transport's discs do.
+                        GlassBlendGroup(backdrop = lowerBackdrop, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
                         // Only for the few tracks that have a video, and above
                         // the title because that is where the official client
                         // puts it: it is a choice about this song, not about
@@ -1671,11 +1684,14 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .align(Alignment.CenterHorizontally)
-                                .height(videoRowHeight)
+                                .heightOf { videoRowHeight }
                                 // Where a Canvas goes out of focus; at rest
                                 // only, as the title's place is measured.
                                 .onGloballyPositioned {
-                                    if (chrome == 1f) blurTop = it.positionInWindow().y
+                                    if (chrome == 1f) {
+                                        blurTop = it.positionInWindow().y
+                                        if (!blurKnown) blurKnown = true
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1692,28 +1708,21 @@ fun PlayerScreen(
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
-                            GlassSurface(
+                            LiquidButton(
+                                onClick = { onSpeed(nextSpeed(state.speed)) },
                                 backdrop = upperBackdrop,
-                                surfaceColor = LocalPlayerFilm.current,
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.pressable(onClick = { onSpeed(nextSpeed(state.speed)) }),
+                                contentHeight = 40.dp,
+                                contentPadding = 16.dp,
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        PhosphorIcons.Regular.Gauge,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .padding(end = 8.dp)
-                                            .size(18.dp),
-                                    )
-                                    Text(
-                                        speedLabel(state.speed),
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                                Icon(
+                                    PhosphorIcons.Regular.Gauge,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    speedLabel(state.speed),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(
@@ -1721,40 +1730,30 @@ fun PlayerScreen(
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
-                            GlassSurface(
+                            // A drop like the quality button beside it and
+                            // the title below: the three in one blend group.
+                            LiquidButton(
+                                onClick = onToggleVideo,
                                 backdrop = upperBackdrop,
-                                surfaceColor = LocalPlayerFilm.current,
-                                shape = RoundedCornerShape(50),
-                                // The gap to the title lives here rather than
-                                // in a spacer beside it: what a visibility
-                                // block holds is stacked in a box, so a spacer
-                                // next to the button sat *on* it and the button
-                                // ended up against the title.
-                                modifier = Modifier.pressable(onClick = onToggleVideo),
+                                contentHeight = 40.dp,
+                                contentPadding = 16.dp,
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // The icon says what the button leads to,
-                                    // like the words beside it: a screen while
-                                    // listening, a note while watching.
-                                    Icon(
-                                        if (videoMode) PhosphorIcons.Regular.MusicNotes
-                                        else PhosphorIcons.Regular.MonitorPlay,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .padding(end = 8.dp)
-                                            .size(18.dp),
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (videoMode) R.string.switch_to_audio
-                                            else R.string.switch_to_video,
-                                        ),
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                                // The icon says what the button leads to,
+                                // like the words beside it: a screen while
+                                // listening, a note while watching.
+                                Icon(
+                                    if (videoMode) PhosphorIcons.Regular.MusicNotes
+                                    else PhosphorIcons.Regular.MonitorPlay,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    stringResource(
+                                        if (videoMode) R.string.switch_to_audio
+                                        else R.string.switch_to_video,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                         // What Soloist streams the song as, and the button that
@@ -1814,7 +1813,7 @@ fun PlayerScreen(
                         // cut off at the capsule's edge.
                         Box(
                             Modifier
-                                .retreat(chrome)
+                                .retreat { chrome }
                                 .fillMaxWidth()
                                 // Measured at rest only. Folding away moves
                                 // the pill, and the transport, which reads
@@ -1828,6 +1827,9 @@ fun PlayerScreen(
                                 surfaceColor = LocalPlayerFilm.current,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.matchParentSize(),
+                                // In the group above while it is all there;
+                                // folding away, it fades as its own pane.
+                                blend = chromeAtRest,
                             ) {}
                             Row(
                                 Modifier.padding(start = 22.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
@@ -1842,6 +1844,11 @@ fun PlayerScreen(
                                     },
                                     onOpenAlbum = onOpenAlbum,
                                 )
+                                // The two discs in one blend group, as the
+                                // transport's are: dragged, one swells as a
+                                // drop and melts into the other.
+                                GlassBlendGroup(backdrop = lowerBackdrop) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                 // A station built from this track, the way the
                                 // official client's own radio button does it.
                                 if (onRadio != null) {
@@ -1922,10 +1929,15 @@ fun PlayerScreen(
                                     )
                                 }
                                 }
+                                }
+                                }
                             }
                         }
 
-                        Column(Modifier.retreat(chrome)) {
+                        }
+                        }
+
+                        Column(Modifier.retreat { chrome }) {
                             // Tighter on its side, where the column is short.
                             Spacer(Modifier.height(if (sideways) 10.dp else 18.dp))
 
@@ -1988,6 +2000,8 @@ fun PlayerScreen(
                                     onTogglePlay = onTogglePlay,
                                     onNext = onNext,
                                     onPrevious = onPrevious,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
                                     onCover = { panel = PlayerPanel.LYRICS },
                                     modifier = Modifier
                                         .weight(1f)
@@ -3384,6 +3398,8 @@ private fun SongCard(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3414,22 +3430,47 @@ private fun SongCard(
                     .fillMaxHeight(0.42f)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
             )
-            Row(
+            // Sized to the sleeve: on a phone on its side it is narrow, and
+            // five controls at full size ran off both its edges.
+            androidx.compose.foundation.layout.BoxWithConstraints(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, bottom = 12.dp),
+            ) {
+            val k = (maxWidth / CARD_CONTROLS_WIDTH).coerceAtMost(1f)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 40.dp, state.hasPrevious || state.hasItem, onPrevious)
+                // Shuffle and repeat at the ends, as under the cover upright:
+                // reading sideways was the one place they could not be reached
+                // without leaving the lyrics (#285).
+                CardToggle(
+                    PhosphorIcons.Regular.Shuffle,
+                    stringResource(if (state.smartShuffle) R.string.smart_shuffle else R.string.shuffle_play),
+                    state.shuffleEnabled,
+                    36.dp * k,
+                    onToggleShuffle,
+                )
+                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 40.dp * k, state.hasPrevious || state.hasItem, onPrevious)
                 CardButton(
                     if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
                     stringResource(if (state.wantsPlay) R.string.pause else R.string.play),
-                    52.dp,
+                    52.dp * k,
                     true,
                     onTogglePlay,
                 )
-                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 40.dp, state.hasNext, onNext)
+                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 40.dp * k, state.hasNext, onNext)
+                CardToggle(
+                    if (state.repeatMode == Player.REPEAT_MODE_ONE) PhosphorIcons.Regular.RepeatOnce else PhosphorIcons.Regular.Repeat,
+                    stringResource(R.string.repeat),
+                    state.repeatMode != Player.REPEAT_MODE_OFF,
+                    36.dp * k,
+                    onCycleRepeat,
+                )
+            }
             }
         }
         Column(Modifier.widthIn(max = 420.dp).padding(top = 12.dp)) {
@@ -3459,6 +3500,34 @@ private fun SongCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** How wide the sleeve's five controls are at full size, with room between them. */
+private val CARD_CONTROLS_WIDTH = 272.dp
+
+/** Shuffle or repeat over the sleeve: a bare glyph, full white when on. */
+@Composable
+private fun CardToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = Color.White.copy(alpha = if (active) 1f else 0.6f),
+            modifier = Modifier.size(size * 0.56f),
         )
     }
 }

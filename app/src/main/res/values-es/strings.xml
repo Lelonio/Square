@@ -696,7 +696,7 @@
     <string name="soloist_download_failed">La descarga falló: %1$s</string>
     <string name="soloist_step_account">3. Vincular</string>
     <string name="soloist_account_wait">Completa antes los pasos 1 y 2.</string>
-    <string name="soloist_account_pair">Abre la app de Spotify en un dispositivo de esta red Wi-Fi, toca el botón de dispositivos y elige Square. Solo hace falta una vez.</string>
+    <string name="soloist_account_pair">Abre la app de Spotify en un dispositivo de esta red Wi-Fi, toca el botón de dispositivos y elige %1$s. Solo hace falta una vez.</string>
     <string name="soloist_account_done">Vinculado como %1$s</string>
     <string name="soloist_error">Soloist dice: %1$s</string>
     <string name="onboarding_engine_intro">Square puede reproducir Spotify con dos reproductores. librespot funciona al momento. Soloist es el reproductor oficial de Spotify, con audio sin pérdida, y se configura en pocos minutos.</string>

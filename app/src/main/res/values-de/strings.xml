@@ -688,9 +688,10 @@
     <string name="soloist_expires">Heruntergeladen, funktioniert noch %1$d Tage</string>
     <string name="soloist_downloading">Wird heruntergeladen…</string>
     <string name="soloist_download_failed">Download fehlgeschlagen: %1$s</string>
+    <string name="soloist_launch_failed">Square konnte Soloist nicht starten. Versuche es erneut.</string>
     <string name="soloist_step_account">3. Anmelden</string>
     <string name="soloist_account_wait">Erledige zuerst die Schritte 1 und 2.</string>
-    <string name="soloist_account_pair">Öffne die Spotify-App auf einem Gerät in diesem WLAN, tippe auf die Geräte-Taste und wähle Square. Das ist nur einmal nötig.</string>
+    <string name="soloist_account_pair">Öffne die Spotify-App auf einem Gerät in diesem WLAN, tippe auf die Geräte-Taste und wähle %1$s. Das ist nur einmal nötig.</string>
     <string name="soloist_account_done">Angemeldet als %1$s</string>
     <string name="soloist_error">Soloist meldet: %1$s</string>
     <string name="onboarding_engine_intro">Square kann Spotify mit zwei Playern abspielen. librespot funktioniert sofort. Soloist ist Spotifys eigener Player mit verlustfreiem Audio und ist in wenigen Minuten eingerichtet.</string>

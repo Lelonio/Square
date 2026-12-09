@@ -269,6 +269,7 @@ class DownloadQueue(
      */
     fun refetchExtras() {
         extrasTried.clear()
+        extrasStalled = 0
         DownloadExtras.forgetAll()
     }
 
@@ -369,6 +370,7 @@ class DownloadQueue(
      * @return true when it did something, so the caller comes back for more.
      */
     private suspend fun backfillExtras(): Boolean {
+        if (extrasStalled >= EXTRAS_STALL) return false
         val missing = store.files.value.keys.asSequence()
             .filterNot(extrasTried::contains)
             .filter { needsExtras(it) }
@@ -381,6 +383,7 @@ class DownloadQueue(
             if (YouTubeBackend.isSong(uri)) {
                 store.trackOf(uri)?.artworkUrl?.let { runCatching { DownloadExtras.keep(it, "art") } }
                 keepYouTubeLyrics(uri)
+                if (!noteStall(uri)) return false
                 delay(TRACK_GAP_MS)
                 continue
             }
@@ -389,9 +392,31 @@ class DownloadQueue(
             // picture — is asked for by name from the index instead.
             val sidecar = runCatching { NativeBridge.downloadState(uri) }.getOrNull() ?: "{}"
             keepExtras(uri, sidecar)
+            if (!noteStall(uri)) return false
             delay(TRACK_GAP_MS)
         }
         return true
+    }
+
+    /**
+     * Songs in a row that came out of [backfillExtras] still short of
+     * something.
+     *
+     * A song with nothing to fetch is noted and does not come back, so a run
+     * of them is not the catalogue: it is the asking that fails (no session,
+     * Spotify refusing, a dead network that still reads as up). Each song was
+     * still tried in turn, a second and more apiece, and a large library kept
+     * "Finishing covers and lyrics" in the notification for hours, again on
+     * every launch. Past a few, the pass is left for the next start of the app.
+     */
+    private var extrasStalled = 0
+
+    /** Counts [uri] towards [extrasStalled]; false once the pass should stop. */
+    private fun noteStall(uri: String): Boolean {
+        extrasStalled = if (needsExtras(uri)) extrasStalled + 1 else 0
+        if (extrasStalled < EXTRAS_STALL) return true
+        android.util.Log.i("SquareDownloads", "extras: $EXTRAS_STALL songs in a row came back short, leaving the rest")
+        return false
     }
 
     /**
@@ -441,8 +466,11 @@ class DownloadQueue(
     /** The tall picture: never asked for, or asked for and never fetched. */
     private fun needsArt(trackUri: String): Boolean {
         val kept = DownloadExtras.art(trackUri) ?: return true
-        return listOfNotNull(kept.first, kept.second)
-            .any { DownloadExtras.fileOf(it, "art") == null }
+        if (listOfNotNull(kept.first, kept.second).any { DownloadExtras.fileOf(it, "art") == null }) return true
+        if (!wantsMotion()) return false
+        // Asked before moving covers were kept, or one named and not here.
+        val motion = DownloadExtras.motion(trackUri) ?: return true
+        return motion.isNotBlank() && DownloadExtras.fileOf(motion, "video") == null
     }
 
     /** The Canvas answer is here, but the video it names is not. */
@@ -671,10 +699,8 @@ class DownloadQueue(
      * answer is filed even when neither does: it is what stops the queue from
      * asking about this song again on its next turn.
      *
-     * The moving cover is deliberately not fetched. It is an HLS playlist of
-     * separate segments rather than a file, so there is nothing here that could
-     * keep it, and it is the one extra whose absence costs a still picture
-     * instead of a blank one.
+     * And the moving cover, while Apple's are the ones shown; see
+     * DownloadExtras.keepMotion.
      */
     private suspend fun keepArt(trackUri: String, track: dev.lelonio.square.data.CatalogTrack?) {
         val artist = track?.artist.orEmpty()
@@ -690,7 +716,21 @@ class DownloadQueue(
             DownloadExtras.keep(it, "art")
             delay(COVER_GAP_MS)
         }
-        DownloadExtras.rememberArt(trackUri, album?.heroUrl, cover)
+        // The moving cover too, where Apple's are the ones shown: offline, and
+        // online for a song that is downloaded, the player draws what was kept
+        // with it, and without this a downloaded song had a still sleeve where
+        // the same song streamed moved. One file per record, shared by its
+        // songs.
+        val motion = album?.motionUrl?.takeIf { wantsMotion() }
+        if (motion != null) DownloadExtras.keepMotion(motion)
+        DownloadExtras.rememberArt(trackUri, album?.heroUrl, cover, album?.motionUrl.orEmpty())
+    }
+
+    /** Whether moving covers are Apple's and on, which is when they are kept. */
+    private fun wantsMotion(): Boolean {
+        val prefs = (appContext as? dev.lelonio.square.SquareApplication)?.preferences ?: return false
+        return prefs.canvasEnabled.value &&
+            prefs.animatedCoverSource.value == dev.lelonio.square.data.PreferencesStore.CoverSource.APPLE_MUSIC
     }
 
     /**
@@ -863,6 +903,9 @@ class DownloadQueue(
 
         /** How many songs' extras are caught up on in one turn of the loop. */
         const val EXTRAS_BATCH = 5
+
+        /** Songs in a row short of something after asking; see extrasStalled. */
+        const val EXTRAS_STALL = 8
 
         /** Covers are small, so more of them fit in a turn. */
         const val COVER_BATCH = 12

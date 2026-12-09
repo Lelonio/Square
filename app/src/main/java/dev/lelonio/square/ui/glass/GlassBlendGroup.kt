@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -185,6 +186,11 @@ fun GlassBlendGroup(
                     }
                 }
                 .onGloballyPositioned { state.surface = it }
+                // Nothing at all with no member to draw. Without a shape the
+                // material filled its whole surface, headroom and all: with
+                // the player's title hidden behind the lyrics, a band of glass
+                // the full width of the screen stood over the karaoke button.
+                .drawWithContent { if (state.frame().shapes.isNotEmpty()) drawContent() }
                 .liquidGlass(
                     config = config,
                     shape = RoundedCornerShape(0.dp),

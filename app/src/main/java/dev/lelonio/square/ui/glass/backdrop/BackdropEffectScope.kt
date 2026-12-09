@@ -45,6 +45,15 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
      * an effect whose result changes slowly with the page under it.
      */
     var holdRefreshMillis: Float?
+
+    /**
+     * Vendored addition: whether the end of a hold fades from the old capture
+     * to the new one. Off for an effect that draws shapes of its own inside
+     * the capture (a blend group): there the old capture is the old outlines,
+     * and fading out of them showed a copy of the controls where they were
+     * halfway through the player's opening.
+     */
+    var handsOver: Boolean
 }
 
 internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeShaderCache {
@@ -57,6 +66,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     override var contentScale: Float = 1f
     override var renderEffect: RenderEffect? = null
     override var holdRefreshMillis: Float? = null
+    override var handsOver: Boolean = true
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
 
@@ -94,6 +104,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         padding = 0f
         renderEffect = null
         holdRefreshMillis = null
+        handsOver = true
         effects()
     }
 

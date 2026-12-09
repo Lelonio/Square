@@ -240,7 +240,60 @@ static void run_mapped(int mem, const char *loader, const char *name, char **arg
     __builtin_unreachable();
 }
 
+/* Soloist starting a helper by running itself again.
+ *
+ * Its /proc/self/exe is this launcher, since the binary only ever lives in a
+ * memfd mapped here, so that exec lands in main() with the helper's own
+ * arguments rather than ours. The first run left in the environment what it
+ * started with (SQ_BIN, SQ_LOADER, SQ_LIBRARY_PATH): the same line is built
+ * again, with the helper's arguments after @BIN. Returns the new argc. */
+static int helper_line(int argc, char **argv, char ***out) {
+    const char *bin = getenv("SQ_BIN");
+    const char *loader = getenv("SQ_LOADER");
+    const char *lib = getenv("SQ_LIBRARY_PATH");
+    if (!bin || !loader) return 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "@BIN") == 0) return 0; /* a first run after all */
+    }
+
+    fprintf(stderr, "SQLAUNCH helper:");
+    for (int i = 1; i < argc; i++) fprintf(stderr, " %s", argv[i]);
+    fprintf(stderr, "\n");
+
+    /* Not Crashpad: it would send Spotify a minidump of Soloist's memory, the
+     * account's tokens possibly among it, whenever Soloist crashes. Soloist
+     * carries on without it, as it did while this run could not start. */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--type=crashpad-handler") == 0) {
+            fprintf(stderr, "SQLAUNCH crash reporter not started\n");
+            exit(0);
+        }
+    }
+
+    char **line = malloc(sizeof(char *) * (size_t)(argc + 7));
+    if (!line) return 0;
+    int n = 0;
+    line[n++] = argv[0];
+    line[n++] = (char *)bin;
+    line[n++] = (char *)loader;
+    if (lib) {
+        line[n++] = "--library-path";
+        line[n++] = (char *)lib;
+    }
+    line[n++] = "@BIN";
+    for (int i = 1; i < argc; i++) line[n++] = argv[i];
+    line[n] = NULL;
+    *out = line;
+    return n;
+}
+
 int main(int argc, char **argv) {
+    char **helper;
+    int helper_argc = helper_line(argc, argv, &helper);
+    if (helper_argc) {
+        argc = helper_argc;
+        argv = helper;
+    }
     if (argc < 3) {
         fprintf(stderr, "usage: %s <binary> <loader> [--library-path <dir>] @BIN [args...]\n", argv[0]);
         return 2;
@@ -271,22 +324,28 @@ int main(int argc, char **argv) {
     }
     close(src);
 
+    /* The SQ_ names stay as well: libsqguard takes the LD_ ones out again once
+     * glibc has read them, so that a program Soloist starts (itself again,
+     * through this launcher, above all) does not have Android's linker load
+     * glibc's libraries; a helper of its own gets them back from here. */
     static const char *const handed[] = { "LD_PRELOAD", "LD_AUDIT" };
     for (unsigned i = 0; i < sizeof handed / sizeof *handed; i++) {
         char name[32];
         snprintf(name, sizeof name, "SQ_%s", handed[i]);
         const char *value = getenv(name);
-        if (value) {
-            setenv(handed[i], value, 1);
-            unsetenv(name);
-        }
+        if (value) setenv(handed[i], value, 1);
     }
+    setenv("SQ_BIN", argv[1], 1);
+    setenv("SQ_LOADER", argv[2], 1);
 
     /* The program's own arguments: what follows @BIN; the library path, as
      * the loader would take it run by hand, goes in the environment. */
     int bin = -1;
     for (int i = 3; i < argc; i++) {
-        if (strcmp(argv[i], "--library-path") == 0 && i + 1 < argc) setenv("LD_LIBRARY_PATH", argv[i + 1], 1);
+        if (strcmp(argv[i], "--library-path") == 0 && i + 1 < argc) {
+            setenv("LD_LIBRARY_PATH", argv[i + 1], 1);
+            setenv("SQ_LIBRARY_PATH", argv[i + 1], 1);
+        }
         if (strcmp(argv[i], "@BIN") == 0) {
             bin = i;
             break;

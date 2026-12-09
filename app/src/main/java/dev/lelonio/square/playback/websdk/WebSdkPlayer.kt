@@ -111,7 +111,10 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
     }
     override fun getState(): State {
         val builder = State.Builder().setAvailableCommands(COMMANDS)
-            .setPlaybackState(if (items.isEmpty()) Player.STATE_IDLE else playback)
+            // Media3 takes an error only with the player idle, and threw
+            // otherwise: the app closed whenever the web player failed while
+            // it still showed a song as playing.
+            .setPlaybackState(if (items.isEmpty() || error != null) Player.STATE_IDLE else playback)
             .setPlayWhenReady(wantPlay, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setContentPositionMs(position).setRepeatMode(repeat).setShuffleModeEnabled(shuffle)
             .setPlayerError(error)

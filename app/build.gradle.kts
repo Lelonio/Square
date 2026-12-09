@@ -59,8 +59,8 @@ android {
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
         targetSdk = 35
-        versionCode = 77
-        versionName = "2.12.0"
+        versionCode = 79
+        versionName = "2.12.2"
         buildConfigField("boolean", "VERBOSE_LOG", "false")
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 
@@ -293,13 +293,26 @@ val fetchBungee by tasks.registering {
     // configuration cache refuses to serialize.
     val target = rootProject.file("native-dsp/bungee")
     val marker = target.resolve("bungee/Bungee.h")
+    // PFFFT kept in this repository rather than fetched with Bungee: its only
+    // home was a Bitbucket workspace, deactivated, and every clone of Bungee
+    // with its submodules failed on it. Copied in where Bungee looks for it.
+    val pffft = file("src/main/cpp/pffft")
+    inputs.dir(pffft)
     val tag = bungeeTag
     val tries = 3
     val retryMs = 5_000L
     outputs.dir(target)
 
     doLast {
-        if (marker.exists()) return@doLast
+        fun keepPffft() {
+            val into = target.resolve("submodules/pffft")
+            into.deleteRecursively()
+            pffft.copyRecursively(into)
+        }
+        if (marker.exists()) {
+            keepPffft()
+            return@doLast
+        }
 
         // git's own words kept and put in the failure. Inherited, they went to
         // a daemon's output that CI never shows, and a release failed on
@@ -314,12 +327,17 @@ val fetchBungee by tasks.registering {
                 "git", "clone",
                 "--depth", "1",
                 "--branch", tag,
-                "--recurse-submodules", "--shallow-submodules",
+                // Eigen alone: cxxopts is for Bungee's own command line, and
+                // PFFFT comes from here (see above).
+                "--recurse-submodules=submodules/eigen", "--shallow-submodules",
                 "https://github.com/bungee-audio-stretch/bungee.git",
                 target.absolutePath,
             ).redirectErrorStream(true).start()
             output = process.inputStream.bufferedReader().readText()
-            if (process.waitFor() == 0 && marker.exists()) return@doLast
+            if (process.waitFor() == 0 && marker.exists()) {
+                keepPffft()
+                return@doLast
+            }
             logger.warn("Bungee clone attempt ${attempt + 1} of $tries failed:\n$output")
             if (attempt < tries - 1) Thread.sleep(retryMs * (attempt + 1))
         }

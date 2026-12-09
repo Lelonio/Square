@@ -746,7 +746,7 @@
     <string name="soloist_download_failed">ダウンロードに失敗しました: %1$s</string>
     <string name="soloist_step_account">3. サインイン</string>
     <string name="soloist_account_wait">先に手順1と2を済ませてください。</string>
-    <string name="soloist_account_pair">同じWi-Fiにある端末でSpotifyアプリを開き、デバイスボタンからSquareを選んでください。最初の1回だけ必要です。</string>
+    <string name="soloist_account_pair">同じWi-Fiにある端末でSpotifyアプリを開き、デバイスボタンから%1$sを選んでください。最初の1回だけ必要です。</string>
     <string name="soloist_account_done">%1$sでサインイン済み</string>
     <string name="soloist_error">Soloistのメッセージ: %1$s</string>
     <string name="onboarding_engine_intro">SquareはSpotifyを2種類のプレーヤーで再生できます。librespotはすぐに使えます。SoloistはSpotify公式のプレーヤーでロスレス再生に対応し、数分で設定できます。</string>

@@ -752,7 +752,7 @@
     <string name="soloist_download_failed">Échec du téléchargement : %1$s</string>
     <string name="soloist_step_account">3. Connexion</string>
     <string name="soloist_account_wait">Faites d\'abord les étapes 1 et 2.</string>
-    <string name="soloist_account_pair">Ouvrez l\'app Spotify sur un appareil de ce Wi-Fi, touchez le bouton des appareils et choisissez Square. Une seule fois suffit.</string>
+    <string name="soloist_account_pair">Ouvrez l\'app Spotify sur un appareil de ce Wi-Fi, touchez le bouton des appareils et choisissez %1$s. Une seule fois suffit.</string>
     <string name="soloist_account_done">Connecté en tant que %1$s</string>
     <string name="soloist_error">Soloist indique : %1$s</string>
     <string name="onboarding_engine_intro">Square peut lire Spotify avec deux lecteurs. librespot marche tout de suite. Soloist est le lecteur officiel de Spotify, en audio sans perte, et se configure en quelques minutes.</string>

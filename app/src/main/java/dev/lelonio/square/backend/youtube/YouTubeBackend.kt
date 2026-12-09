@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.metrolist.innertube.pages.collectAllItems
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
@@ -179,9 +181,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun playlists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
 
-        YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
-            .getOrThrow()
-            .items
+        libraryItems(LIKED_PLAYLISTS_BROWSE_ID)
             .filterIsInstance<PlaylistItem>()
             .onEach { if (it.isEditable || it.id == LIKED_MUSIC_ID) editable.add(it.id) }
             .map { item ->
@@ -194,6 +194,18 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     }
 
     /**
+     * Every item of a library page, its continuations followed.
+     *
+     * The page answers with its first screenful, about two dozen, and a token
+     * for the rest: only the first was read, so a library of more playlists,
+     * albums or artists than that showed its first 28 and no more (#240).
+     */
+    private suspend fun libraryItems(browseId: String): List<com.metrolist.innertube.models.YTItem> =
+        YouTube.library(browseId).getOrThrow().collectAllItems(
+            fetchContinuation = { token -> YouTube.libraryContinuation(token) },
+        )
+
+    /**
      * The albums in the account's library.
      *
      * Its own browse page rather than a filter over the playlists: YouTube
@@ -203,9 +215,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun savedAlbums(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
         runCatching {
-            YouTube.library(SAVED_ALBUMS_BROWSE_ID)
-                .getOrThrow()
-                .items
+            libraryItems(SAVED_ALBUMS_BROWSE_ID)
                 .filterIsInstance<AlbumItem>()
                 .mapNotNull(::toCatalogPlaylist)
         }.getOrElse {
@@ -240,9 +250,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun followedArtists(): List<SearchItem> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
         runCatching {
-            YouTube.library(FOLLOWED_ARTISTS_BROWSE_ID)
-                .getOrThrow()
-                .items
+            libraryItems(FOLLOWED_ARTISTS_BROWSE_ID)
                 .filterIsInstance<ArtistItem>()
                 .map { artist ->
                     SearchItem(
@@ -551,9 +559,32 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     .map(::toCatalogTrack)
             }
 
+            isPodcast(uri) -> podcastEpisodes(id)
+
             else -> playlistTracks(id, wholePlaylist(id))
         }
     }
+
+    /**
+     * A show, which is listed as a playlist and opens as one, but is not one
+     * to YouTube: its id is the show's page (`MPSP` and the list's id), and
+     * asked for as a playlist it answered with nothing, so a show opened on
+     * its name and "no songs". The episodes are the list underneath, read
+     * in full as any playlist is; the show's own page, which gives only its
+     * latest twenty, where that list has none.
+     */
+    private suspend fun podcastEpisodes(id: String): List<CatalogTrack> {
+        // The latest few hundred, newest first, rather than all of them: a
+        // show with thousands of episodes was read a hundred at a time, and
+        // its page stood empty for half a minute before any appeared.
+        val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE), cap = PODCAST_CAP) }
+            .getOrDefault(emptyList())
+        if (listed.isNotEmpty()) return listed.map(::toCatalogTrack)
+        return YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack)
+    }
+
+    private fun isPodcast(uri: String) =
+        uri.startsWith(PLAYLIST_PREFIX) && uri.substringAfterLast(':').startsWith(PODCAST_PAGE)
 
     /**
      * A playlist's songs, unless they are what [stamp] says they were; and the
@@ -567,7 +598,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     suspend fun tracksIfChanged(uri: String, stamp: String?): Pair<String?, List<CatalogTrack>?> =
         withContext(Dispatchers.IO) {
             val listed = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
-            if (!listed || isStation(uri)) return@withContext null to tracksOf(uri)
+            if (!listed || isStation(uri) || isPodcast(uri)) return@withContext null to tracksOf(uri)
             val id = uri.substringAfterLast(':')
             val first = YouTube.playlist(id).getOrThrow()
             val now = stampOf(first)
@@ -614,12 +645,13 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     private suspend fun wholePlaylist(
         id: String,
         given: com.metrolist.innertube.pages.PlaylistPage? = null,
+        cap: Int = PLAYLIST_CAP,
     ): List<SongItem> {
         val first = given ?: YouTube.playlist(id).getOrThrow()
         val songs = first.songs.toMutableList()
         var token = first.songsContinuation ?: first.continuation
         var pages = 0
-        while (token != null && songs.size < PLAYLIST_CAP && pages++ < PLAYLIST_MAX_PAGES) {
+        while (token != null && songs.size < cap && pages++ < PLAYLIST_MAX_PAGES) {
             val page = YouTube.playlistContinuation(token).getOrNull() ?: break
             if (page.songs.isEmpty()) break
             songs += page.songs
@@ -662,8 +694,13 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     private suspend fun asSongs(items: List<SongItem>): List<SongItem> {
         SongCounterparts.remember(items)
+        // Never a video whose own audio was downloaded. That was asked for as
+        // it is, often for a beat or a cut the album version does not have,
+        // and the list put the album version in its place, which played in
+        // the downloaded one's stead (#292).
+        val kept = dev.lelonio.square.download.YouTubeDownloads.keptIds()
         val pending = items
-            .filter { SongCounterparts.isVideo(it) && SongCounterparts.known(it.id) == null }
+            .filter { SongCounterparts.isVideo(it) && it.id !in kept && SongCounterparts.known(it.id) == null }
             .distinctBy { it.id }
         if (pending.isNotEmpty()) {
             val gate = kotlinx.coroutines.sync.Semaphore(COUNTERPART_PARALLELISM)
@@ -673,13 +710,17 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             kotlinx.coroutines.withTimeoutOrNull(LIST_WAIT_MS) { jobs.joinAll() }
         }
         return items.map { item ->
-            if (SongCounterparts.isVideo(item)) SongCounterparts.known(item.id) ?: item else item
+            if (SongCounterparts.isVideo(item) && item.id !in kept) SongCounterparts.known(item.id) ?: item else item
         }
     }
 
     /** Each song found for a video a list showed, as (the video's uri, the song). */
     val conversions: kotlinx.coroutines.flow.Flow<Pair<String, CatalogTrack>> =
-        SongCounterparts.resolved.map { (video, song) -> "$TRACK_PREFIX$video" to toCatalogTrack(song) }
+        SongCounterparts.resolved.mapNotNull { (video, song) ->
+            // Not over a video kept as itself; see asSongs.
+            if (video in dev.lelonio.square.download.YouTubeDownloads.keptIds()) null
+            else "$TRACK_PREFIX$video" to toCatalogTrack(song)
+        }
 
     /**
      * An artist's page as YouTube Music lays it out: their best-known songs, then
@@ -816,6 +857,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             // a failure has to reach the caller, which is a screen waiting to
             // open what it just made.
             val id = YouTube.createPlaylist(name)
+            // Its own, whatever the library page later says of it.
+            editable.add(id)
             CatalogPlaylist(uri = "$PLAYLIST_PREFIX$id", name = name, artworkUrl = null)
         }
 
@@ -840,20 +883,35 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     override suspend fun writablePlaylists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
-            .getOrThrow()
-            .items
-            .filterIsInstance<PlaylistItem>()
-            .filter { it.isEditable || it.id == LIKED_MUSIC_ID }
-            // Liked songs first, as the other source puts its own.
-            .sortedBy { if (it.id == LIKED_MUSIC_ID) 0 else 1 }
-            .map { item ->
-                CatalogPlaylist(
-                    uri = "$PLAYLIST_PREFIX${item.id}",
-                    name = item.title,
-                    artworkUrl = item.thumbnail?.atSize(COVER_SIZE),
-                )
-            }
+        val all = libraryItems(LIKED_PLAYLISTS_BROWSE_ID).filterIsInstance<PlaylistItem>()
+        all.forEach { if (it.isEditable) editable.add(it.id) }
+        // Which lists are the account's own is read off an "Edit" entry in
+        // each one's menu, and on some accounts YouTube sends the menus
+        // without it: every list came back read-only, and adding a song said
+        // there were no playlists, a library full of them on the page beside
+        // it (#256, #287). With none marked, the lists the account keeps are
+        // offered, less the ones YouTube makes itself (its mixes, the
+        // episodes for later), and a list that turns out not to be its own
+        // says so when a song is added to it.
+        val own = all.filter { it.isEditable || it.id in editable }
+        val offered = own.ifEmpty { all.filter { it.id.startsWith(USER_LIST) } }
+        val liked = all.firstOrNull { it.id == LIKED_MUSIC_ID }
+        val lists = offered.filter { it.id != LIKED_MUSIC_ID }.map { item ->
+            CatalogPlaylist(
+                uri = "$PLAYLIST_PREFIX${item.id}",
+                name = item.title,
+                artworkUrl = item.thumbnail?.atSize(COVER_SIZE),
+            )
+        }
+        // Liked songs first, as the other source puts its own, whether or not
+        // the library page listed them.
+        listOf(
+            CatalogPlaylist(
+                uri = "$PLAYLIST_PREFIX$LIKED_MUSIC_ID",
+                name = liked?.title ?: "Liked Music",
+                artworkUrl = liked?.thumbnail?.atSize(COVER_SIZE),
+            ),
+        ) + lists
     }
 
     override suspend fun addToPlaylist(playlistUri: String, trackUri: String) {
@@ -944,6 +1002,12 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         /** What a song's radio is named after: this, then the song's id. */
         private const val RADIO_LIST = "RDAMVM"
 
+        /** How many of a show's episodes are listed; see podcastEpisodes. */
+        private const val PODCAST_CAP = 300
+
+        /** What a show's page id starts with, before the id of its list. */
+        private const val PODCAST_PAGE = "MPSP"
+
         /** As long as a playlist is read: well past what anyone keeps in one. */
         private const val PLAYLIST_CAP = 5_000
 
@@ -957,6 +1021,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
         /** YouTube Music's own id for the account's liked songs. */
         private const val LIKED_MUSIC_ID = "LM"
+
+        /** What the id of a list made by a listener starts with, as against YouTube's own. */
+        private const val USER_LIST = "PL"
 
         /** The account's liked songs as a playlist address; what a heart adds to. */
         const val LIKED_MUSIC_URI = "${PLAYLIST_PREFIX}LM"

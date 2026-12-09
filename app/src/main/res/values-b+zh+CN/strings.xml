@@ -738,7 +738,7 @@
     <string name="soloist_download_failed">下载失败：%1$s</string>
     <string name="soloist_step_account">3. 登录</string>
     <string name="soloist_account_wait">请先完成第 1 步和第 2 步。</string>
-    <string name="soloist_account_pair">在连接到同一 Wi-Fi 网络的手机或电脑上打开 Spotify 应用，点击设备按钮并选择 Square。只需操作一次。</string>
+    <string name="soloist_account_pair">在连接到同一 Wi-Fi 网络的手机或电脑上打开 Spotify 应用，点击设备按钮并选择 %1$s。只需操作一次。</string>
     <string name="soloist_account_done">已以 %1$s 的身份登录</string>
     <string name="soloist_error">Soloist 提示：%1$s</string>
     <string name="soloist_failed">Soloist 无法持续运行，已改用 librespot 播放。Soloist 提示：%1$s</string>

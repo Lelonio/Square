@@ -51,6 +51,23 @@ class AudioFocusController(
         .setOnAudioFocusChangeListener(::onFocusChange)
         .build()
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** The focus still elsewhere after the grace: stopped, to resume on its return. */
+    private val pauseAfterGrace = Runnable {
+        android.util.Log.i("SquareFocus", "focus still away: paused")
+        pausedByFocusLoss = true
+        onPause()
+        // After the pause, so the music does not come back up before it stops.
+        onDuck(false)
+    }
+
+    private fun inCall(): Boolean = when (audioManager.mode) {
+        AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+        AudioManager.MODE_CALL_SCREENING -> true
+        else -> false
+    }
+
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
@@ -110,6 +127,7 @@ class AudioFocusController(
 
     /** Release focus when playback stops or the user pauses. */
     fun abandonFocus() {
+        main.removeCallbacks(pauseAfterGrace)
         if (!holdsFocus) return
         audioManager.abandonAudioFocusRequest(request)
         holdsFocus = false
@@ -121,6 +139,9 @@ class AudioFocusController(
     private fun onFocusChange(change: Int) {
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
+                // A notification that asked for the whole output and gave it
+                // back inside the grace below: the music was only lowered.
+                main.removeCallbacks(pauseAfterGrace)
                 onDuck(false)
                 if (pausedByFocusLoss) {
                     pausedByFocusLoss = false
@@ -131,6 +152,7 @@ class AudioFocusController(
             // Someone took the output for good — a different player started.
             // Give up focus entirely rather than waiting for a return.
             AudioManager.AUDIOFOCUS_LOSS -> {
+                main.removeCallbacks(pauseAfterGrace)
                 // Unless the listener has said not to. The focus is gone either
                 // way, so it is let go of; the next play asks for it again.
                 if (pauseOnLoss()) {
@@ -143,10 +165,25 @@ class AudioFocusController(
             }
 
             // A call, or another app that will hand focus back.
+            //
+            // Many apps ask for the whole output just to play a notification
+            // sound (WhatsApp, the system's own sounds on some phones), and
+            // the music stopped dead under every one of them, the chime at
+            // full volume in its place. Spotify's app lowers the music for
+            // those instead: so does this, and stops only if the focus has not
+            // come back by the time a notification would have finished. A call
+            // or a ringtone stops it at once, as before.
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                android.util.Log.i("SquareFocus", "focus lost for a while: paused")
-                pausedByFocusLoss = true
-                onPause()
+                main.removeCallbacks(pauseAfterGrace)
+                if (inCall()) {
+                    android.util.Log.i("SquareFocus", "focus lost to a call: paused")
+                    pausedByFocusLoss = true
+                    onPause()
+                } else {
+                    android.util.Log.i("SquareFocus", "focus lost for a while: lowered")
+                    onDuck(true)
+                    main.postDelayed(pauseAfterGrace, TRANSIENT_GRACE_MS)
+                }
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> onDuck(true)
@@ -179,6 +216,9 @@ class AudioFocusController(
     private companion object {
         /** How soon headphones must come back for the music to play on; see [headphonesBack]. */
         const val HEADPHONES_BACK_MS = 20_000L
+
+        /** How long a notification has the whole output before the music stops for it. */
+        const val TRANSIENT_GRACE_MS = 1_500L
 
         val HEADPHONES = setOf(
             android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,

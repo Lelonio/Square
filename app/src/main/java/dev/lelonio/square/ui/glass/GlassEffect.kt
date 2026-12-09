@@ -382,6 +382,17 @@ val LocalGlassEffectConfig = staticCompositionLocalOf { GlassEffectConfig() }
  */
 val LocalGlassFrozen = staticCompositionLocalOf<() -> Boolean> { { false } }
 
+/**
+ * While this returns true, every glass surface in scope holds its capture even
+ * as it moves: see `heldWhileMoving` on [liquidGlass].
+ *
+ * Provided by the player while it travels. Its panes move with the artwork
+ * they refract, the two of them carried by the same sheet, so a held capture
+ * is still the right one; taken again, it was every pane on the player
+ * recorded, blurred and refracted afresh for each frame of the opening.
+ */
+val LocalGlassHeldWhileMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
+
 /** The backdrop content (app UI) that glass surfaces sample from. */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdrop provided") }
 
@@ -449,7 +460,7 @@ fun Modifier.liquidGlass(
      * `DrawBackdropModifier`. Off everywhere else, where a moved surface must
      * take a fresh capture or it reflects the place it used to be.
      */
-    heldWhileMoving: () -> Boolean = { false },
+    heldWhileMoving: () -> Boolean = LocalGlassHeldWhileMoving.current,
     // Forwarded to drawBackdrop: see LocalBackdropLoopBucket's doc. Defaults to
     // whatever's provided in composition, so player control pills over a
     // looping video pick this up without every call site naming it explicitly.

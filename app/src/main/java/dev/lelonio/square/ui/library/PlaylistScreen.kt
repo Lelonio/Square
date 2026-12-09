@@ -367,6 +367,21 @@ fun PlaylistScreen(
 
     val asContext = shownSort == TrackSort.ORIGINAL && !shownDescending && query.isBlank()
 
+    // The order on screen in Spotify's own words, for Soloist: a playlist
+    // sorted this way is sent as itself with the sort named, as Spotify's app
+    // sends it. Nothing for an order Spotify has no name for (by length,
+    // anything reversed, a search), which plays as a list of Square's own.
+    val spotifySort = when {
+        state.kind != MainViewModel.DetailKind.PLAYLIST || asContext || shownDescending || query.isNotBlank() -> null
+        shownSort == TrackSort.TITLE -> dev.lelonio.square.playback.soloist.ContextSort.TITLE
+        shownSort == TrackSort.ARTIST -> dev.lelonio.square.playback.soloist.ContextSort.ARTIST
+        shownSort == TrackSort.ADDED -> dev.lelonio.square.playback.soloist.ContextSort.ADDED
+        else -> null
+    }
+    androidx.compose.runtime.SideEffect {
+        state.uri?.let { dev.lelonio.square.playback.soloist.ContextSort.set(it, spotifySort) }
+    }
+
     // Whether the top songs are shown in full.
     //
     // An artist page is several sections and the songs are one of them, so it

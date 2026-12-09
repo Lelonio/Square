@@ -29,6 +29,12 @@ import dev.lelonio.square.data.ContextCacheStore
 import dev.lelonio.square.data.GatewayPage
 import dev.lelonio.square.data.LocalLibrary
 import dev.lelonio.square.data.SearchItem
+import dev.lelonio.square.data.ConnectControl
+import dev.lelonio.square.data.ConnectDevice
+import dev.lelonio.square.data.DeviceDto
+import dev.lelonio.square.data.RemoteConnect
+import dev.lelonio.square.data.RemoteDevice
+import dev.lelonio.square.data.connectDevices
 import dev.lelonio.square.data.TransferRequestDto
 import dev.lelonio.square.data.SearchResults
 import dev.lelonio.square.data.toCatalogTrack
@@ -872,8 +878,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val name: String,
         val type: String,
         val isActive: Boolean,
+        val webOnly: Boolean,
+        val restricted: Boolean,
+        val canControlViaWebApi: Boolean,
     )
 
+    private var webDevices = emptyList<DeviceDto>()
     private val _devices = MutableStateFlow(DevicesState())
     val devices: StateFlow<DevicesState> = _devices.asStateFlow()
     private var devicesJob: Job? = null
@@ -944,31 +954,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
 
-        // The list, kept true by the engine rather than by asking.
-        //
-        // The Web API answers this too, but only when asked, so a sheet left
-        // open while playback moved went on showing the old active device until
-        // it was closed and opened again. The cluster arrives on its own from
-        // the session's own socket, and it is the same list.
         viewModelScope.launch {
-            dev.lelonio.square.data.RemoteConnect.devices.collect { cluster ->
-                if (cluster.isEmpty()) return@collect
-                _devices.value = _devices.value.copy(
-                    loading = false,
-                    error = null,
-                    devices = ordered(
-                        cluster.map { device ->
-                            SpotifyDevice(
-                                id = device.id,
-                                name = named(device.id, device.name),
-                                type = device.type,
-                                isActive = device.active,
-                            )
-                        },
-                    ),
-                )
-            }
+            RemoteConnect.devices.collect { cluster -> updateDeviceList(cluster) }
         }
+    }
+
+    private fun updateDeviceList(cluster: List<RemoteDevice> = RemoteConnect.devices.value) {
+        val hiddenId = soloistDevice()?.let { runCatching { NativeBridge.deviceId() }.getOrNull() }
+        val merged = connectDevices(cluster, webDevices, hiddenId).map { device ->
+            SpotifyDevice(
+                id = device.id,
+                name = named(device.id, device.name),
+                type = device.type,
+                isActive = device.isActive,
+                webOnly = device.source == ConnectDevice.Source.WEB_API,
+                restricted = device.source == ConnectDevice.Source.RESTRICTED,
+                canControlViaWebApi = device.canControlViaWebApi,
+            )
+        }
+        _devices.value = _devices.value.copy(devices = ordered(merged))
     }
 
     /**
@@ -1004,81 +1008,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeDevices() {
-        _devices.value = _devices.value.copy(open = false)
+        devicesJob?.cancel()
+        webDevices = emptyList()
+        updateDeviceList()
+        _devices.value = _devices.value.copy(open = false, loading = false, error = null)
     }
 
-    /**
-     * Reads the account's device list.
-     *
-     * Needs `user-read-playback-state`, which an application connected before
-     * this feature existed was never asked for — hence the explicit message
-     * rather than a bare 403.
-     */
     fun refreshDevices() {
         devicesJob?.cancel()
-        // The engine's own list, from the account's Connect cluster, is the
-        // list; the Web API is only asked while the engine has none yet.
-        if (dev.lelonio.square.data.RemoteConnect.devices.value.isNotEmpty()) {
-            _devices.value = _devices.value.copy(loading = false, error = null)
-            devicesJob = viewModelScope.launch(Dispatchers.IO) {
-                runCatching { dev.lelonio.square.data.RemoteConnect.refresh() }
-            }
-            return
-        }
-        if (!container.webApi.isReady) {
-            _devices.value = _devices.value.copy(
-                loading = false,
-                error = string(R.string.needs_your_app),
-            )
-            return
-        }
-
         _devices.value = _devices.value.copy(loading = true, error = null)
         devicesJob = viewModelScope.launch {
-            runCatching { container.api.devices().devices }
-                .onSuccess { list ->
-                    // The engine's own list wins once it has one. The Web API
-                    // leaves out speakers it considers asleep (a Sonos, mostly),
-                    // and replacing the list with its answer when the sheet
-                    // opened took the very speaker being reached for off it.
-                    if (dev.lelonio.square.data.RemoteConnect.devices.value.isNotEmpty()) {
-                        _devices.value = _devices.value.copy(loading = false)
-                        return@onSuccess
-                    }
-                    _devices.value = _devices.value.copy(
-                        loading = false,
-                        devices = ordered(
-                            list.mapNotNull { device ->
-                                SpotifyDevice(
-                                    // A device with no id cannot be addressed, so it
-                                    // is dropped rather than shown as a dead row.
-                                    id = device.id ?: return@mapNotNull null,
-                                    name = named(device.id, device.name),
-                                    type = device.type,
-                                    isActive = device.isActive,
-                                )
-                            },
-                        ),
-                    )
+            withContext(Dispatchers.IO) { runCatching { RemoteConnect.refresh() } }
+            webDevices = emptyList()
+            val error = if (!_devices.value.open) {
+                null
+            } else if (container.webApi.isReady) {
+                try {
+                    webDevices = container.connectWebApi.devices().devices
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w(TAG, "Web API devices failed: ${chain(e)}")
+                    describe(e)
                 }
-                .onFailure {
-                    android.util.Log.e(TAG, "devices failed: ${chain(it)}", it)
-                    _devices.value = _devices.value.copy(
-                        loading = false,
-                        error = describe(it),
-                    )
-                }
+            } else {
+                // The engine's own list stands without the Web API: only the
+                // devices it alone can see (off this network) are missing,
+                // which is no error to show over a list that is there.
+                null
+            }
+            updateDeviceList()
+            _devices.value = _devices.value.copy(loading = false, error = error)
         }
     }
 
-    /** Moves playback to another device, keeping it playing. */
-    /**
-     * Moves playback to another device.
-     *
-     * Through the engine when the device came from the cluster, which is the
-     * same road the official clients take and needs no registered Web API
-     * application. The Web API is the fallback for a list that came from it.
-     */
+    fun controlConnectDevice(deviceId: String, control: ConnectControl) = viewModelScope.launch {
+        val state = _devices.value
+        if (state.loading || state.switchingTo != null || !container.webApi.isReady ||
+            state.devices.none { it.id == deviceId && it.isActive && it.canControlViaWebApi }
+        ) return@launch
+        _devices.value = state.copy(switchingTo = deviceId, error = null)
+        try {
+            control.send(container.connectWebApi, deviceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "Web API playback control failed: ${chain(e)}")
+            if (_devices.value.open) _devices.value = _devices.value.copy(error = describe(e))
+        } finally {
+            _devices.value = _devices.value.copy(switchingTo = null)
+        }
+    }
+
     /** Whether [deviceId] is the active device within a few seconds of a transfer. */
     private suspend fun tookPlayback(deviceId: String): Boolean {
         repeat(8) {
@@ -1188,10 +1170,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun transferPlayback(deviceId: String, positionMs: Long = 0L) = viewModelScope.launch {
-        if (_devices.value.switchingTo != null) return@launch
-        _devices.value = _devices.value.copy(switchingTo = deviceId)
+        val state = _devices.value
+        val device = state.devices.firstOrNull { it.id == deviceId } ?: return@launch
+        if (state.switchingTo != null || device.restricted || (device.webOnly && state.loading)) return@launch
+        _devices.value = state.copy(switchingTo = deviceId, error = null)
         try {
-            switchTo(deviceId, positionMs)
+            if (device.webOnly && container.webApi.isReady) {
+                container.connectWebApi.transferPlayback(TransferRequestDto(listOf(deviceId)))
+                delay(TRANSFER_SETTLE_MS)
+                if (_devices.value.open) refreshDevices()
+            } else if (!device.webOnly) {
+                switchTo(deviceId, positionMs)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "Connect transfer failed: ${chain(e)}")
+            _devices.value = _devices.value.copy(error = describe(e))
         } finally {
             _devices.value = _devices.value.copy(switchingTo = null)
         }
@@ -6383,11 +6378,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val extras = dev.lelonio.square.download.DownloadExtras
             val (hero, cover) = extras.art(track) ?: return@withContext null
             val onDisk = { url: String? -> url?.takeIf { extras.fileOf(it, "art") != null } }
+            val offline = dev.lelonio.square.playback.OfflineMode.active.value
+            // The moving cover: the copy kept with the song, else the
+            // catalogue's own while there is a network to stream it over.
+            val motion = extras.motion(track)
+            // Filed before moving covers were kept: the answer says nothing
+            // about one, and online the catalogue is asked as for any song,
+            // or a downloaded song never moved.
+            if (motion == null && !offline) return@withContext null
+            val motionUrl = motion?.takeIf { it.isNotBlank() }?.let { url ->
+                extras.fileOf(url, "video")?.let { android.net.Uri.fromFile(it).toString() }
+                    ?: url.takeIf { !offline }
+            }
             val kept = dev.lelonio.square.data.AppleCatalog.Album(
                 heroUrl = onDisk(hero),
                 coverUrl = onDisk(cover),
+                motionUrl = motionUrl,
             )
-            KeptArt(kept.takeIf { it.heroUrl != null || it.coverUrl != null })
+            KeptArt(kept.takeIf { it.heroUrl != null || it.coverUrl != null || it.motionUrl != null })
         }
     }
 

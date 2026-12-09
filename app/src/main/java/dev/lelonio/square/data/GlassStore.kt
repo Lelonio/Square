@@ -125,6 +125,15 @@ class GlassStore(private val context: Context) {
 
     fun setFrost(value: Boolean) = putBoolean(KEY_FROST, value)
 
+    /**
+     * Dev builds, from adb: the glass in another style until the app starts
+     * again, for measuring what the material costs; nothing is saved. Null
+     * goes back to the listener's own.
+     */
+    fun tryStyle(style: GlassStyle?) {
+        _config.value = if (style == null) read() else read().copy(style = style)
+    }
+
     fun setPlayerEnabled(value: Boolean) = putBoolean(KEY_PLAYER, value)
 
     fun setMiniPlayerEnabled(value: Boolean) = putBoolean(KEY_MINI_PLAYER, value)
