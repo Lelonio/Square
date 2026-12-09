@@ -852,6 +852,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             // a failure has to reach the caller, which is a screen waiting to
             // open what it just made.
             val id = YouTube.createPlaylist(name)
+            // Its own, whatever the library page later says of it.
+            editable.add(id)
             CatalogPlaylist(uri = "$PLAYLIST_PREFIX$id", name = name, artworkUrl = null)
         }
 
@@ -876,18 +878,35 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     override suspend fun writablePlaylists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        libraryItems(LIKED_PLAYLISTS_BROWSE_ID)
-            .filterIsInstance<PlaylistItem>()
-            .filter { it.isEditable || it.id == LIKED_MUSIC_ID }
-            // Liked songs first, as the other source puts its own.
-            .sortedBy { if (it.id == LIKED_MUSIC_ID) 0 else 1 }
-            .map { item ->
-                CatalogPlaylist(
-                    uri = "$PLAYLIST_PREFIX${item.id}",
-                    name = item.title,
-                    artworkUrl = item.thumbnail?.atSize(COVER_SIZE),
-                )
-            }
+        val all = libraryItems(LIKED_PLAYLISTS_BROWSE_ID).filterIsInstance<PlaylistItem>()
+        all.forEach { if (it.isEditable) editable.add(it.id) }
+        // Which lists are the account's own is read off an "Edit" entry in
+        // each one's menu, and on some accounts YouTube sends the menus
+        // without it: every list came back read-only, and adding a song said
+        // there were no playlists, a library full of them on the page beside
+        // it (#256, #287). With none marked, the lists the account keeps are
+        // offered, less the ones YouTube makes itself (its mixes, the
+        // episodes for later), and a list that turns out not to be its own
+        // says so when a song is added to it.
+        val own = all.filter { it.isEditable || it.id in editable }
+        val offered = own.ifEmpty { all.filter { it.id.startsWith(USER_LIST) } }
+        val liked = all.firstOrNull { it.id == LIKED_MUSIC_ID }
+        val lists = offered.filter { it.id != LIKED_MUSIC_ID }.map { item ->
+            CatalogPlaylist(
+                uri = "$PLAYLIST_PREFIX${item.id}",
+                name = item.title,
+                artworkUrl = item.thumbnail?.atSize(COVER_SIZE),
+            )
+        }
+        // Liked songs first, as the other source puts its own, whether or not
+        // the library page listed them.
+        listOf(
+            CatalogPlaylist(
+                uri = "$PLAYLIST_PREFIX$LIKED_MUSIC_ID",
+                name = liked?.title ?: "Liked Music",
+                artworkUrl = liked?.thumbnail?.atSize(COVER_SIZE),
+            ),
+        ) + lists
     }
 
     override suspend fun addToPlaylist(playlistUri: String, trackUri: String) {
@@ -994,6 +1013,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
         /** YouTube Music's own id for the account's liked songs. */
         private const val LIKED_MUSIC_ID = "LM"
+
+        /** What the id of a list made by a listener starts with, as against YouTube's own. */
+        private const val USER_LIST = "PL"
 
         /** The account's liked songs as a playlist address; what a heart adds to. */
         const val LIKED_MUSIC_URI = "${PLAYLIST_PREFIX}LM"
