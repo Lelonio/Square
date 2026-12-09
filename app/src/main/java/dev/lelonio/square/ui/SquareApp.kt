@@ -392,12 +392,24 @@ private const val TAB_EXIT_MS = 100
 
 private fun tabEnter(step: Int): androidx.compose.animation.EnterTransition =
     androidx.compose.animation.slideInHorizontally(
-        tween(260, easing = androidx.compose.animation.core.EaseOutCubic),
+        tween(260, delayMillis = TAB_SETTLE_MS, easing = androidx.compose.animation.core.EaseOutCubic),
     ) { it * step / 16 } +
-        androidx.compose.animation.fadeIn(tween(180, delayMillis = TAB_EXIT_MS / 2))
+        androidx.compose.animation.fadeIn(tween(180, delayMillis = TAB_SETTLE_MS + TAB_EXIT_MS / 2))
 
 private fun tabExit(): androidx.compose.animation.ExitTransition =
-    androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS))
+    androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS, delayMillis = TAB_SETTLE_MS))
+
+/**
+ * How long a tab change waits before it moves.
+ *
+ * The page arriving is composed and drawn for the first time in the first
+ * two frames of the change, and on a phone of a few years ago those take a
+ * tenth of a second and more between them. The movement ran through them on
+ * the clock: its first frame on screen came a good half of the way in, and
+ * the page arrived with a jump. Held this long, the old page stands still
+ * while the new one is built, and the movement is drawn from its start.
+ */
+private const val TAB_SETTLE_MS = 120
 
 /** How many stations the radio tab offers. Enough to scroll, few enough to read. */
 private const val RADIO_SEEDS = 36
