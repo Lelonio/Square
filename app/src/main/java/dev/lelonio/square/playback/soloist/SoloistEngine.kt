@@ -196,8 +196,29 @@ object SoloistEngine {
     /** When the song playing was named (wall clock). */
     private var songSince = 0L
 
+    /**
+     * Where the song playing was started from, when that is known: the place
+     * a play sent it to, or its beginning when the one before it ran into it
+     * here. Null for a song whose start Square did not see (taken over from
+     * another device), whose place only Soloist can say.
+     */
+    private var songStartMs: Long? = null
+
+    /** The place the last play sent its song to, until that song is named. */
+    @Volatile
+    private var playStart: Pair<String, Long>? = null
+
     /** A new song named: where it begins is looked for from its next sound. */
-    private fun songChanged(now: Long) = synchronized(songLock) {
+    private fun songChanged(now: Long, uri: String?) = synchronized(songLock) {
+        val sent = playStart
+        val before = _state.value
+        songStartMs = when {
+            sent != null && sent.first == uri -> sent.second
+            // Run into from the song before, heard here: from its beginning.
+            sent == null && before.heard && before.playing -> 0L
+            else -> null
+        }
+        if (sent?.first == uri) playStart = null
         songMark = null
         songMarkAt = 0L
         songMarkDissolved = false
@@ -220,10 +241,20 @@ object SoloistEngine {
      */
     private fun fit(anchor: Anchor?): Anchor? {
         anchor ?: return null
-        val mark = synchronized(songLock) { songMark.takeIf { System.currentTimeMillis() < songFitUntil } }
-            ?: return anchor
+        val (mark, start) = synchronized(songLock) {
+            (songMark.takeIf { System.currentTimeMillis() < songFitUntil } ?: return anchor) to songStartMs
+        }
         if (anchor.speed == 0.0) return anchor
-        anchor.audioAtMs = if (anchor.positionMs < SONG_START_MS) mark + anchor.positionMs else maxOf(anchor.audioAtMs, mark)
+        anchor.audioAtMs = when {
+            // Started from a place Square knows: the song is that place plus
+            // the music heard since its first sound, whatever Soloist's clock
+            // says. A song slow to start (a stream still loading) had Soloist
+            // count the wait as music, and the lyrics ran that far ahead of
+            // the singing for the whole song.
+            start != null && anchor.positionMs >= start -> mark + (anchor.positionMs - start)
+            anchor.positionMs < SONG_START_MS -> mark + anchor.positionMs
+            else -> maxOf(anchor.audioAtMs, mark)
+        }
         return anchor
     }
 
@@ -872,7 +903,7 @@ object SoloistEngine {
                 // clock is right, and this one only ever set the lyrics off.
                 val changed = uri != _state.value.uri
                 val now = System.currentTimeMillis()
-                if (changed) songChanged(now)
+                if (changed) songChanged(now, uri)
                 if (uri != null && uri in ownList) ownPlayed.add(uri)
                 val told = anchor(event.optJSONObject("position"))
                 val options = event.optJSONObject("options")
@@ -911,7 +942,7 @@ object SoloistEngine {
                 val uri = item?.optString("uri")?.takeIf(String::isNotEmpty)
                 val changed = uri != _state.value.uri
                 val now = System.currentTimeMillis()
-                if (changed) songChanged(now)
+                if (changed) songChanged(now, uri)
                 _state.update {
                     it.copy(
                         uri = uri,
@@ -1472,6 +1503,7 @@ object SoloistEngine {
         if (uris.isEmpty()) return false
         val at = index.coerceIn(uris.indices)
         Log.i(TAG, "play on $device: ${uris.size} songs at ${uris[at]}, $positionMs ms")
+        if (device == deviceId) playStart = uris[at] to positionMs
         if (source == null) {
             // A list of Square's own: refused under a name of Square's by
             // Spotify's own app as by Soloist (403). The song on its own, as a
@@ -1654,6 +1686,7 @@ object SoloistEngine {
         // Whatever this plays, the list queued for the last one is not it.
         ownList = emptyList()
         Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (paused) ", paused" else ""}")
+        playStart = trackUri.takeIf { it.isNotEmpty() }?.let { it to positionMs }
         val body = playBody(context, trackUri, index, positionMs, paused, feature)
         // Refused while Soloist's device is still being registered with the
         // account (a 502 right after it logs in): asked again for a while.
