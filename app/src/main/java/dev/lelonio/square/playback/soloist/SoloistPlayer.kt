@@ -368,7 +368,12 @@ class SoloistPlayer(
         // know how much Soloist wrote ahead.
         val byLength = was.durationMs - anchor.now()
         val held = SoloistAudio.aheadMs.toLong()
-        val left = if (held > 0) held else byLength
+        // But never more than the old song has left by where it is heard:
+        // with a dissolve to make libpulse reads seconds ahead, and once the
+        // old song has run out what it holds is the new one. Taken whole, the
+        // player stayed on the old song for those seconds of the new one's
+        // music, and the new one's time and lyrics started that far behind.
+        val left = if (held > 0) minOf(held, byLength) else byLength
         if (left !in 150..15_000) return
         android.util.Log.i("SoloistPlayer", "${next.uri} announced with $left ms still to play before it ($byLength ms of the last song by its length): held until heard")
         heldSong = next.uri
@@ -1029,7 +1034,7 @@ class SoloistPlayer(
     }
 
     /** Where a pause was heard, in which song, and when; see [backToHeard]. */
-    private class PausedAt(val serial: Any?, val positionMs: Long, val atMs: Long)
+    private class PausedAt(val serial: Any?, val positionMs: Long, val atMs: Long, val aheadMs: Long)
     private var pausedHeard: PausedAt? = null
 
     /**
@@ -1052,6 +1057,10 @@ class SoloistPlayer(
         val soloistAt = engine.anchor?.positionMs ?: return
         android.util.Log.i("SoloistPlayer", "back to heard: Soloist at $soloistAt ms, heard ${paused.positionMs} ms")
         if (soloistAt - paused.positionMs < BACK_TO_HEARD_MIN_MS) return
+        // Further on than libpulse held at the pause: not the buffer Soloist
+        // wrote ahead but a seek made meanwhile (from another device, the
+        // Spotify app), which is where the listener wants to be.
+        if (soloistAt - paused.positionMs > paused.aheadMs + BACK_TO_HEARD_SLACK_MS) return
         SoloistEngine.seek(paused.positionMs)
         hold(null, paused.positionMs)
     }
@@ -1072,7 +1081,12 @@ class SoloistPlayer(
         if (!playWhenReady) {
             // Where the listener stopped hearing it, for the play that follows.
             if (local == null && state.song != null && wantPlay) {
-                pausedHeard = PausedAt(SoloistEngine.state.value.trackSerial, currentPosition(), android.os.SystemClock.elapsedRealtime())
+                pausedHeard = PausedAt(
+                    SoloistEngine.state.value.trackSerial,
+                    currentPosition(),
+                    android.os.SystemClock.elapsedRealtime(),
+                    SoloistAudio.aheadMs.toLong(),
+                )
             }
             // A skip's flag still up made libpulse take this pause for a
             // change of song and play the old one on.
@@ -1961,6 +1975,9 @@ class SoloistPlayer(
 
         /** Less ahead than this is not heard as a jump; see backToHeard. */
         private const val BACK_TO_HEARD_MIN_MS = 200L
+
+        /** What Soloist may be ahead of the music at a pause beyond what libpulse held; see backToHeard. */
+        private const val BACK_TO_HEARD_SLACK_MS = 1_500L
 
         /** How long Soloist's music fades as another player takes over; see [handleStop]. */
         private const val STOP_FADE_MS = 1_500L
