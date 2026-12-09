@@ -9,12 +9,15 @@ import android.content.Context
  * rather than both reading "Square".
  */
 object ConnectName {
-    fun of(context: Context): String {
-        val phone = runCatching {
+    fun of(context: Context): String = "${phoneName(context)} (Square)"
+
+    fun forSoloist(context: Context): String = "${phoneName(context)} · Soloist (Square)"
+
+    private fun phoneName(context: Context): String {
+        return runCatching {
             android.provider.Settings.Global.getString(context.contentResolver, "device_name")
         }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             ?: listOfNotNull(android.os.Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, android.os.Build.MODEL)
                 .joinToString(" ").trim().ifEmpty { "Android" }
-        return "$phone (Square)"
     }
 }

@@ -475,6 +475,12 @@ internal fun SoloistSignInStep(soloist: dev.lelonio.square.ui.settings.SoloistSe
         }
     }
     StepHeader(stringResource(R.string.soloist_step_account), stringResource(R.string.onboarding_step_of, 3, 3), PhosphorIcons.Regular.Devices)
+    if (!soloist.signedIn && soloist.launchFailed) {
+        ProseText(stringResource(R.string.soloist_launch_failed))
+        Spacer(Modifier.height(18.dp))
+        QuietButton(stringResource(R.string.soloist_retry), onClick = soloist.retryLaunch)
+        return
+    }
     ProseText(dev.lelonio.square.ui.settings.soloistAccountStatus(soloist))
     Row(
         Modifier
