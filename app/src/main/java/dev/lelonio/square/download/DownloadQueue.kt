@@ -269,6 +269,7 @@ class DownloadQueue(
      */
     fun refetchExtras() {
         extrasTried.clear()
+        extrasStalled = 0
         DownloadExtras.forgetAll()
     }
 
@@ -369,6 +370,7 @@ class DownloadQueue(
      * @return true when it did something, so the caller comes back for more.
      */
     private suspend fun backfillExtras(): Boolean {
+        if (extrasStalled >= EXTRAS_STALL) return false
         val missing = store.files.value.keys.asSequence()
             .filterNot(extrasTried::contains)
             .filter { needsExtras(it) }
@@ -381,6 +383,7 @@ class DownloadQueue(
             if (YouTubeBackend.isSong(uri)) {
                 store.trackOf(uri)?.artworkUrl?.let { runCatching { DownloadExtras.keep(it, "art") } }
                 keepYouTubeLyrics(uri)
+                if (!noteStall(uri)) return false
                 delay(TRACK_GAP_MS)
                 continue
             }
@@ -389,9 +392,31 @@ class DownloadQueue(
             // picture — is asked for by name from the index instead.
             val sidecar = runCatching { NativeBridge.downloadState(uri) }.getOrNull() ?: "{}"
             keepExtras(uri, sidecar)
+            if (!noteStall(uri)) return false
             delay(TRACK_GAP_MS)
         }
         return true
+    }
+
+    /**
+     * Songs in a row that came out of [backfillExtras] still short of
+     * something.
+     *
+     * A song with nothing to fetch is noted and does not come back, so a run
+     * of them is not the catalogue: it is the asking that fails (no session,
+     * Spotify refusing, a dead network that still reads as up). Each song was
+     * still tried in turn, a second and more apiece, and a large library kept
+     * "Finishing covers and lyrics" in the notification for hours, again on
+     * every launch. Past a few, the pass is left for the next start of the app.
+     */
+    private var extrasStalled = 0
+
+    /** Counts [uri] towards [extrasStalled]; false once the pass should stop. */
+    private fun noteStall(uri: String): Boolean {
+        extrasStalled = if (needsExtras(uri)) extrasStalled + 1 else 0
+        if (extrasStalled < EXTRAS_STALL) return true
+        android.util.Log.i("SquareDownloads", "extras: $EXTRAS_STALL songs in a row came back short, leaving the rest")
+        return false
     }
 
     /**
@@ -863,6 +888,9 @@ class DownloadQueue(
 
         /** How many songs' extras are caught up on in one turn of the loop. */
         const val EXTRAS_BATCH = 5
+
+        /** Songs in a row short of something after asking; see extrasStalled. */
+        const val EXTRAS_STALL = 8
 
         /** Covers are small, so more of them fit in a turn. */
         const val COVER_BATCH = 12
