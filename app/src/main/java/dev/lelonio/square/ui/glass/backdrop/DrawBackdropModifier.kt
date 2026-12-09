@@ -683,7 +683,7 @@ private class DrawBackdropNode(
             // over it. Only after a hold — an ordinary re-record during a scroll
             // is a small change from the frame before it, and crossing them
             // would only cost an extra layer for nothing.
-            val endingHold = refreshAfterHold
+            val endingHold = refreshAfterHold && effectScope.handsOver
             if (endingHold) {
                 val keeper = handoverLayer
                     ?: requireGraphicsContext().createGraphicsLayer().also { handoverLayer = it }
