@@ -113,7 +113,14 @@ fun CanvasSurface(
     val tone = rememberUpdatedState(onTone)
     LaunchedEffect(texture) {
         val view = texture ?: return@LaunchedEffect
-        while (true) {
+        // Read twice, not for as long as the clip plays: as it opens, and
+        // again once past the first seconds, which are often a fade from
+        // black. It was read every second and eased over two, so the field
+        // under the clip never stopped changing, and with it every pane of
+        // glass that refracts it: half the GPU's time on each frame of a
+        // Canvas, for a field the clip covers from top to foot.
+        var reads = 0
+        while (reads < TONE_READS) {
             if (!view.isAvailable) {
                 kotlinx.coroutines.delay(TONE_INTERVAL_MS)
                 continue
@@ -125,8 +132,11 @@ fun CanvasSurface(
                     frame.footColumns().also { frame.recycle() }
                 }
                 tone.value(columns)
+                reads++
+                if (reads < TONE_READS) kotlinx.coroutines.delay(TONE_SECOND_READ_MS)
+            } else {
+                kotlinx.coroutines.delay(TONE_INTERVAL_MS)
             }
-            kotlinx.coroutines.delay(TONE_INTERVAL_MS)
         }
     }
 
@@ -199,8 +209,14 @@ private fun android.graphics.Bitmap.footColumns(): List<Color> {
  */
 private const val TONE_COLUMNS = 24
 
-/** How often the clip is read back, in milliseconds. */
+/** How soon the clip is asked again when it had no frame to give. */
 private const val TONE_INTERVAL_MS = 900L
+
+/** How many times a clip is read back; see the loop that reads it. */
+private const val TONE_READS = 2
+
+/** How long after the first reading the second is taken. */
+private const val TONE_SECOND_READ_MS = 4_000L
 
 /**
  * Side of the thumbnail the colours are taken from.
