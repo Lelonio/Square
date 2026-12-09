@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import kotlinx.coroutines.launch
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -479,6 +480,20 @@ private class DrawBackdropNode(
     /** True on the previous frame; see the hand-over in [drawBackdropLayer]. */
     private var wasHolding = false
 
+    /** Whether the capture in hand was taken while frozen; see needsRecord. */
+    private var recordedWhileFrozen = false
+
+    /** The frame asked for when a hold runs out; see [scheduleHoldEnd]. */
+    private var holdEnd: kotlinx.coroutines.Job? = null
+
+    private fun scheduleHoldEnd(millis: Float) {
+        if (holdEnd?.isActive == true || !isAttached) return
+        holdEnd = coroutineScope.launch {
+            kotlinx.coroutines.delay(millis.toLong() + 1)
+            invalidateDraw()
+        }
+    }
+
     /** When this surface last recorded, for the refresh while held. */
     private var lastRecordedAt = 0L
 
@@ -591,7 +606,8 @@ private class DrawBackdropNode(
             // nothing at the end big enough to see.
             val now = System.nanoTime()
             val heldLongEnough = (now - lastRecordedAt) / 1_000_000f >= (effectScope.holdRefreshMillis ?: HoldRefreshMillis)
-            val holding = frozen() &&
+            val frozenNow = frozen()
+            val holding = frozenNow &&
                 hasRecording &&
                 !heldLongEnough &&
                 (!geometryChanged || heldWhileMoving())
@@ -606,10 +622,26 @@ private class DrawBackdropNode(
             // artwork that had long since moved on, in a screen where nothing
             // was moving to correct it.
             val refreshAfterHold = wasHolding && !holding
+
+            // Likewise a capture taken while held, which may be the surface's
+            // first: a pane drawn once on the first frame of the player's
+            // travel and never again is not holding anything, and kept that
+            // frame's reflection for good.
             val needsRecord = when {
                 holding -> false
                 refreshAfterHold -> true
+                recordedWhileFrozen && !frozenNow -> true
                 else -> (geometryChanged || versionChanged) && !versionChangeIsElsewhere
+            }
+
+            // A hold that kept back a capture has to be drawn again once it
+            // runs out, or the refresh above never comes. Nothing the surface
+            // reads says so: the player settling did not draw its panes again,
+            // and the glass of each group of controls kept the outlines it had
+            // halfway up, copies of the buttons standing over them in a still
+            // player. One more frame is asked for when the hold is due to end.
+            if (frozenNow && (holding || needsRecord)) {
+                scheduleHoldEnd(effectScope.holdRefreshMillis ?: HoldRefreshMillis)
             }
 
             // The first capture after a hold is a jump: the reflection has been
@@ -640,6 +672,7 @@ private class DrawBackdropNode(
                     block = recordBackdropBlock
                 )
                 recordedBackdropVersion = version
+                recordedWhileFrozen = frozenNow
                 recordedBackdropOffset = offset
                 recordedBackdropSize = recordSize
                 lastRecordedAt = now

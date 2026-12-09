@@ -2433,8 +2433,21 @@ fun SquareApp(
                     // one, and that has to stay local — a pane drawn inside the
                     // layer it samples recurses on the render thread until the
                     // process dies.
+                    // Held while the player travels over it: the bar is
+                    // fading out under the player or back in as it leaves, and
+                    // each of its panes recorded the page again for every frame
+                    // of that, to be seen at a fraction of its strength.
+                    val barFrozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
+                    val playerTravelling: () -> Boolean = remember(expand) {
+                        { expand.value > 0.001f && expand.value < 0.999f }
+                    }
+                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
+                        { playerTravelling() || barFrozen() }
+                    }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
+                        dev.lelonio.square.ui.glass.LocalGlassFrozen provides barHeld,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides playerTravelling,
                     ) {
                     // One pane of glass, given to both the bar and the pill
                     // above it — which is how the reference does it: the tab bar
