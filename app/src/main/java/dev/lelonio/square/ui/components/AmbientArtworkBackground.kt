@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -274,14 +275,17 @@ fun AmbientArtworkBackground(
             // rather than where the shape was: it reads as light, which is the
             // whole point of it.
             val spread = remember(columns) { columns.spread(SPREAD_PASSES, SPREAD_RADIUS) }
-            val eased = spread.map { target ->
-                animateColorAsState(
-                    targetValue = target,
-                    animationSpec = tween(durationMillis = CLIP_TONE_MS),
-                    label = "clipColumn",
-                ).value
-            }
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(eased)))
+            // One clock for every column, read only while drawing. Each column
+            // had an animation of its own read here, two dozen of them, and
+            // the clip reports new colours more often than they finish easing:
+            // the whole field was composed again on every frame a Canvas
+            // played, a few milliseconds of each frame of the player.
+            val ease = rememberColumnEase(spread)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind { drawRect(Brush.horizontalGradient(ease.colors())) },
+            )
 
             // The shapes merge into one colour as they go down.
             //
@@ -291,28 +295,25 @@ fun AmbientArtworkBackground(
             // still copy's own stretch is blurred, so its shapes dissolve. This
             // is that dissolve: the columns are what meets the fade, and a few
             // hundred points lower they have become their own average.
-            val mean = remember(eased) {
-                if (eased.isEmpty()) {
-                    Color.Transparent
-                } else {
-                    Color(
-                        red = eased.sumOf { it.red.toDouble() }.toFloat() / eased.size,
-                        green = eased.sumOf { it.green.toDouble() }.toFloat() / eased.size,
-                        blue = eased.sumOf { it.blue.toDouble() }.toFloat() / eased.size,
-                    )
-                }
-            }
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            settleFrom to Color.Transparent,
-                            (settleFrom + (1f - settleFrom) * 0.42f) to mean.copy(alpha = 0.72f),
-                            1f to mean,
-                        ),
-                    ),
+                    .drawBehind {
+                        val eased = ease.colors()
+                        val mean = Color(
+                            red = eased.sumOf { it.red.toDouble() }.toFloat() / eased.size,
+                            green = eased.sumOf { it.green.toDouble() }.toFloat() / eased.size,
+                            blue = eased.sumOf { it.blue.toDouble() }.toFloat() / eased.size,
+                        )
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                settleFrom to Color.Transparent,
+                                (settleFrom + (1f - settleFrom) * 0.42f) to mean.copy(alpha = 0.72f),
+                                1f to mean,
+                            ),
+                        )
+                    },
             )
 
             // And damped on the way down.
@@ -733,3 +734,35 @@ private val NearBlur = BlurTransformation(radius = 10, passes = 2)
 /** How small each copy is decoded before it is blurred and stretched. */
 private const val FAR_PX = 96
 private const val NEAR_PX = 192
+
+/**
+ * The clip's columns on their way from the last colours to [target], on one
+ * clock, as [animateColorAsState] eased each of them: an answer that lands
+ * halfway sets off from where the columns are, not from where they were going.
+ */
+private class ColumnEase {
+    var from: List<Color> = emptyList()
+    var to: List<Color> = emptyList()
+    val progress = Animatable(1f)
+
+    /** The columns now; reads the clock, so it belongs in a draw. */
+    fun colors(): List<Color> {
+        val t = progress.value
+        if (t >= 1f || from.size != to.size) return to
+        return List(to.size) { androidx.compose.ui.graphics.lerp(from[it], to[it], t) }
+    }
+}
+
+@Composable
+private fun rememberColumnEase(target: List<Color>): ColumnEase {
+    val ease = remember { ColumnEase() }
+    LaunchedEffect(target) {
+        val now = ease.colors()
+        ease.from = if (now.size == target.size) now else target
+        ease.to = target
+        ease.progress.snapTo(0f)
+        ease.progress.animateTo(1f, tween(durationMillis = CLIP_TONE_MS))
+    }
+    if (ease.to.isEmpty()) ease.to = target
+    return ease
+}
