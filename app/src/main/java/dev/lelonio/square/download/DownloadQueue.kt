@@ -466,8 +466,11 @@ class DownloadQueue(
     /** The tall picture: never asked for, or asked for and never fetched. */
     private fun needsArt(trackUri: String): Boolean {
         val kept = DownloadExtras.art(trackUri) ?: return true
-        return listOfNotNull(kept.first, kept.second)
-            .any { DownloadExtras.fileOf(it, "art") == null }
+        if (listOfNotNull(kept.first, kept.second).any { DownloadExtras.fileOf(it, "art") == null }) return true
+        if (!wantsMotion()) return false
+        // Asked before moving covers were kept, or one named and not here.
+        val motion = DownloadExtras.motion(trackUri) ?: return true
+        return motion.isNotBlank() && DownloadExtras.fileOf(motion, "video") == null
     }
 
     /** The Canvas answer is here, but the video it names is not. */
@@ -696,10 +699,8 @@ class DownloadQueue(
      * answer is filed even when neither does: it is what stops the queue from
      * asking about this song again on its next turn.
      *
-     * The moving cover is deliberately not fetched. It is an HLS playlist of
-     * separate segments rather than a file, so there is nothing here that could
-     * keep it, and it is the one extra whose absence costs a still picture
-     * instead of a blank one.
+     * And the moving cover, while Apple's are the ones shown; see
+     * DownloadExtras.keepMotion.
      */
     private suspend fun keepArt(trackUri: String, track: dev.lelonio.square.data.CatalogTrack?) {
         val artist = track?.artist.orEmpty()
@@ -715,7 +716,21 @@ class DownloadQueue(
             DownloadExtras.keep(it, "art")
             delay(COVER_GAP_MS)
         }
-        DownloadExtras.rememberArt(trackUri, album?.heroUrl, cover)
+        // The moving cover too, where Apple's are the ones shown: offline, and
+        // online for a song that is downloaded, the player draws what was kept
+        // with it, and without this a downloaded song had a still sleeve where
+        // the same song streamed moved. One file per record, shared by its
+        // songs.
+        val motion = album?.motionUrl?.takeIf { wantsMotion() }
+        if (motion != null) DownloadExtras.keepMotion(motion)
+        DownloadExtras.rememberArt(trackUri, album?.heroUrl, cover, album?.motionUrl.orEmpty())
+    }
+
+    /** Whether moving covers are Apple's and on, which is when they are kept. */
+    private fun wantsMotion(): Boolean {
+        val prefs = (appContext as? dev.lelonio.square.SquareApplication)?.preferences ?: return false
+        return prefs.canvasEnabled.value &&
+            prefs.animatedCoverSource.value == dev.lelonio.square.data.PreferencesStore.CoverSource.APPLE_MUSIC
     }
 
     /**

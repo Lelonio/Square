@@ -6378,11 +6378,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val extras = dev.lelonio.square.download.DownloadExtras
             val (hero, cover) = extras.art(track) ?: return@withContext null
             val onDisk = { url: String? -> url?.takeIf { extras.fileOf(it, "art") != null } }
+            val offline = dev.lelonio.square.playback.OfflineMode.active.value
+            // The moving cover: the copy kept with the song, else the
+            // catalogue's own while there is a network to stream it over.
+            val motion = extras.motion(track)
+            // Filed before moving covers were kept: the answer says nothing
+            // about one, and online the catalogue is asked as for any song,
+            // or a downloaded song never moved.
+            if (motion == null && !offline) return@withContext null
+            val motionUrl = motion?.takeIf { it.isNotBlank() }?.let { url ->
+                extras.fileOf(url, "video")?.let { android.net.Uri.fromFile(it).toString() }
+                    ?: url.takeIf { !offline }
+            }
             val kept = dev.lelonio.square.data.AppleCatalog.Album(
                 heroUrl = onDisk(hero),
                 coverUrl = onDisk(cover),
+                motionUrl = motionUrl,
             )
-            KeptArt(kept.takeIf { it.heroUrl != null || it.coverUrl != null })
+            KeptArt(kept.takeIf { it.heroUrl != null || it.coverUrl != null || it.motionUrl != null })
         }
     }
 
