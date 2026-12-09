@@ -1033,7 +1033,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     describe(e)
                 }
             } else {
-                string(R.string.needs_your_app)
+                // The engine's own list stands without the Web API: only the
+                // devices it alone can see (off this network) are missing,
+                // which is no error to show over a list that is there.
+                null
             }
             updateDeviceList()
             _devices.value = _devices.value.copy(loading = false, error = error)
