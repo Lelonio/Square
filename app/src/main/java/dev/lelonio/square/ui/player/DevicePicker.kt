@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,27 +30,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
 import dev.lelonio.square.R
+import dev.lelonio.square.data.ConnectControl
 import dev.lelonio.square.ui.MainViewModel
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.fill.Play
+import com.adamglin.phosphoricons.fill.Pause
+import com.adamglin.phosphoricons.fill.SkipBack
+import com.adamglin.phosphoricons.fill.SkipForward
 import com.adamglin.phosphoricons.regular.ArrowClockwise
 import com.adamglin.phosphoricons.regular.Desktop
 import com.adamglin.phosphoricons.regular.DeviceMobile
 import com.adamglin.phosphoricons.regular.SpeakerHifi
 import com.adamglin.phosphoricons.regular.Television
 
-/**
- * The Spotify Connect device list.
- *
- * The list comes from the Web API rather than from the engine: librespot keeps
- * the cluster — every device the account can see — inside the Connect event
- * loop with no public accessor, so reading it there would mean patching the
- * crate for something an endpoint already answers.
- *
- * Switching device is a real transfer, not a local mute: the audio moves, and
- * this app stops decoding. That is the whole point of Connect, and it is why
- * the active device is marked rather than assumed to be this one.
- */
+/** The Spotify Connect device picker. */
 @Composable
 fun DevicePicker(
     state: MainViewModel.DevicesState,
@@ -149,88 +145,100 @@ fun DevicePicker(
     }
 }
 
-/**
- * The list itself, without a sheet around it.
- *
- * The player shows this in the panel it uses for the lyrics and the queue rather
- * than as a modal over the transport; the modal form is still what the rest of
- * the app gets.
- */
+/** The Connect panel inside the player. */
 @Composable
 fun DeviceList(
     state: MainViewModel.DevicesState,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
+    onControl: (String, ConnectControl) -> Unit,
 ) {
     Column(Modifier.padding(vertical = 18.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 22.dp, end = 14.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.play_on),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = GlassInk,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onRefresh),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            PhosphorIcons.Regular.ArrowClockwise,
-                            contentDescription = stringResource(R.string.refresh),
-                            tint = GlassInkDim,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                when {
-                    state.loading && state.devices.isEmpty() -> Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 26.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = GlassInkDim, strokeWidth = 2.dp)
-                    }
-
-                    state.error != null -> Text(
-                        state.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GlassInkDim,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                    )
-
-                    state.devices.isEmpty() -> Text(
-                        stringResource(R.string.no_devices),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GlassInkDim,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                    )
-
-                    else -> Column(
-                        Modifier
-                            .heightIn(max = 320.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        state.devices.forEach { device ->
-                            DeviceRow(device, switching = state.switchingTo == device.id) {
-                                onSelect(device.id)
-                            }
-                        }
-                    }
-                }
-                // Listening together, on the devices above.
-                JamSection()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 22.dp, end = 14.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.play_on),
+                style = MaterialTheme.typography.titleLarge,
+                color = GlassInk,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    PhosphorIcons.Regular.ArrowClockwise,
+                    contentDescription = stringResource(R.string.refresh),
+                    tint = GlassInkDim,
+                    modifier = Modifier.size(20.dp),
+                )
             }
+        }
+
+        val message = state.error ?: stringResource(R.string.no_devices)
+            .takeIf { !state.loading && state.devices.isEmpty() }
+        if (message != null) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = GlassInkDim,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+            )
+        }
+        if (state.loading && state.devices.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().padding(vertical = 26.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = GlassInkDim, strokeWidth = 2.dp)
+            }
+        }
+        Column(
+            Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            state.devices.forEach { device ->
+                DeviceRow(device, switching = state.switchingTo == device.id) {
+                    if (state.switchingTo == null && (!device.webOnly || !state.loading)) onSelect(device.id)
+                }
+                if (device.isActive && device.canControlViaWebApi) {
+                    ConnectTransport(enabled = !state.loading && state.switchingTo == null) {
+                        onControl(device.id, it)
+                    }
+                }
+            }
+        }
+        JamSection()
+    }
+}
+
+@Composable
+private fun ConnectTransport(enabled: Boolean, onControl: (ConnectControl) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        ConnectTransportButton(PhosphorIcons.Fill.SkipBack, R.string.previous, enabled) {
+            onControl(ConnectControl.PREVIOUS)
+        }
+        ConnectTransportButton(PhosphorIcons.Fill.Play, R.string.play, enabled) {
+            onControl(ConnectControl.PLAY)
+        }
+        ConnectTransportButton(PhosphorIcons.Fill.Pause, R.string.pause, enabled) {
+            onControl(ConnectControl.PAUSE)
+        }
+        ConnectTransportButton(PhosphorIcons.Fill.SkipForward, R.string.next, enabled) {
+            onControl(ConnectControl.NEXT)
+        }
+    }
+}
+
+@Composable
+private fun ConnectTransportButton(icon: ImageVector, label: Int, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(enabled = enabled, onClick = onClick) {
+        Icon(icon, contentDescription = stringResource(label))
+    }
 }
 
 @Composable
@@ -243,7 +251,7 @@ private fun DeviceRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = !device.isActive && !switching, onClick = onClick)
+            .clickable(enabled = !device.isActive && !device.restricted && !switching, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -270,6 +278,7 @@ private fun DeviceRow(
             Text(
                 when {
                     switching -> stringResource(R.string.switching)
+                    device.restricted -> stringResource(R.string.connect_device_restricted)
                     device.isActive -> stringResource(R.string.now_playing)
                     else -> device.type
                 },

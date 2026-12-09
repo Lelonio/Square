@@ -236,6 +236,7 @@
     <string name="youtube_expired_title">YouTube Music session expired</string>
     <string name="youtube_expired_body">YouTube Music no longer accepts this sign-in. Pages still open without it; sign in again for your own home and library.</string>
     <string name="later">Later</string>
+    <string name="connect_device_restricted">Spotify restricts Web API control for this device.</string>
     <string name="needs_your_app">You need your own Spotify application: set it up in Search.</string>
 
     <!-- Web API setup -->
