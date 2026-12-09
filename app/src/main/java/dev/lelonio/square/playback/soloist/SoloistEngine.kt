@@ -113,6 +113,9 @@ object SoloistEngine {
     /** How long a song keeps looking for where it began; see [audioBegan]. */
     private const val SONG_WINDOW_MS = 30_000L
 
+    /** A play's song found by its uri alone, not its place; see playContext. */
+    private const val BY_URI = -2
+
     /** A song as Soloist describes it, with what the player shows of it. */
     data class Song(
         val uri: String,
@@ -1249,7 +1252,11 @@ object SoloistEngine {
             .put("url", "context://$contextUri")
             .put("metadata", JSONObject().apply { if (sorting != null) put("sorting.criteria", sorting) })
             .put("pages", JSONArray().put(JSONObject().put("tracks", tracks)))
-        return play(context, uris[index], index, positionMs, paused)
+        // Sorted, Soloist puts the playlist in its order itself, and an index
+        // into the songs sent along points at another song once it has: the
+        // song picked was skipped for the first of the list. Found by its uri
+        // alone, it is the one picked wherever the sort puts it.
+        return play(context, uris[index], if (sorting != null) BY_URI else index, positionMs, paused)
     }
 
     /**
@@ -1638,7 +1645,11 @@ object SoloistEngine {
                         // agree; none for a context Soloist resolves itself.
                         .put(
                             "skip_to",
-                            if (index < 0) JSONObject() else JSONObject().put("track_index", index).put("track_uri", trackUri),
+                            when {
+                                index == BY_URI -> JSONObject().put("track_uri", trackUri)
+                                index < 0 -> JSONObject()
+                                else -> JSONObject().put("track_index", index).put("track_uri", trackUri)
+                            },
                         )
                         .put("seek_to", positionMs)
                         .put("initially_paused", paused)
