@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.metrolist.innertube.pages.collectAllItems
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -180,9 +181,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun playlists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
 
-        YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
-            .getOrThrow()
-            .items
+        libraryItems(LIKED_PLAYLISTS_BROWSE_ID)
             .filterIsInstance<PlaylistItem>()
             .onEach { if (it.isEditable || it.id == LIKED_MUSIC_ID) editable.add(it.id) }
             .map { item ->
@@ -195,6 +194,18 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     }
 
     /**
+     * Every item of a library page, its continuations followed.
+     *
+     * The page answers with its first screenful, about two dozen, and a token
+     * for the rest: only the first was read, so a library of more playlists,
+     * albums or artists than that showed its first 28 and no more (#240).
+     */
+    private suspend fun libraryItems(browseId: String): List<com.metrolist.innertube.models.YTItem> =
+        YouTube.library(browseId).getOrThrow().collectAllItems(
+            fetchContinuation = { token -> YouTube.libraryContinuation(token) },
+        )
+
+    /**
      * The albums in the account's library.
      *
      * Its own browse page rather than a filter over the playlists: YouTube
@@ -204,9 +215,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun savedAlbums(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
         runCatching {
-            YouTube.library(SAVED_ALBUMS_BROWSE_ID)
-                .getOrThrow()
-                .items
+            libraryItems(SAVED_ALBUMS_BROWSE_ID)
                 .filterIsInstance<AlbumItem>()
                 .mapNotNull(::toCatalogPlaylist)
         }.getOrElse {
@@ -241,9 +250,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun followedArtists(): List<SearchItem> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
         runCatching {
-            YouTube.library(FOLLOWED_ARTISTS_BROWSE_ID)
-                .getOrThrow()
-                .items
+            libraryItems(FOLLOWED_ARTISTS_BROWSE_ID)
                 .filterIsInstance<ArtistItem>()
                 .map { artist ->
                     SearchItem(
@@ -869,9 +876,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     override suspend fun writablePlaylists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
-            .getOrThrow()
-            .items
+        libraryItems(LIKED_PLAYLISTS_BROWSE_ID)
             .filterIsInstance<PlaylistItem>()
             .filter { it.isEditable || it.id == LIKED_MUSIC_ID }
             // Liked songs first, as the other source puts its own.
