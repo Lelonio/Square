@@ -79,6 +79,12 @@ fun CanvasSurface(
             // Canvases ship with an audio track often enough to matter, and
             // playing it would put a second sound over the music.
             volume = 0f
+            // Not the clip's own rate for the screen. ExoPlayer tells the
+            // system a video's frame rate, and a phone that honours it drops
+            // the whole screen to a multiple of it: a Canvas of thirty frames
+            // a second had the player at sixty, the glass and the progress
+            // and every touch with it, on a screen that runs at 120.
+            videoChangeFrameRateStrategy = androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
             prepare()
         }
     }
