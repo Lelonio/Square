@@ -574,7 +574,11 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * latest twenty, where that list has none.
      */
     private suspend fun podcastEpisodes(id: String): List<CatalogTrack> {
-        val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE)) }.getOrDefault(emptyList())
+        // The latest few hundred, newest first, rather than all of them: a
+        // show with thousands of episodes was read a hundred at a time, and
+        // its page stood empty for half a minute before any appeared.
+        val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE), cap = PODCAST_CAP) }
+            .getOrDefault(emptyList())
         if (listed.isNotEmpty()) return listed.map(::toCatalogTrack)
         return YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack)
     }
@@ -641,12 +645,13 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     private suspend fun wholePlaylist(
         id: String,
         given: com.metrolist.innertube.pages.PlaylistPage? = null,
+        cap: Int = PLAYLIST_CAP,
     ): List<SongItem> {
         val first = given ?: YouTube.playlist(id).getOrThrow()
         val songs = first.songs.toMutableList()
         var token = first.songsContinuation ?: first.continuation
         var pages = 0
-        while (token != null && songs.size < PLAYLIST_CAP && pages++ < PLAYLIST_MAX_PAGES) {
+        while (token != null && songs.size < cap && pages++ < PLAYLIST_MAX_PAGES) {
             val page = YouTube.playlistContinuation(token).getOrNull() ?: break
             if (page.songs.isEmpty()) break
             songs += page.songs
@@ -996,6 +1001,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
         /** What a song's radio is named after: this, then the song's id. */
         private const val RADIO_LIST = "RDAMVM"
+
+        /** How many of a show's episodes are listed; see podcastEpisodes. */
+        private const val PODCAST_CAP = 300
 
         /** What a show's page id starts with, before the id of its list. */
         private const val PODCAST_PAGE = "MPSP"
