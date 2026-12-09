@@ -2038,6 +2038,8 @@ fun PlayerScreen(
                                     onTogglePlay = onTogglePlay,
                                     onNext = onNext,
                                     onPrevious = onPrevious,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
                                     onCover = { panel = PlayerPanel.LYRICS },
                                     modifier = Modifier
                                         .weight(1f)
@@ -3434,6 +3436,8 @@ private fun SongCard(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3464,22 +3468,47 @@ private fun SongCard(
                     .fillMaxHeight(0.42f)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
             )
-            Row(
+            // Sized to the sleeve: on a phone on its side it is narrow, and
+            // five controls at full size ran off both its edges.
+            androidx.compose.foundation.layout.BoxWithConstraints(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, bottom = 12.dp),
+            ) {
+            val k = (maxWidth / CARD_CONTROLS_WIDTH).coerceAtMost(1f)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 40.dp, state.hasPrevious || state.hasItem, onPrevious)
+                // Shuffle and repeat at the ends, as under the cover upright:
+                // reading sideways was the one place they could not be reached
+                // without leaving the lyrics (#285).
+                CardToggle(
+                    PhosphorIcons.Regular.Shuffle,
+                    stringResource(if (state.smartShuffle) R.string.smart_shuffle else R.string.shuffle_play),
+                    state.shuffleEnabled,
+                    36.dp * k,
+                    onToggleShuffle,
+                )
+                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 40.dp * k, state.hasPrevious || state.hasItem, onPrevious)
                 CardButton(
                     if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
                     stringResource(if (state.wantsPlay) R.string.pause else R.string.play),
-                    52.dp,
+                    52.dp * k,
                     true,
                     onTogglePlay,
                 )
-                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 40.dp, state.hasNext, onNext)
+                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 40.dp * k, state.hasNext, onNext)
+                CardToggle(
+                    if (state.repeatMode == Player.REPEAT_MODE_ONE) PhosphorIcons.Regular.RepeatOnce else PhosphorIcons.Regular.Repeat,
+                    stringResource(R.string.repeat),
+                    state.repeatMode != Player.REPEAT_MODE_OFF,
+                    36.dp * k,
+                    onCycleRepeat,
+                )
+            }
             }
         }
         Column(Modifier.widthIn(max = 420.dp).padding(top = 12.dp)) {
@@ -3509,6 +3538,34 @@ private fun SongCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** How wide the sleeve's five controls are at full size, with room between them. */
+private val CARD_CONTROLS_WIDTH = 272.dp
+
+/** Shuffle or repeat over the sleeve: a bare glyph, full white when on. */
+@Composable
+private fun CardToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = Color.White.copy(alpha = if (active) 1f else 0.6f),
+            modifier = Modifier.size(size * 0.56f),
         )
     }
 }
