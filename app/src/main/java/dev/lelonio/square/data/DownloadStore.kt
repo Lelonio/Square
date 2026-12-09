@@ -617,9 +617,14 @@ class DownloadStore(context: Context) {
      * Whether a kept song's audio is still on the phone, wherever its source
      * keeps it: the engine's store for Spotify, a file of its own named after
      * the video for YouTube Music. See YouTubeDownloads.
+     *
+     * A song or a video alike: a video kept from YouTube was looked for in
+     * the engine's store, found missing, and dropped from the index on every
+     * start, so downloads went missing after a restart and came back only
+     * when the next download fetched them again (#292).
      */
     private fun hasAudio(trackUri: String, record: FileRecord): Boolean =
-        if (trackUri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX)) {
+        if (dev.lelonio.square.backend.youtube.YouTubeBackend.isSong(trackUri)) {
             File(File(root, YOUTUBE_DIR), "${record.trackId}.${record.format}").exists()
         } else {
             audioFile(record.trackId).exists()
