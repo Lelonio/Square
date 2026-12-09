@@ -551,9 +551,28 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     .map(::toCatalogTrack)
             }
 
+            isPodcast(uri) -> podcastEpisodes(id)
+
             else -> playlistTracks(id, wholePlaylist(id))
         }
     }
+
+    /**
+     * A show, which is listed as a playlist and opens as one, but is not one
+     * to YouTube: its id is the show's page (`MPSP` and the list's id), and
+     * asked for as a playlist it answered with nothing, so a show opened on
+     * its name and "no songs". The episodes are the list underneath, read
+     * in full as any playlist is; the show's own page, which gives only its
+     * latest twenty, where that list has none.
+     */
+    private suspend fun podcastEpisodes(id: String): List<CatalogTrack> {
+        val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE)) }.getOrDefault(emptyList())
+        if (listed.isNotEmpty()) return listed.map(::toCatalogTrack)
+        return YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack)
+    }
+
+    private fun isPodcast(uri: String) =
+        uri.startsWith(PLAYLIST_PREFIX) && uri.substringAfterLast(':').startsWith(PODCAST_PAGE)
 
     /**
      * A playlist's songs, unless they are what [stamp] says they were; and the
@@ -567,7 +586,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     suspend fun tracksIfChanged(uri: String, stamp: String?): Pair<String?, List<CatalogTrack>?> =
         withContext(Dispatchers.IO) {
             val listed = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
-            if (!listed || isStation(uri)) return@withContext null to tracksOf(uri)
+            if (!listed || isStation(uri) || isPodcast(uri)) return@withContext null to tracksOf(uri)
             val id = uri.substringAfterLast(':')
             val first = YouTube.playlist(id).getOrThrow()
             val now = stampOf(first)
@@ -943,6 +962,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
         /** What a song's radio is named after: this, then the song's id. */
         private const val RADIO_LIST = "RDAMVM"
+
+        /** What a show's page id starts with, before the id of its list. */
+        private const val PODCAST_PAGE = "MPSP"
 
         /** As long as a playlist is read: well past what anyone keeps in one. */
         private const val PLAYLIST_CAP = 5_000
