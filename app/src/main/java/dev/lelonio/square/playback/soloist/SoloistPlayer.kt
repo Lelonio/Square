@@ -319,7 +319,7 @@ class SoloistPlayer(
         override fun run() {
             if (heldSong == null) return
             // A flush after the hold began: a skip, heard at once.
-            val skippedSince = SoloistAudio.flushedAt > heldSince
+            val skippedSince = SoloistAudio.flushedAt >= heldSince
             if (!skippedSince && SoloistAudio.playedMs() < heardAtAudio && frozen != null) {
                 main.postDelayed(this, 40)
                 return
@@ -374,6 +374,12 @@ class SoloistPlayer(
         // player stayed on the old song for those seconds of the new one's
         // music, and the new one's time and lyrics started that far behind.
         val left = if (held > 0) minOf(held, byLength) else byLength
+        // Announced with more of the old song left than libpulse holds: not
+        // its end but a skip from elsewhere (the account's other device),
+        // whose flush comes a moment after. Held, the player showed the old
+        // song over the new one's music for all libpulse held, and the new
+        // one's lyrics started that far behind.
+        if (held > 0 && byLength > held + NATURAL_END_SLACK_MS) return
         if (left !in 150..15_000) return
         android.util.Log.i("SoloistPlayer", "${next.uri} announced with $left ms still to play before it ($byLength ms of the last song by its length): held until heard")
         heldSong = next.uri
@@ -1978,6 +1984,9 @@ class SoloistPlayer(
 
         /** What Soloist may be ahead of the music at a pause beyond what libpulse held; see backToHeard. */
         private const val BACK_TO_HEARD_SLACK_MS = 1_500L
+
+        /** How much more than libpulse holds the old song may have left at its natural end; see holdUntilHeard. */
+        private const val NATURAL_END_SLACK_MS = 3_000L
 
         /** How long Soloist's music fades as another player takes over; see [handleStop]. */
         private const val STOP_FADE_MS = 1_500L
