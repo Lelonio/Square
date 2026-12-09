@@ -377,6 +377,8 @@
     <string name="page_downloads_summary">What is on the phone, and what is fetched</string>
     <string name="keep_playing_on_close">Keep playing when the app is closed</string>
     <string name="keep_playing_on_close_note">Swiping Square out of the recents leaves the music playing. The notification still stops it.</string>
+    <string name="pause_on_zero_volume">Pause when volume reaches zero</string>
+    <string name="pause_on_zero_volume_note">Lowering the media volume to zero pauses playback and turning it back up resumes automatically.</string>
     <string name="pause_for_other_apps">Pause when another app plays</string>
     <string name="pause_for_other_apps_note">If another app takes over the sound, Square pauses. Turn this off if the music keeps pausing on its own: it will play on, over videos and voice messages too.</string>
     <string name="sponsor_block">Skip the non-music parts</string>
@@ -658,7 +660,8 @@
     <string name="font_system">Use the phone’s font</string>
     <string name="font_serif_artists">Serif artist names</string>
     <string name="youtube_quality_auto">Automatic: high on Wi-Fi, low on mobile data</string>
-    <string name="youtube_quality_high">High (about 128 kbps)</string>
+    <string name="youtube_quality_opus">Best — Opus (about 130–160 kbps)</string>
+    <string name="youtube_quality_high">High — AAC (about 128 kbps)</string>
     <string name="youtube_quality_low">Low, saves data (about 48 kbps)</string>
     <string name="youtube_quality_note">Applies from the next song. Downloads always keep the highest quality.</string>
     <string name="lyrics_options">Lyrics</string>
