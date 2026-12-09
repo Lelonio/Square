@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
@@ -681,8 +682,13 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     private suspend fun asSongs(items: List<SongItem>): List<SongItem> {
         SongCounterparts.remember(items)
+        // Never a video whose own audio was downloaded. That was asked for as
+        // it is, often for a beat or a cut the album version does not have,
+        // and the list put the album version in its place, which played in
+        // the downloaded one's stead (#292).
+        val kept = dev.lelonio.square.download.YouTubeDownloads.keptIds()
         val pending = items
-            .filter { SongCounterparts.isVideo(it) && SongCounterparts.known(it.id) == null }
+            .filter { SongCounterparts.isVideo(it) && it.id !in kept && SongCounterparts.known(it.id) == null }
             .distinctBy { it.id }
         if (pending.isNotEmpty()) {
             val gate = kotlinx.coroutines.sync.Semaphore(COUNTERPART_PARALLELISM)
@@ -692,13 +698,17 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             kotlinx.coroutines.withTimeoutOrNull(LIST_WAIT_MS) { jobs.joinAll() }
         }
         return items.map { item ->
-            if (SongCounterparts.isVideo(item)) SongCounterparts.known(item.id) ?: item else item
+            if (SongCounterparts.isVideo(item) && item.id !in kept) SongCounterparts.known(item.id) ?: item else item
         }
     }
 
     /** Each song found for a video a list showed, as (the video's uri, the song). */
     val conversions: kotlinx.coroutines.flow.Flow<Pair<String, CatalogTrack>> =
-        SongCounterparts.resolved.map { (video, song) -> "$TRACK_PREFIX$video" to toCatalogTrack(song) }
+        SongCounterparts.resolved.mapNotNull { (video, song) ->
+            // Not over a video kept as itself; see asSongs.
+            if (video in dev.lelonio.square.download.YouTubeDownloads.keptIds()) null
+            else "$TRACK_PREFIX$video" to toCatalogTrack(song)
+        }
 
     /**
      * An artist's page as YouTube Music lays it out: their best-known songs, then

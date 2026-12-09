@@ -372,6 +372,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
     val youtubeBackend: dev.lelonio.square.backend.youtube.YouTubeBackend by lazy {
         // Songs already found for the videos in lists; see SongCounterparts.
         dev.lelonio.square.backend.youtube.SongCounterparts.init(filesDir)
+        dev.lelonio.square.download.YouTubeDownloads.init(filesDir)
         dev.lelonio.square.backend.youtube.YouTubeBackend(youtubeAccount)
     }
 
