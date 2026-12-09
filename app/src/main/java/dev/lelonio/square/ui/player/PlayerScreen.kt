@@ -206,69 +206,15 @@ private const val CANVAS_HANDOVER = 500
 /** The shape the catalogue files an extended cover in: three by four. */
 private const val DETAIL_ASPECT = 3f / 4f
 
-/** How out of focus a Canvas is under the video and quality buttons. */
-private val CLIP_FOOT_BLUR = 28.dp
-
-/** The resolution the blurred part of a Canvas is worked at; see ClipFoot. */
-private const val CLIP_FOOT_SCALE = 0.25f
-
 /**
- * How tall the passage from the sharp clip to the blurred one is, centred on
+ * How tall the passage from the sharp clip to the shaded one is, centred on
  * the top of the video and quality row. Eased rather than straight: a linear
  * ramp has a corner at each end, and a corner across a moving picture is a band.
  */
 private val CLIP_FOOT_EDGE = 72.dp
 
-/**
- * The Canvas again, blurred, from [topInWindow] to the foot of the screen.
- *
- * It draws the clip's recorded layer, so the video is decoded once and only
- * blurred here.
- */
-@Composable
-private fun ClipFoot(
-    backdrop: Backdrop,
-    topInWindow: () -> Float,
-    shown: () -> Float,
-) {
-    var ownTop by remember { mutableFloatStateOf(0f) }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { ownTop = it.positionInWindow().y }
-            .graphicsLayer {
-                alpha = shown()
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .drawWithContent {
-                drawContent()
-                val edge = CLIP_FOOT_EDGE.toPx()
-                val from = topInWindow() - ownTop - edge / 2f
-                val steps = 8
-                val stops = Array(steps + 1) { index ->
-                    val t = index.toFloat() / steps
-                    val eased = t * t * (3f - 2f * t)
-                    val y = (from + edge * t) / size.height
-                    y.coerceIn(0f, 1f) to Color.Black.copy(alpha = eased)
-                }
-                drawRect(
-                    brush = Brush.verticalGradient(*stops),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { androidx.compose.ui.graphics.RectangleShape },
-                // At a quarter of the screen's resolution, with the radius
-                // scaled to match: the blur hides the upscaling, and every
-                // frame of the clip is blurred over a sixteenth of the pixels.
-                effects = { blur(CLIP_FOOT_BLUR.toPx() * CLIP_FOOT_SCALE) },
-                backdropScale = CLIP_FOOT_SCALE,
-                highlight = null,
-                shadow = null,
-            ),
-    )
-}
+/** How dark a Canvas is at the foot of the screen, under the controls. */
+private const val CLIP_FOOT_SHADE = 0.62f
 
 /**
  * The row the "watch the video" button sits in, kept whether there is one or
@@ -619,17 +565,17 @@ fun PlayerScreen(
     // above them do.
     //
     // They used to read the still ground instead, below the row where the clip
-    // goes out of focus (see ClipFoot), since the clip's layer is redrawn with
+    // goes into its shade (see the clip's foot), since the clip's layer is redrawn with
     // every frame of the video. But the ground is not what is on the screen
     // there: where it differed from the clip, the previous and play discs and
     // the tabs came out a flat milky fill beside a next disc and a title that
     // happened to sit over matching colours, and read as another glass.
     var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
-    // starts to be blurred.
+    // starts to be shaded.
     var blurTop by remember { mutableFloatStateOf(Float.NaN) }
     // Whether it has been measured, which is all composition asks of it.
-    // The place itself is read while ClipFoot draws: it moves with every
+    // The place itself is read while the clip's foot draws: it moves with every
     // frame of the player's travel, and read here it had the whole player
     // composed again for each of them, close to thirty times an opening.
     var blurKnown by remember { mutableStateOf(false) }
@@ -1057,8 +1003,8 @@ fun PlayerScreen(
             // It used to sit in the cover's slot and dissolve into the field
             // below, as an extended cover does; over a fast-moving clip that
             // fade was a smear. Now it runs to the foot of the screen, and
-            // from the video and quality buttons down it is shown out of
-            // focus (see ClipFoot), so the title and the transport still sit
+            // from the video and quality buttons down it is shaded (see the
+            // clip's foot, below), so the title and the transport still sit
             // on something calm.
             Box(Modifier.fillMaxSize()) {
             Crossfade(
@@ -1160,6 +1106,41 @@ fun PlayerScreen(
                             drawRect(Color.Black, alpha = dim * PAUSED_DIM)
                         },
                 )
+                // From the video and quality buttons down, a shade rather than
+                // the clip out of focus, as Spotify's own player does it. The
+                // blur was the clip blurred again for every one of its frames,
+                // and it is what held a Canvas back from the screen's own rate;
+                // a shade costs nothing. Inside the recorded layer, so the
+                // panes over it refract the darkened picture the listener sees.
+                val footShade by animateFloatAsState(
+                    targetValue = if (!panelOpen && !sideways && blurKnown) 1f else 0f,
+                    animationSpec = tween(CLIP_FADE_MS),
+                    label = "clipFoot",
+                )
+                var shadeTop by remember { mutableFloatStateOf(0f) }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { shadeTop = it.positionInWindow().y }
+                        .drawBehind {
+                            val shown = footShade
+                            if (shown <= 0f) return@drawBehind
+                            val edge = CLIP_FOOT_EDGE.toPx()
+                            val from = blurTop - shadeTop - edge / 2f
+                            val steps = 8
+                            val stops = Array(steps + 2) { index ->
+                                if (index == steps + 1) {
+                                    1f to Color.Black.copy(alpha = CLIP_FOOT_SHADE * shown)
+                                } else {
+                                    val t = index.toFloat() / steps
+                                    val eased = t * t * (3f - 2f * t)
+                                    val y = (from + edge * t) / size.height
+                                    y.coerceIn(0f, 1f) to Color.Black.copy(alpha = CLIP_FOOT_SHADE * 0.8f * eased * shown)
+                                }
+                            }
+                            drawRect(Brush.verticalGradient(*stops))
+                        },
+                )
             }
             }
 
@@ -1187,25 +1168,6 @@ fun PlayerScreen(
             if (djOverOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
-        }
-
-        // The lower part of a Canvas, from the video and quality buttons
-        // down, out of focus. Drawn from the clip's own recorded layer rather
-        // than a second player, and faded in at its top edge so the sharp
-        // picture melts into the blurred one instead of ending on a line.
-        // Behind a panel the whole clip is blurred already.
-        val clipFootShown by animateFloatAsState(
-            targetValue = if (showingClip && !panelOpen && !sideways && blurKnown) 1f else 0f,
-            animationSpec = tween(CLIP_FADE_MS),
-            label = "clipFoot",
-        )
-        val clipFootOn by remember { derivedStateOf { clipFootShown > 0f } }
-        if (clipFootOn) {
-            ClipFoot(
-                backdrop = canvasBackdrop,
-                topInWindow = { blurTop },
-                shown = { clipFootShown },
-            )
         }
 
         CompositionLocalProvider(
