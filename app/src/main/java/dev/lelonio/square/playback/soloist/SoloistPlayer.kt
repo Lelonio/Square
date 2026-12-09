@@ -1595,6 +1595,13 @@ class SoloistPlayer(
         focus.abandonFocus()
         wantPlay = false
         stoppedForOther = true
+        // A play still being asked again gives up: it is retried for several
+        // seconds while Soloist's device is being registered, and one that
+        // got through after the queue had gone to librespot (a local file, a
+        // download) made Soloist the account's active device. librespot was
+        // made inactive, dropped the song it had just loaded, and Soloist
+        // played on from a queue of its own (#293).
+        SoloistEngine.supersedePlays()
         clearSkip()
         // The music already given out goes too, faded: stopped for another
         // player (a downloaded song, on librespot), Soloist paused but the ten
@@ -1615,6 +1622,8 @@ class SoloistPlayer(
     }
 
     override fun handleRelease(): ListenableFuture<*> {
+        // As in handleStop: no play of this player's may land after it.
+        SoloistEngine.supersedePlays()
         focus.release()
         output.duck(1f)
         dev.lelonio.square.playback.Mixes.soloistMixing(false)
