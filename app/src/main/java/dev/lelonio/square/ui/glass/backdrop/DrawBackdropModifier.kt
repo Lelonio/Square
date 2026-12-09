@@ -494,6 +494,38 @@ private class DrawBackdropNode(
         }
     }
 
+    /** The next frame of a handover's fade; see [scheduleFadeStep]. */
+    private var fadeStep: kotlinx.coroutines.Job? = null
+
+    /**
+     * Runs a handover's fade to its end on the frame clock.
+     *
+     * The old capture's opacity is a property of its own layer, which the
+     * screen reads at every frame whether or not this surface draws again.
+     * Fading it from here rather than from [draw] means the fade ends even
+     * where the surface is drawn as part of another layer's recording and an
+     * invalidation does not reach it: there it used to stop a step in, and the
+     * old capture stayed over the new one at nearly full strength, a copy of
+     * each group of controls standing where it was halfway through the
+     * player's opening.
+     */
+    private fun scheduleFadeStep() {
+        if (fadeStep?.isActive == true || !isAttached) return
+        val handover = handoverLayer ?: return
+        val startedAt = handoverStartedAt
+        fadeStep = coroutineScope.launch {
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (handoverLayer !== handover || handoverStartedAt != startedAt) return@launch
+                val elapsed = (System.nanoTime() - startedAt) / 1_000_000f
+                val fade = (elapsed / HandoverMillis).fastCoerceIn(0f, 1f)
+                handover.alpha = 1f - fade
+                invalidateDraw()
+                if (fade >= 1f) return@launch
+            }
+        }
+    }
+
     /** When this surface last recorded, for the refresh while held. */
     private var lastRecordedAt = 0L
 
@@ -709,9 +741,9 @@ private class DrawBackdropNode(
                 layer.alpha = fade
                 paint(layer)
                 layer.alpha = 1f
-                // Nothing else is changing, so the next frame has to be asked
-                // for or the fade would stop on its first step.
-                this@DrawBackdropNode.invalidateDraw()
+                // Nothing else is changing, so the rest of the fade is run
+                // from the frame clock; see scheduleFadeStep.
+                scheduleFadeStep()
             } else {
                 if (handover != null) {
                     requireGraphicsContext().releaseGraphicsLayer(handover)
