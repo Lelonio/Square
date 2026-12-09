@@ -24,7 +24,10 @@ HSPLdev/lelonio/square/ui/**;->*(Landroidx/compose/runtime/Composer;II)V
 HSPLdev/lelonio/square/ui/**;->*(**Landroidx/compose/runtime/Composer;*)Lkotlin/Unit;
 HSPLdev/lelonio/square/ui/**;->*(**Landroidx/compose/runtime/Composer;*)**
 
-# 3. Whole UI, playback, and data layers
+# 3. Application bootstrap, UI, playback, backend, native bridge, and data layers
+HSPLdev/lelonio/square/SquareApplication;->*(**)**
 HSPLdev/lelonio/square/ui/**;->*(**)**
 HSPLdev/lelonio/square/playback/**;->*(**)**
+HSPLdev/lelonio/square/backend/**;->*(**)**
+HSPLdev/lelonio/square/nativecore/**;->*(**)**
 HSPLdev/lelonio/square/data/**;->*(**)**
