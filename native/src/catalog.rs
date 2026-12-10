@@ -202,6 +202,170 @@ pub fn friend_activity() -> EngineResult<String> {
     })
 }
 
+/// What the people this account follows are listening to, as Spotify's own
+/// apps now read it: `listening-activity/v1/feed`. The older
+/// `presence-view/v1/buddylist` ([`friend_activity`]) answers an empty list
+/// for accounts moved to this one.
+///
+/// A protobuf `GetFeedRequest` is posted (field 1 true, as the app sets it;
+/// field 3 the sources: direct messages, groups, people followed) and a
+/// `GetFeedResponse` comes back, given out here as JSON: one entry per person,
+/// `{user, track, context, playing, at}`, URIs alone. Names, pictures and
+/// covers are looked up by the app, as Spotify's does.
+///
+/// Built by hand rather than through `SpClient::request`: that one adds
+/// `product`, `country` and `salt` to the address, and this service answers
+/// such a request with 503.
+pub fn friend_feed() -> EngineResult<String> {
+    use http::header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE};
+    use http_body_util::BodyExt;
+    const FEED_REQUEST: [u8; 7] = [0x08, 0x01, 0x1a, 0x03, 0x01, 0x02, 0x03];
+    let session = with_session(|s| s.clone())?;
+    block_on(async move {
+        let base = session.spclient().base_url().await.map_err(|e| format!("friend feed: {e}"))?;
+        let token = session.login5().auth_token().await.map_err(|e| format!("friend feed: {e}"))?;
+        let mut request = http::Request::builder()
+            .method(Method::POST)
+            .uri(format!("{base}/listening-activity/v1/feed"))
+            .header(CONTENT_LENGTH, FEED_REQUEST.len())
+            .header(CONTENT_TYPE, "application/x-protobuf")
+            .header(ACCEPT, "application/protobuf")
+            .header(AUTHORIZATION, format!("{} {}", token.token_type, token.access_token));
+        if let Ok(client_token) = session.spclient().client_token().await {
+            request = request.header("client-token", client_token);
+        }
+        let request = request
+            .body(bytes::Bytes::copy_from_slice(&FEED_REQUEST))
+            .map_err(|e| format!("friend feed: {e}"))?;
+        let response = session.http_client().request(request).await.map_err(|e| format!("friend feed failed: {e}"))?;
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .map_err(|e| format!("friend feed: {e}"))?
+            .to_bytes();
+        if !status.is_success() {
+            return Err(format!("friend feed failed: {status}").into());
+        }
+        Ok(feed_json(&body).to_string())
+    })
+}
+
+/// `GetFeedResponse` as JSON; see [`friend_feed`].
+///
+/// - `GetFeedResponse`: 1 repeated `FeedEntityWrapper`.
+/// - `FeedEntityWrapper`: a oneof of 1 `UserFeedEntity`, 2 `FollowFeedEntity`,
+///   3 `GroupFeedEntity` (a group's, left out).
+/// - `UserFeedEntity` and `FollowFeedEntity`: 1 the user's URI, 2 `FeedActivity`.
+/// - `FeedActivity`: 1 the item's URI, 2 the context's, 3 whether it is
+///   playing now, 4 a `Timestamp` (1 seconds, 2 nanos).
+fn feed_json(body: &[u8]) -> Value {
+    let mut people = Vec::new();
+    for (field, wrapper) in proto_fields(body) {
+        let ProtoValue::Bytes(wrapper) = wrapper else { continue };
+        if field != 1 {
+            continue;
+        }
+        for (kind, entity) in proto_fields(wrapper) {
+            let ProtoValue::Bytes(entity) = entity else { continue };
+            if kind != 1 && kind != 2 {
+                continue;
+            }
+            let mut user = String::new();
+            let mut activity: &[u8] = &[];
+            for (field, value) in proto_fields(entity) {
+                match (field, value) {
+                    (1, ProtoValue::Bytes(b)) => user = String::from_utf8_lossy(b).into_owned(),
+                    (2, ProtoValue::Bytes(b)) => activity = b,
+                    _ => {}
+                }
+            }
+            let (mut item, mut context, mut playing, mut at) = (String::new(), String::new(), false, 0u64);
+            for (field, value) in proto_fields(activity) {
+                match (field, value) {
+                    (1, ProtoValue::Bytes(b)) => item = String::from_utf8_lossy(b).into_owned(),
+                    (2, ProtoValue::Bytes(b)) => context = String::from_utf8_lossy(b).into_owned(),
+                    (3, ProtoValue::Varint(v)) => playing = v != 0,
+                    (4, ProtoValue::Bytes(b)) => {
+                        let (mut seconds, mut nanos) = (0u64, 0u64);
+                        for (field, value) in proto_fields(b) {
+                            match (field, value) {
+                                (1, ProtoValue::Varint(v)) => seconds = v,
+                                (2, ProtoValue::Varint(v)) => nanos = v,
+                                _ => {}
+                            }
+                        }
+                        at = seconds * 1000 + nanos / 1_000_000;
+                    }
+                    _ => {}
+                }
+            }
+            if !user.is_empty() && !item.is_empty() {
+                people.push(json!({
+                    "user": user, "track": item, "context": context, "playing": playing, "at": at,
+                }));
+            }
+        }
+    }
+    Value::Array(people)
+}
+
+enum ProtoValue<'a> {
+    Varint(u64),
+    Bytes(&'a [u8]),
+    Other,
+}
+
+/// The fields of one protobuf message, in order; stops at the first one it
+/// cannot read.
+fn proto_fields(mut data: &[u8]) -> Vec<(u32, ProtoValue<'_>)> {
+    fn varint(data: &mut &[u8]) -> Option<u64> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let (&byte, rest) = data.split_first()?;
+            *data = rest;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    let mut fields = Vec::new();
+    while !data.is_empty() {
+        let Some(key) = varint(&mut data) else { break };
+        let field = (key >> 3) as u32;
+        let value = match key & 7 {
+            0 => match varint(&mut data) {
+                Some(v) => ProtoValue::Varint(v),
+                None => break,
+            },
+            1 | 5 => {
+                let n = if key & 7 == 1 { 8 } else { 4 };
+                if data.len() < n {
+                    break;
+                }
+                data = &data[n..];
+                ProtoValue::Other
+            }
+            2 => {
+                let Some(n) = varint(&mut data) else { break };
+                let n = n as usize;
+                if data.len() < n {
+                    break;
+                }
+                let (bytes, rest) = data.split_at(n);
+                data = rest;
+                ProtoValue::Bytes(bytes)
+            }
+            _ => break,
+        };
+        fields.push((field, value));
+    }
+    fields
+}
+
 /// Track URIs belonging to a context — a playlist, album, or the collection.
 ///
 /// A context can arrive with its pages already filled or as a set of links to

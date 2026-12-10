@@ -497,6 +497,14 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFri
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFriendFeed(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "FriendFeed", catalog::friend_feed)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlaylistName(
     mut env: JNIEnv,
     _class: JClass,

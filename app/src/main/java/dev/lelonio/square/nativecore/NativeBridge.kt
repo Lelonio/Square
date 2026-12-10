@@ -557,6 +557,11 @@ object NativeBridge {
     fun friendActivity(): String = nativeFriendActivity()
 
     private external fun nativeFriendActivity(): String
+
+    /** The friend feed as the official clients read it, a protobuf in base64. */
+    fun friendFeed(): String = nativeFriendFeed()
+
+    private external fun nativeFriendFeed(): String
     private external fun nativePlaylistCover(uri: String): String
 
     private external fun nativePlaylistMix(uri: String): String
