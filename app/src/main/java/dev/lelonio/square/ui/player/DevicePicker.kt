@@ -202,7 +202,11 @@ fun DeviceList(
                 DeviceRow(device, switching = state.switchingTo == device.id) {
                     if (state.switchingTo == null && (!device.webOnly || !state.loading)) onSelect(device.id)
                 }
-                if (device.isActive && device.canControlViaWebApi) {
+                // Only for a device found through the Web API alone: the
+                // player's own controls do not reach it. One the player
+                // drives (a Connect device of the account's cluster) had the
+                // same transport twice, here and below.
+                if (device.isActive && device.canControlViaWebApi && device.webOnly) {
                     ConnectTransport(enabled = !state.loading && state.switchingTo == null) {
                         onControl(device.id, it)
                     }
