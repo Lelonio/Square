@@ -1106,6 +1106,7 @@ class SoloistPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         var backTo: Long? = null
+        if (playWhenReady) stoppedAt = 0L
         // The other device's play and pause, while it is the one playing.
         if (toRemote(if (playWhenReady) "play" else "pause") { id ->
                 if (playWhenReady) dev.lelonio.square.data.RemoteConnect.play(id)
@@ -1722,8 +1723,12 @@ class SoloistPlayer(
         // librespot, taking a downloaded song, was made inactive and dropped
         // the song.
         main.postDelayed({ if (!wantPlay) SoloistEngine.pause() }, STOP_PAUSE_DELAY_MS)
+        stoppedAt = android.os.SystemClock.elapsedRealtime()
         return done()
     }
+
+    /** When [handleStop] let Soloist go for another player (elapsed realtime), 0 if not. */
+    private var stoppedAt = 0L
 
     override fun handleRelease(): ListenableFuture<*> {
         // As in handleStop: no play of this player's may land after it.
@@ -1732,6 +1737,24 @@ class SoloistPlayer(
         output.duck(1f)
         dev.lelonio.square.playback.Mixes.soloistMixing(false)
         main.removeCallbacksAndMessages(null)
+        // The pause handleStop put off still comes, released or not, if
+        // Soloist is then still the account's device and playing: let go of
+        // for a download on librespot, it played on to the end of its song
+        // and into the next, and the account, hearing from it, took the
+        // playback back from librespot (which stopped the download's song).
+        // Not if librespot has taken the playback by then, as it should:
+        // Soloist has stopped itself, and a pause to it now told the account
+        // it was the device playing (#293).
+        if (stoppedAt > 0 && !wantPlay) {
+            val left = (STOP_PAUSE_DELAY_MS - (android.os.SystemClock.elapsedRealtime() - stoppedAt)).coerceAtLeast(0)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                val soloist = SoloistEngine.state.value
+                if (soloist.active && soloist.playing) {
+                    android.util.Log.i("SoloistPlayer", "let go of, and still the account's device playing: paused")
+                    SoloistEngine.pause()
+                }
+            }, left)
+        }
         scope.cancel()
         return done()
     }
@@ -1920,6 +1943,19 @@ class SoloistPlayer(
             if (left < ahead) {
                 android.util.Log.i("SoloistPlayer", "crossfade missed: $left ms left (last look $lastLeft), Soloist has the next song already (libpulse ahead $ahead ms)")
                 return
+            }
+            // The next song played from a download: librespot's, handed the
+            // list here, at the same well-timed point, rather than Soloist
+            // skipping into it and streaming it. The engine change planned
+            // for it elsewhere (PlaybackService.planEngineChange) hangs on
+            // more than this does, and missed it.
+            state.upcoming.firstOrNull()?.song?.uri?.takeIf(playsElsewhere)?.let { nextUri ->
+                val whole = handOverList(nextUri)
+                if (whole != null) {
+                    android.util.Log.i("SoloistPlayer", "crossfade into a download: $left ms before the end, librespot takes $nextUri")
+                    elsewhere(whole.first, whole.second, 0L, true)
+                    return
+                }
             }
             android.util.Log.i("SoloistPlayer", "crossfade of $cross ms into the next song, $left ms before the end (libpulse held $held ms, may hold $ahead)")
             raiseSkipFlag(cross, holdTitle = true)
