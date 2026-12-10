@@ -1260,6 +1260,42 @@ object SoloistEngine {
     }
 
     /**
+     * A context of Spotify's (a playlist, an album, an artist, the liked
+     * songs) as Spotify's own app plays it, read from the account while it
+     * did: the context alone, Soloist resolving its songs itself, the song
+     * found by its uri, and the order the page shows named. Soloist then has
+     * the whole context in that order, every song after the one picked is
+     * the context's, and what comes after its end is Spotify's autoplay, as
+     * in Spotify's app.
+     *
+     * Sent with a window of its songs as the context's pages instead, the
+     * context ended where the window did: Soloist went on with songs of its
+     * own choosing from there, songs that were never in the playlist.
+     */
+    fun playSpotifyContext(
+        contextUri: String,
+        trackUri: String,
+        positionMs: Long,
+        paused: Boolean,
+        sorting: String? = null,
+    ): Boolean {
+        val context = JSONObject()
+            .put("uri", contextUri)
+            .put("url", "context://$contextUri")
+            .put("metadata", JSONObject().apply { if (sorting != null) put("sorting.criteria", sorting) })
+        return play(context, trackUri, BY_URI, positionMs, paused, featureOf(contextUri), contextUri)
+    }
+
+    /** What Spotify's app names as where a play of [contextUri] came from. */
+    private fun featureOf(contextUri: String): String = when {
+        contextUri.startsWith("spotify:playlist:") -> "playlist"
+        contextUri.startsWith("spotify:album:") -> "album"
+        contextUri.startsWith("spotify:artist:") -> "artist"
+        contextUri.endsWith(":collection") -> "your_library"
+        else -> "square"
+    }
+
+    /**
      * One song as a context of its own, as Spotify's app plays a song picked
      * from search: Soloist's autoplay follows it. The way in for a list of
      * Square's own, which Soloist no longer takes under a name of Square's
@@ -1586,11 +1622,16 @@ object SoloistEngine {
      * app does with songs queued by hand, so a playlist played after one
      * went on with that list's songs first. Blocking.
      */
-    fun dropOwnLeftovers(trackUri: String) {
-        val until = System.currentTimeMillis() + 8_000
-        while (_state.value.uri != trackUri && System.currentTimeMillis() < until) Thread.sleep(150)
-        if (_state.value.uri != trackUri) return
-        val now = settled()
+    fun dropOwnLeftovers(trackUri: String?) {
+        // With no song to wait for, from what is playing now, before a play.
+        if (trackUri != null) {
+            val until = System.currentTimeMillis() + 8_000
+            while (_state.value.uri != trackUri && System.currentTimeMillis() < until) Thread.sleep(150)
+            if (_state.value.uri != trackUri) return
+        }
+        // Before a play, from the queue as it stands, and nothing to wait for
+        // with none of the list's songs in it: every play waited on it.
+        val now = if (trackUri == null) _state.value.takeIf { it.active } ?: return else settled()
         val (mine, others) = now.upcoming.partition(::isOwn)
         if (mine.isEmpty()) return
         ownList = emptyList()
@@ -1631,13 +1672,18 @@ object SoloistEngine {
         positionMs: Long,
         paused: Boolean,
         feature: String = "square",
+        viewUri: String? = null,
     ): JSONObject =
         JSONObject().put(
             "command",
             JSONObject()
                 .put("endpoint", "play")
                 .put("context", context)
-                .put("play_origin", JSONObject().put("feature_identifier", feature).put("feature_version", "1"))
+                .put(
+                    "play_origin",
+                    JSONObject().put("feature_identifier", feature).put("feature_version", "1")
+                        .apply { if (viewUri != null) put("view_uri", viewUri) },
+                )
                 .put(
                     "options",
                     JSONObject()
@@ -1690,6 +1736,7 @@ object SoloistEngine {
         positionMs: Long,
         paused: Boolean,
         feature: String = "square",
+        viewUri: String? = null,
     ): Boolean {
         val device = deviceId ?: return false
         val generation = playGeneration.incrementAndGet()
@@ -1698,7 +1745,7 @@ object SoloistEngine {
         ownList = emptyList()
         Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (paused) ", paused" else ""}")
         playStart = trackUri.takeIf { it.isNotEmpty() }?.let { it to positionMs }
-        val body = playBody(context, trackUri, index, positionMs, paused, feature)
+        val body = playBody(context, trackUri, index, positionMs, paused, feature, viewUri)
         // Refused while Soloist's device is still being registered with the
         // account (a 502 right after it logs in): asked again for a while.
         // A device the account no longer knows (404, 410) is not a matter of

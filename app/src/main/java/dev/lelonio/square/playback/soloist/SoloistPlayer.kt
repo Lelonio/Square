@@ -911,8 +911,11 @@ class SoloistPlayer(
             !dev.lelonio.square.playback.Mixes.offHere(context, contextUri)
         // A playlist's page sorted its way: the playlist itself, with the
         // sort in Spotify's words, as Spotify's app sends it; see ContextSort.
+        // Asked for a queue put back as well (its songs marked as the
+        // context's own, in order): without it the playlist went on in its own
+        // order after a restart, not in the one it had been playing in.
         val sorting = contextUri?.takeIf { uri ->
-            !asContext && items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }
+            (asContext || items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }) && !keepSmart
         }?.let(ContextSort::of)
         val position = localPosition
         val paused = !wantPlay
@@ -959,21 +962,16 @@ class SoloistPlayer(
             if (gather > 0) kotlinx.coroutines.delay(gather)
             if (dj) {
                 SoloistEngine.playDj(paused)
-            } else if (asContext && !djQueue) {
-                // The whole context, as far as it goes, so the songs before
-                // the one picked are there too.
+            } else if (asContext && keepSmart && !djQueue) {
+                // Smart shuffle: the context with its songs, mixed up, as the
+                // context's pages; see mixedUp.
                 val from = (index - CONTEXT_PAGE / 2).coerceAtLeast(0)
                 val ordered = items.subList(from, minOf(items.size, from + CONTEXT_PAGE)).map { it.mediaId }
-                // Mixed up for smart shuffle, which orders the same songs in
-                // the same order the same way every time; see mixedUp.
-                val page = if (keepSmart) mixedUp(ordered, current.mediaId) else ordered
-                val at = if (keepSmart) page.indexOf(current.mediaId).coerceAtLeast(0) else index - from
+                val page = mixedUp(ordered, current.mediaId)
+                val at = page.indexOf(current.mediaId).coerceAtLeast(0)
                 val sent = SoloistEngine.playContext(contextUri!!, page, at, position, paused)
                 if (sent && paused) seekWhilePaused(position)
-                // The context's own songs next, as in Spotify's app: nothing
-                // left of a list of Square's own ahead of them.
-                if (sent && !keepSmart) SoloistEngine.dropOwnLeftovers(current.mediaId)
-                if (sent && keepSmart) {
+                if (sent) {
                     // The play sets shuffle off; smart shuffle again once
                     // Soloist has the context open.
                     val until = System.currentTimeMillis() + 5_000
@@ -983,14 +981,17 @@ class SoloistPlayer(
                     kotlinx.coroutines.delay(500)
                     SoloistEngine.setShuffleMode(true, true)
                 }
-            } else if (sorting != null) {
-                // Under the playlist's name after all, with the order named:
-                // Soloist sorts it as the page does.
-                val from = (index - LIST_BEFORE).coerceAtLeast(0)
-                val window = items.subList(from, minOf(items.size, index + LIST_PAGE)).map { it.mediaId }
-                val sent = SoloistEngine.playContext(contextUri!!, window, index - from, position, paused, sorting)
+            } else if ((asContext && !djQueue) || sorting != null) {
+                // The context as Spotify's app sends it: Soloist resolves it
+                // whole, in the order the page shows; see playSpotifyContext.
+                // The context's own songs next, as in Spotify's app: nothing
+                // left of a list of Square's own ahead of them. Taken out
+                // before the play, from what plays now: the queue set again
+                // after it had Soloist build the context's songs anew, in the
+                // playlist's own order rather than the one asked for.
+                SoloistEngine.dropOwnLeftovers(null)
+                val sent = SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused, sorting)
                 if (sent && paused) seekWhilePaused(position)
-                if (sent) SoloistEngine.dropOwnLeftovers(current.mediaId)
             } else {
                 // A list of Square's own (picked from the queue, a search, a
                 // page sorted in a way Spotify has no name for). Soloist no
@@ -1939,12 +1940,9 @@ class SoloistPlayer(
             ).build()
         }
 
-        /** Songs sent as a list's pages in one play. */
-        private const val LIST_PAGE = 400
-
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
-        private const val LIST_BEFORE = 100
+        /** Songs of a context sent as its pages for smart shuffle to mix up. */
         private const val CONTEXT_PAGE = 1000
         private const val HOLD_MS = 4000L
 
