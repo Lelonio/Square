@@ -1484,7 +1484,24 @@ class SoloistPlayer(
             return
         }
         if (!wantSmart) {
-            thread { if (!SoloistEngine.setShuffleMode(false, false)) SoloistEngine.setShuffle(false) }
+            // Out of smart shuffle on a context of Spotify's: the context sent
+            // again as Spotify's app sends it, from where it is. Smart shuffle
+            // had it played with its songs mixed up as its pages, and with
+            // shuffle merely turned off Soloist put them back in that order,
+            // not the playlist's.
+            val context = state.contextUri?.takeIf { !ownList && it.startsWith("spotify:") }
+            val current = currentMediaItem?.mediaId
+            val position = currentPosition
+            val paused = !wantPlay
+            thread {
+                if (context != null && current != null) {
+                    SoloistEngine.dropOwnLeftovers(null)
+                    val sent = SoloistEngine.playSpotifyContext(context, current, position, paused, ContextSort.of(context))
+                    if (sent && paused) kotlinx.coroutines.runBlocking { seekWhilePaused(position) }
+                    if (sent) return@thread
+                }
+                if (!SoloistEngine.setShuffleMode(false, false)) SoloistEngine.setShuffle(false)
+            }
             return
         }
         val shown = showing().map { it.mediaId }.filter { it.startsWith("spotify:track:") || it.startsWith("spotify:episode:") }
