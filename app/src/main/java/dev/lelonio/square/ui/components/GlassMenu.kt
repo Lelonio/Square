@@ -404,13 +404,6 @@ fun BoxScope.GlassChoiceMenu(
         )
     }
 
-    // A fresh reading of the page for each opening, taken before its first
-    // frame is drawn.
-    val wasVisible = remember { booleanArrayOf(false) }
-    androidx.compose.runtime.SideEffect {
-        if (visible && !wasVisible[0]) capture.reset()
-        wasVisible[0] = visible
-    }
     val darkPage = !dev.lelonio.square.ui.theme.lightPage()
     Box(
         Modifier
