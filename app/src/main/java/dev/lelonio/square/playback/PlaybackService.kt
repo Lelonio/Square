@@ -780,13 +780,13 @@ class PlaybackService : MediaLibraryService() {
         // The crossfade is part of the same configuration and just as fixed, so
         // it takes the same road: a new engine, with the queue put back where
         // it was.
-        // The normalisation amount: Soloist's at once, librespot's with a new
-        // player, as for the crossfade below.
+        // The normalisation amount, heard at once on Soloist and librespot.
         scope.launch {
             container.preferences.normalisationDb.drop(1).collect { db ->
                 dev.lelonio.square.playback.soloist.SoloistEngine.setNormalisation(this@PlaybackService, db)
+                // librespot hears it at once too, with no new engine (and no
+                // second of silence): see set_normalisation in engine.rs.
                 applyNormalisation(db)
-                if (playerKind != PlayerKind.SOLOIST) reconfigureEngine("normalisation")
             }
         }
         scope.launch {

@@ -211,6 +211,26 @@ pub static PLAYING_KBPS: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
 /// ("OGG" for a stream, the file's own for a download or a local file).
 pub static PLAYING_CODEC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+/// LOCAL PATCH: loudness normalisation on or off, read for every packet, so
+/// the listener's setting is heard at once, as on Soloist, rather than from
+/// the next player built. Upstream fixes it in the player's config.
+pub static NORMALISATION_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// LOCAL PATCH: the normalisation's pregain, in hundredths of a decibel, read
+/// for every packet like [`NORMALISATION_ON`]. A track's factor is worked out
+/// at its load without it, and this is laid over it as it plays.
+pub static NORMALISATION_PREGAIN_CENTI_DB: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(500);
+
+/// LOCAL PATCH: a track's normalisation factor as it is to be heard now: its
+/// own gain with the pregain set now, or none at all with normalisation off.
+fn live_normalisation(track_factor: f64) -> f64 {
+    if !NORMALISATION_ON.load(Ordering::Relaxed) {
+        return 1.0;
+    }
+    let pregain = NORMALISATION_PREGAIN_CENTI_DB.load(Ordering::Relaxed) as f64 / 100.0;
+    track_factor * db_to_ratio(pregain)
+}
+
 /// The format of each file-backed track loaded, by URI, read as it starts.
 static CODEC_OF: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
@@ -2873,7 +2893,7 @@ impl PlayerInternal {
     /// LOCAL PATCH: see [`LimiterParams`].
     fn limiter_params(&self) -> LimiterParams {
         LimiterParams {
-            dynamic: self.config.normalisation
+            dynamic: NORMALISATION_ON.load(Ordering::Relaxed)
                 && self.config.normalisation_method == NormalisationMethod::Dynamic,
             threshold_db: self.config.normalisation_threshold_dbfs,
             knee_db: self.config.normalisation_knee_db,
@@ -2940,7 +2960,7 @@ impl PlayerInternal {
                     0.0
                 };
                 // Levelled as it was while it played alone, then faded.
-                let tail = fade.limiter.limit(tail * fade.normalisation_factor, &params);
+                let tail = fade.limiter.limit(tail * live_normalisation(fade.normalisation_factor), &params);
                 let mixed = *sample * gain_in + tail * gain_out * volume;
                 *sample = soft_limit(mixed);
             }
@@ -3002,7 +3022,7 @@ impl PlayerInternal {
             let x = fade.done as f64 / fade.total as f64;
             let gain = (x * std::f64::consts::FRAC_PI_2).cos() * volume;
             for sample in samples.iter_mut() {
-                let levelled = fade.limiter.limit(*sample * fade.normalisation_factor, &params);
+                let levelled = fade.limiter.limit(*sample * live_normalisation(fade.normalisation_factor), &params);
                 *sample = soft_limit(levelled * gain);
             }
 
@@ -3185,7 +3205,10 @@ impl PlayerInternal {
                         // want to shave off.
                         //
                         // No matter the case we apply volume attenuation last if there is any.
-                        match (self.config.normalisation, self.config.normalisation_method) {
+                        // LOCAL PATCH: on or off, and the pregain, as set now.
+                        let normalisation_on = NORMALISATION_ON.load(Ordering::Relaxed);
+                        let normalisation_factor = live_normalisation(normalisation_factor);
+                        match (normalisation_on, self.config.normalisation_method) {
                             (false, _) => {
                                 if volume < 1.0 {
                                     for sample in data.iter_mut() {
@@ -3417,6 +3440,11 @@ impl PlayerInternal {
                 config.normalisation_type = NormalisationType::Track;
             }
         };
+        // LOCAL PATCH: the track's own gain only, worked out as if
+        // normalisation were on with no pregain: both are laid over it as it
+        // plays (see `live_normalisation`).
+        config.normalisation = true;
+        config.normalisation_pregain_db = 0.0;
         let normalisation_factor =
             NormalisationData::get_factor(&config, loaded_track.normalisation_data);
 
