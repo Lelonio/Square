@@ -2047,6 +2047,9 @@ fun PlayerScreen(
             onDismiss = { qualityOpen = false },
             trigger = qualityTrigger,
             width = 240.dp,
+            // One glass with the pills and the transport around it: frosted
+            // as a menu over a list is, it read as a flat grey among them.
+            frosted = false,
         ) {
             if (soloistInFront) {
                 val currentQuality = dev.lelonio.square.playback.soloist.SoloistEngine.quality(qualityContext)

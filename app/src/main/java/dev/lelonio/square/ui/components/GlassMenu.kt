@@ -301,6 +301,12 @@ fun BoxScope.GlassChoiceMenu(
     trigger: GlassMenuTrigger? = null,
     /** Upstream's `menuWidth`: 200 unless the rows need more. */
     width: androidx.compose.ui.unit.Dp = CHOICE_MENU_WIDTH,
+    /**
+     * Whether it frosts deeper than the panes around it, as a menu over a list
+     * has to (#132). Off where it opens among panes of its own kind (the
+     * player's), which it should be one glass with.
+     */
+    frosted: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The morph uses the large multi-shape AGSL program. If this GPU rejected
@@ -425,7 +431,11 @@ fun BoxScope.GlassChoiceMenu(
                             if (it.frost > 0f) it.copy(blur = maxOf(it.blur, it.frost), frost = 0f) else it
                         }
                     } else {
-                        config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        if (frosted) {
+                            config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        } else {
+                            config.toLiquidGlassSettings()
+                        }
                     }
                 },
                 darkPage = darkPage,
