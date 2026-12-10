@@ -543,7 +543,6 @@ class LibrespotPlayer(
     ): ListenableFuture<*> {
         this.playbackParameters = playbackParameters
         onSpeedAndPitch(playbackParameters.speed, playbackParameters.pitch)
-        AudioEffects.rememberSpeedAndPitch(playbackParameters.speed, playbackParameters.pitch)
         return Futures.immediateVoidFuture()
     }
 

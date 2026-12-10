@@ -582,12 +582,12 @@ fun SquareApp(
         effectsJob?.cancel()
         effectsJob = effectsScope.launch {
             kotlinx.coroutines.delay(120)
-            player?.playbackParameters = params
+            AudioEffects.rememberSpeedAndPitch(params.speed, params.pitch)
             pendingParameters = null
         }
     }
     val currentParameters: () -> PlaybackParameters = {
-        pendingParameters ?: player?.playbackParameters ?: PlaybackParameters.DEFAULT
+        pendingParameters ?: PlaybackParameters(AudioEffects.parameters.value.speed, AudioEffects.independentPitch)
     }
     // What was last taken out of the queue, each with the place it had, kept
     // for a few seconds so it can be put back where it was.
@@ -3454,8 +3454,7 @@ fun SquareApp(
                                     // that lands after it and undoes it.
                                     effectsJob?.cancel()
                                     pendingParameters = null
-                                    player?.playbackParameters =
-                                        PlaybackParameters(preset.speed, preset.pitch)
+                                    AudioEffects.rememberSpeedAndPitch(preset.speed, preset.pitch)
                                     AudioEffects.setReverb(preset.reverbAmount)
                                 },
                                 onSavePreset = {

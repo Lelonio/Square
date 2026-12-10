@@ -486,6 +486,18 @@ fun SettingsScreen(
             EffectQualitySection()
         }
 
+        if (shown == SettingsPage.Playback && !sdkPlayback && "sound" in openGroups) groupItem("match-pitch", Group.SOUND) {
+            val matched by dev.lelonio.square.playback.AudioEffects.matchPitchWithSpeed.collectAsStateWithLifecycle()
+            Section(null) {
+                DownloadSwitch(
+                    label = stringResource(R.string.match_pitch_with_speed),
+                    checked = matched,
+                    backdrop = backdrop,
+                    onChange = dev.lelonio.square.playback.AudioEffects::setMatchPitchWithSpeed,
+                )
+            }
+        }
+
         if (shown == SettingsPage.Playback && "sound" in openGroups) groupEnd(Group.SOUND)
 
         if (shown == SettingsPage.Playback) groupHeading(Group.LISTENING, open = "listening" in openGroups) { toggleGroup("listening") }
