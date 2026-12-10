@@ -117,6 +117,7 @@ fun GlassPullDownButton(
         LiquidButton(
             onClick = onOpen,
             backdrop = backdrop,
+            ownGlass = trigger != null,
             modifier = sizeModifier
                 .then(if (trigger != null) Modifier.glassMenuTrigger(trigger) else Modifier)
                 .onGloballyPositioned { onAnchor(it.boundsInRoot().toIntRect()) }
