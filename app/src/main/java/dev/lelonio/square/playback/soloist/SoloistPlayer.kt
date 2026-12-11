@@ -1719,7 +1719,13 @@ class SoloistPlayer(
         // Not once a newer Soloist player has the music: handed straight
         // back (a skip off a download), its song would be stopped and
         // dropped; the output this fade closed is opened again for it.
-        output.fadeOutThen(STOP_FADE_MS) {
+        // At a crossfade into a download, Soloist's song goes under the
+        // download's as one song into the next; let go of for a skip, as a
+        // skip goes: over the skip fade, or cut when that is off.
+        val skipFade = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
+        val fade = if (handingAtCrossfade) STOP_FADE_MS else skipFade.toLong().coerceAtLeast(CUT_FADE_MS)
+        handingAtCrossfade = false
+        output.fadeOutThen(fade) {
             if (built == generation) SoloistAudio.letGoNow() else output.finishTrackChange()
         }
         // Soloist itself paused a moment later, unless another player has
@@ -1731,6 +1737,9 @@ class SoloistPlayer(
         stoppedAt = android.os.SystemClock.elapsedRealtime()
         return done()
     }
+
+    /** The queue is going to librespot at a crossfade, not a skip; see [handleStop]. */
+    private var handingAtCrossfade = false
 
     /** When [handleStop] let Soloist go for another player (elapsed realtime), 0 if not. */
     private var stoppedAt = 0L
@@ -1964,6 +1973,7 @@ class SoloistPlayer(
                 val whole = handOverList(nextUri)
                 if (whole != null) {
                     android.util.Log.i("SoloistPlayer", "crossfade into a download: $left ms before the end, librespot takes $nextUri")
+                    handingAtCrossfade = true
                     elsewhere(whole.first, whole.second, 0L, true)
                     return
                 }
@@ -2164,6 +2174,8 @@ class SoloistPlayer(
 
         /** How long Soloist's music fades as another player takes over; see [handleStop]. */
         private const val STOP_FADE_MS = 1_500L
+        /** A cut, with the click taken off it. */
+        private const val CUT_FADE_MS = 30L
         private const val STOP_PAUSE_DELAY_MS = 5_000L
 
         /** How long a queue put back waits for Soloist to sign in; see [preload]. */
