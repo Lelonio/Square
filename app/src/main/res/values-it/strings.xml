@@ -140,6 +140,8 @@
     <string name="speed">Velocità</string>
     <string name="pitch">Tonalità</string>
     <string name="reverb">Riverbero</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Timer di spegnimento</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fine del brano</string>

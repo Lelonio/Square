@@ -139,6 +139,8 @@
     <string name="speed">Velocidade</string>
     <string name="pitch">Tom</string>
     <string name="reverb">Reverb</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Temporizador</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fim da música</string>

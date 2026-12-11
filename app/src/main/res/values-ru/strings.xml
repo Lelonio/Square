@@ -151,6 +151,8 @@
     <string name="speed">Скорость</string>
     <string name="pitch">Тон</string>
     <string name="reverb">Реверберация</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">А капелла</string>
     <string name="sleep_timer">Таймер сна</string>
     <string name="sleep_timer_minutes">%1$d мин</string>
     <string name="sleep_timer_track_end">Конец трека</string>

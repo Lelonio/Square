@@ -627,10 +627,12 @@ class AudioOutput {
         // Before anything else touches the audio: this reads where each sound
         // sits between the two channels, and a stretcher that has resynthesised
         // them no longer has the same two channels. See CentreExtractor.
-        val karaoke = AudioEffects.karaoke.value
-        if (karaoke > 0f) {
-            vocals.apply(data, sizeInBytes, channels, sampleRate, karaoke)
+        // The karaoke, or turned round, the a cappella.
+        val vocal = AudioEffects.vocalAmount()
+        if (vocal != 0f) {
+            vocals.apply(data, sizeInBytes, channels, sampleRate, vocal)
         }
+        eightD.apply(data, sizeInBytes, channels, sampleRate, AudioEffects.eightD.value)
 
         // The platform does it below this app when the light path is chosen, so
         // the packets go out untouched and the rate is set on the track itself.
@@ -674,7 +676,7 @@ class AudioOutput {
 
     /** Nothing the listener set changes the sound: no curve, no karaoke, no stretch, no room. */
     private fun effectsNeutral(): Boolean =
-        AudioEffects.karaoke.value == 0f && speed == 1f && pitch == 1f &&
+        AudioEffects.vocalAmount() == 0f && AudioEffects.eightD.value == 0f && speed == 1f && pitch == 1f &&
             !equalizer.isActive && reverbAmount == 0f
 
     /**
@@ -853,6 +855,7 @@ class AudioOutput {
 
     /** Takes the middle of the stage away; see [CentreExtractor]. */
     private val vocals = CentreExtractor()
+    private val eightD = EightD()
 
     /** The listener's curve for whatever is plugged in; see [Equalizer]. */
     private val equalizer = EqualizerFilter()

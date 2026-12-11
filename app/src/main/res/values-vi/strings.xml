@@ -153,6 +153,8 @@
     <string name="speed">Tốc độ</string>
     <string name="pitch">Cao độ</string>
     <string name="reverb">Độ vang</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Hẹn giờ tắt</string>
     <string name="sleep_timer_minutes">%1$d phút</string>
     <string name="sleep_timer_track_end">Hết bài</string>

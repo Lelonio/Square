@@ -150,6 +150,8 @@
     <string name="speed">再生速度</string>
     <string name="pitch">ピッチ</string>
     <string name="reverb">リバーブ</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">アカペラ</string>
     <string name="sleep_timer">スリープタイマー</string>
     <string name="sleep_timer_minutes">%1$d分</string>
     <string name="sleep_timer_track_end">曲の再生終了時</string>

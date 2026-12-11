@@ -155,6 +155,8 @@
     <string name="speed">Speed</string>
     <string name="pitch">Pitch</string>
     <string name="reverb">Reverb</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">End of track</string>

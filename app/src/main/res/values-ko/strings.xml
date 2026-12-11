@@ -135,6 +135,8 @@
     <string name="speed">속도</string>
     <string name="pitch">음높이</string>
     <string name="reverb">리버브</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">아카펠라</string>
     <string name="sleep_timer">취침 타이머</string>
     <string name="sleep_timer_minutes">%1$d분</string>
     <string name="sleep_timer_track_end">곡이 끝날 때</string>

@@ -157,6 +157,7 @@ class BungeeAudioProcessor : BaseAudioProcessor() {
 class VocalAudioProcessor : BaseAudioProcessor() {
 
     private val vocals = CentreExtractor()
+    private val eightD = EightD()
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat,
@@ -171,12 +172,12 @@ class VocalAudioProcessor : BaseAudioProcessor() {
         val size = inputBuffer.remaining()
         if (size == 0) return
 
-        val amount = AudioEffects.karaoke.value
+        val amount = AudioEffects.vocalAmount()
         val out = replaceOutputBuffer(size)
         val start = out.position()
         out.put(inputBuffer)
         out.position(start)
-        if (amount > 0f) {
+        if (amount != 0f) {
             vocals.apply(
                 out,
                 size,
@@ -185,6 +186,9 @@ class VocalAudioProcessor : BaseAudioProcessor() {
                 amount,
             )
         }
+        // After the vocals, which read the two channels as recorded.
+        out.position(start)
+        eightD.apply(out, size, inputAudioFormat.channelCount, inputAudioFormat.sampleRate, AudioEffects.eightD.value)
         out.position(start)
         out.limit(start + size)
     }

@@ -141,6 +141,8 @@
     <string name="speed">速度</string>
     <string name="pitch">音高</string>
     <string name="reverb">混响</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">清唱</string>
     <string name="sleep_timer">睡眠定时器</string>
     <string name="sleep_timer_minutes">%1$d 分钟</string>
     <string name="sleep_timer_track_end">曲目结束时</string>

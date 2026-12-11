@@ -83,7 +83,7 @@ class CentreExtractor {
         sampleRate: Int,
         amount: Float,
     ) {
-        if (amount <= 0f || channels != 2 || sizeInBytes < 4) return
+        if (amount == 0f || channels != 2 || sizeInBytes < 4) return
         val frames = sizeInBytes / 4
         if (scratch.size < frames * 2) scratch = ShortArray(frames * 2)
 
@@ -183,8 +183,10 @@ class CentreExtractor {
             val rr = rightReal[bin]
             val ri = rightImaginary[bin]
 
+            // A negative amount is the a cappella: everything but the
+            // middle taken out, the bass and the air with it.
             val gain = if (bin < lowBin || bin > highBin) {
-                1f
+                if (amount < 0f) 1f + amount else 1f
             } else {
                 centreGain(lr, li, rr, ri, amount)
             }
@@ -240,7 +242,7 @@ class CentreExtractor {
             -(level * level) / (LEVEL_WIDTH * LEVEL_WIDTH) -
                 (phase * phase) / (PHASE_WIDTH * PHASE_WIDTH),
         )
-        return 1f - amount * centred
+        return if (amount < 0f) 1f + amount * (1f - centred) else 1f - amount * centred
     }
 
     /**

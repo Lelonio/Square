@@ -139,6 +139,8 @@
     <string name="speed">Tempo</string>
     <string name="pitch">Tonhöhe</string>
     <string name="reverb">Hall</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Sleep-Timer</string>
     <string name="sleep_timer_minutes">%1$d Min.</string>
     <string name="sleep_timer_track_end">Ende des Titels</string>

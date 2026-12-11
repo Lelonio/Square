@@ -149,6 +149,8 @@
     <string name="speed">गति</string>
     <string name="pitch">पिच</string>
     <string name="reverb">रीवर्ब</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">अकापेला</string>
     <string name="sleep_timer">स्लीप टाइमर</string>
     <string name="sleep_timer_minutes">%1$d मिनट</string>
     <string name="sleep_timer_track_end">गाने के अंत में</string>

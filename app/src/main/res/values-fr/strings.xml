@@ -150,6 +150,8 @@
     <string name="speed">Vitesse</string>
     <string name="pitch">Tonalité</string>
     <string name="reverb">Réverbération</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
     <string name="sleep_timer">Minuteur de mise en veille</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fin du morceau</string>
