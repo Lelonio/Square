@@ -127,6 +127,8 @@ import dev.lelonio.square.ui.glass.LiquidButton
 import dev.lelonio.square.ui.library.formatDuration
 import dev.lelonio.square.ui.theme.softShadow
 import com.adamglin.phosphoricons.regular.MonitorPlay
+import com.adamglin.phosphoricons.fill.UserSound
+import com.adamglin.phosphoricons.regular.UserSound
 import com.adamglin.phosphoricons.regular.Gauge
 import com.adamglin.phosphoricons.regular.MusicNotes
 import com.adamglin.PhosphorIcons
@@ -3344,6 +3346,22 @@ private fun LyricsStage(
                 // the middle of the panel.
                 .align(Alignment.BottomEnd)
                 .padding(end = 6.dp, bottom = 6.dp),
+        )
+
+        // The karaoke turned round, beside it: the singing alone. The same
+        // dial, so the two read as a pair; turning one up turns the other off.
+        val acapella by dev.lelonio.square.playback.AudioEffects.acapella
+            .collectAsStateWithLifecycle()
+        if (!sdkPlayback && !optionsOpen) KaraokeDial(
+            amount = acapella,
+            onChange = dev.lelonio.square.playback.AudioEffects::setAcapella,
+            backdrop = backdrop,
+            iconOn = com.adamglin.PhosphorIcons.Fill.UserSound,
+            iconOff = com.adamglin.PhosphorIcons.Regular.UserSound,
+            description = stringResource(R.string.acapella),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 56.dp, bottom = 6.dp),
         )
     }
 }

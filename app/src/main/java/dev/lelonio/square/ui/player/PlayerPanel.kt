@@ -373,8 +373,8 @@ internal fun EffectsPanel(
             onReset = { onReverb(0f) },
         )
 
-        // The song turning round the head, and the singing alone: both live
-        // in AudioEffects and are read from there, as the karaoke is.
+        // The song turning round the head: kept in AudioEffects and read from
+        // there, as the karaoke is.
         val eightD by dev.lelonio.square.playback.AudioEffects.eightD.collectAsStateWithLifecycle()
         EffectSlider(
             label = stringResource(R.string.eight_d),
@@ -384,17 +384,6 @@ internal fun EffectsPanel(
             backdrop = backdrop,
             onChange = dev.lelonio.square.playback.AudioEffects::setEightD,
             onReset = { dev.lelonio.square.playback.AudioEffects.setEightD(0f) },
-        )
-
-        val acapella by dev.lelonio.square.playback.AudioEffects.acapella.collectAsStateWithLifecycle()
-        EffectSlider(
-            label = stringResource(R.string.acapella),
-            value = acapella,
-            scale = LinearScale,
-            reading = { if (it <= 0f) off else "${(it * 100).roundToInt()}%" },
-            backdrop = backdrop,
-            onChange = dev.lelonio.square.playback.AudioEffects::setAcapella,
-            onReset = { dev.lelonio.square.playback.AudioEffects.setAcapella(0f) },
         )
 
         // How late the words come, for the headphones in use (#143): the
