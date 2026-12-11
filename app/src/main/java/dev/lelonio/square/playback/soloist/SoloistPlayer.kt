@@ -1730,6 +1730,9 @@ class SoloistPlayer(
     /** When [handleStop] let Soloist go for another player (elapsed realtime), 0 if not. */
     private var stoppedAt = 0L
 
+    /** Which Soloist player this is, counted from the first; see [handleRelease]. */
+    private val generation = ++built
+
     override fun handleRelease(): ListenableFuture<*> {
         // As in handleStop: no play of this player's may land after it.
         SoloistEngine.supersedePlays()
@@ -1749,7 +1752,10 @@ class SoloistPlayer(
             val left = (STOP_PAUSE_DELAY_MS - (android.os.SystemClock.elapsedRealtime() - stoppedAt)).coerceAtLeast(0)
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 val soloist = SoloistEngine.state.value
-                if (soloist.active && soloist.playing) {
+                // Not once another Soloist player has been built: Soloist
+                // playing then is that one's, handed back a song later (a
+                // skip off a download), and the pause stopped it under it.
+                if (built == generation && soloist.active && soloist.playing) {
                     android.util.Log.i("SoloistPlayer", "let go of, and still the account's device playing: paused")
                     SoloistEngine.pause()
                 }
@@ -2078,6 +2084,8 @@ class SoloistPlayer(
     }
 
     companion object {
+        /** Soloist players built so far; see [generation]. */
+        private var built = 0
         /** How far the music steps back under a voice note or a prompt. */
         private const val DUCK_FACTOR = 0.3f
 

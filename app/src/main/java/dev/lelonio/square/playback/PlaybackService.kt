@@ -231,7 +231,7 @@ class PlaybackService : MediaLibraryService() {
             val items = whole?.first ?: (0 until player.mediaItemCount).map(player::getMediaItemAt)
             val index = whole?.second ?: at
             android.util.Log.i(TAG, "${player.duration - player.currentPosition} ms left: ${target.name.lowercase()} takes the next song")
-            handOver(target, items, index, 0L, playing = true)
+            handOver(target, items, index, 0L, playing = true, natural = true)
         }
     }
 
@@ -1153,6 +1153,8 @@ class PlaybackService : MediaLibraryService() {
         index: Int,
         position: Long,
         playing: Boolean,
+        /** A song running into the next, not a change asked for; see below. */
+        natural: Boolean = false,
     ) {
         if (handingOver) return
         handingOver = true
@@ -1160,7 +1162,10 @@ class PlaybackService : MediaLibraryService() {
         // librespot's song goes on until Soloist's is heard: Soloist takes a
         // second or so to start a stream, and stopped first, that second was
         // silence. Its own song then fades out under the new one.
-        val overlap = playing && wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+        // Only as a song runs into the next: on a skip the old song is what
+        // was skipped, and left on it played over Soloist's for the whole
+        // crossfade.
+        val overlap = natural && playing && wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         scope.launch {
             try {
