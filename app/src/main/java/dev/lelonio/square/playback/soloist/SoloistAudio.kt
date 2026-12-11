@@ -197,6 +197,21 @@ object SoloistAudio {
      * held up behind a full track. Stopped at once instead, as before, the
      * fade took a fifth of a second and a play pressed meanwhile waited for it.
      */
+    /**
+     * Soloist let go of for another player (a download on librespot): the
+     * music it still sends until its own pause, a few seconds later, is
+     * dropped until the next flush. Written to the stopped output, it waited
+     * there, and the queue handed back to Soloist began with a moment of the
+     * song left behind.
+     */
+    @Volatile
+    var letGo = false
+
+    fun letGoNow() {
+        letGo = true
+        pauseNow()
+    }
+
     fun pauseNow() {
         val generation = synchronized(gate) {
             if (stopped) return
@@ -385,6 +400,12 @@ object SoloistAudio {
                     openGap(float && SoloistEngine.skipFlagUp())
                 }
                 'A' -> {
+                    // Let go of for another player: thrown away, not queued
+                    // in the stopped output to be heard when it starts again.
+                    if (letGo) {
+                        input.skipBytes(length)
+                        continue
+                    }
                     if (length > bytes.size) {
                         bytes = ByteArray(length)
                         direct = ByteBuffer.allocateDirect(length)
@@ -461,6 +482,9 @@ object SoloistAudio {
                 }
                 'F' -> {
                     Log.i(TAG, "flush")
+                    // Whatever comes after a flush is the music asked for next.
+                    if (letGo) Log.i(TAG, "music taken again after being let go of")
+                    letGo = false
                     // What was ahead is gone, and the points in it with it;
                     // and nothing is ahead any more until libpulse says so.
                     synchronized(speechAt) { speechAt.clear() }

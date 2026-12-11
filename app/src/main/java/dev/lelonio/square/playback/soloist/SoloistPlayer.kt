@@ -1716,7 +1716,12 @@ class SoloistPlayer(
         main.removeCallbacks(dropFlag)
         dropFlag.run()
         unfreeze()
-        output.fadeOutThen(STOP_FADE_MS) { SoloistAudio.pauseNow() }
+        // Not once a newer Soloist player has the music: handed straight
+        // back (a skip off a download), its song would be stopped and
+        // dropped; the output this fade closed is opened again for it.
+        output.fadeOutThen(STOP_FADE_MS) {
+            if (built == generation) SoloistAudio.letGoNow() else output.finishTrackChange()
+        }
         // Soloist itself paused a moment later, unless another player has
         // taken over meanwhile (this one released, the pause with it): paused
         // at once, Soloist told the account it was the device playing, and
