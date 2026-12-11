@@ -73,6 +73,54 @@ const CHUNK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Matched by the Kotlin queue, so it stays a stable string.
 pub const KEY_THROTTLED: &str = "audio keys are being refused";
 
+/// What a download says when Spotify refuses this account every key.
+///
+/// Some accounts, mostly newer ones, are never given an audio key, whatever is
+/// tried (librespot#1649). On the wire that is the same refusal as a burst
+/// being throttled, so it was reported as [KEY_THROTTLED] and the queue waited
+/// and asked again for ever: "Waiting for Spotify" at 0% (#307). Matched by the
+/// Kotlin queue, so it stays a stable string, and must not contain
+/// [KEY_THROTTLED].
+pub const KEY_ACCOUNT_REFUSED: &str = "this account is refused every audio key";
+
+/// How long downloads must be refused, with no key given to anything in
+/// between, before it is the account's doing rather than a burst.
+///
+/// Longer than playback's own verdict (see audio_key.rs): the queue waits a
+/// minute and more between tries after a refusal, so this is several tries,
+/// not one press of play.
+const ACCOUNT_REFUSED_AFTER: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// And how many separate downloads must have been refused in that time.
+const ACCOUNT_REFUSED_TRIES: u32 = 3;
+
+/// When downloads were first refused with no key since, and how many times.
+///
+/// Kept for the life of the process, so once the verdict is reached the next
+/// download refused reaches it at once, instead of after another five minutes.
+/// One key given to anything clears it.
+static REFUSED_SINCE: Mutex<Option<(std::time::Instant, u32)>> = Mutex::new(None);
+
+/// Notes a refused download key and says whether it is the account's.
+fn refused_to_account() -> bool {
+    let Ok(mut since) = REFUSED_SINCE.lock() else {
+        return false;
+    };
+    if librespot_core::audio_key::ever_granted() {
+        *since = None;
+        return false;
+    }
+    let (first, tries) = since.get_or_insert_with(|| (std::time::Instant::now(), 0));
+    *tries += 1;
+    *tries >= ACCOUNT_REFUSED_TRIES && first.elapsed() >= ACCOUNT_REFUSED_AFTER
+}
+
+fn key_granted() {
+    if let Ok(mut since) = REFUSED_SINCE.lock() {
+        *since = None;
+    }
+}
+
 /// Where downloads live. Set from Kotlin before the engine starts, and again if
 /// the listener moves them to a memory card.
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -669,7 +717,10 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
 
     let key_began = std::time::Instant::now();
     let audio_key = match session.audio_key().request(track_id, file_id).await {
-        Ok(key) => key,
+        Ok(key) => {
+            key_granted();
+            key
+        }
         Err(e) => {
             let refused = matches!(
                 e.error
@@ -677,7 +728,9 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
                 Some(librespot_core::audio_key::AudioKeyError::AesKey)
                     | Some(librespot_core::audio_key::AudioKeyError::Timeout)
             );
-            return Err(if refused {
+            return Err(if refused && refused_to_account() {
+                format!("{KEY_ACCOUNT_REFUSED}: {e}")
+            } else if refused {
                 format!("{KEY_THROTTLED}: {e}")
             } else {
                 format!("no key for this track: {e}")

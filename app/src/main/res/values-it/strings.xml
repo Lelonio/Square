@@ -445,6 +445,8 @@
     <string name="download_waiting_wifi_hint">I download partiranno sul Wi‑Fi. Per usare anche i dati mobili, disattiva “%3$s” in %1$s → %2$s.</string>
     <string name="download_waiting_network">In attesa di una connessione</string>
     <string name="download_waiting_engine">In attesa di Spotify</string>
+    <string name="download_refused_title">Spotify non permette download a questo account</string>
+    <string name="download_refused_account">Spotify non fornisce a questo account le chiavi necessarie ai download, quindi non si può scaricare nulla. Non dipende dall'app: con un altro account Premium potrebbe funzionare.</string>
     <string name="download_extras">Completamento di copertine e testi</string>
     <string name="download_quality">Qualità dei download</string>
     <string name="download_quality_note">A che qualità viene tenuto un download. Qui non c\'è l\'automatico: un download si fa una volta e resta, quindi non deve essere la copia che la connessione permetteva in quel minuto.</string>
