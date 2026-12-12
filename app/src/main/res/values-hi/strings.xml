@@ -586,6 +586,9 @@
     <string name="queue_removed">कतार से हटाया गया</string>
     <string name="queue_undo">पूर्ववत करें</string>
     <string name="queue_reorder">क्रम बदलने के लिए खींचें</string>
+    <string name="reorder_tracks">गाने फिर से क्रम में लगाएँ</string>
+    <string name="reorder_done">हो गया</string>
+    <string name="reorder_pinned">पिन की गई प्लेलिस्ट का क्रम बदलें</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d चुना गया</item>
         <item quantity="other">%1$d चुने गए</item>

@@ -645,6 +645,9 @@
     <string name="queue_removed">Removed from the queue</string>
     <string name="queue_undo">Undo</string>
     <string name="queue_reorder">Drag to reorder</string>
+    <string name="reorder_tracks">Reorder songs</string>
+    <string name="reorder_done">Done</string>
+    <string name="reorder_pinned">Reorder pinned</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>

@@ -1763,6 +1763,92 @@ pub fn remove_from_playlist(playlist_uri: &str, item_uri: &str) -> EngineResult<
     })
 }
 
+/// Moves the item at `from` to `to` in one of the user's playlists, through
+/// the playlist service, as Spotify's own apps reorder a list. `item_uri` is
+/// what the caller believes is at `from`: checked against the list as the
+/// service has it, so a list changed elsewhere is not reordered blind.
+///
+/// Always sent as a move up: a move down is the same thing as the items it
+/// passes moving up by one, and a move up reads the same whether the service
+/// takes the destination as the place to insert before or as where the moved
+/// items end up, so there is no reading of the index to get wrong.
+pub fn move_in_playlist(playlist_uri: &str, item_uri: &str, from: u32, to: u32) -> EngineResult<()> {
+    use librespot_protocol::playlist4_external::{op::Kind, Delta, ListChanges, Mov, Op};
+
+    if from == to {
+        return Ok(());
+    }
+    let parsed = SpotifyUri::from_uri(playlist_uri).map_err(|e| format!("bad uri: {e}"))?;
+    let SpotifyUri::Playlist { id, .. } = parsed else {
+        return Err(format!("{playlist_uri} is not a playlist"));
+    };
+    let base62 = id.to_base62().map_err(|e| format!("bad playlist id: {e}"))?;
+
+    let session = with_session(|s| s.clone())?;
+    block_on(async move {
+        let bytes = session
+            .spclient()
+            .get_playlist(&id)
+            .await
+            .map_err(|e| format!("playlist read failed: {e}"))?;
+        let list = SelectedListContent::parse_from_bytes(&bytes)
+            .map_err(|e| format!("playlist was not a SelectedListContent: {e}"))?;
+
+        // Checked where the read reaches: a long list may come back cut short.
+        let offset = list.contents.pos() as usize;
+        if let Some(item) = (from as usize)
+            .checked_sub(offset)
+            .and_then(|at| list.contents.items.get(at))
+        {
+            if item.uri() != item_uri {
+                return Err(format!(
+                    "playlist changed: {} at {from}, not {item_uri}",
+                    item.uri()
+                ));
+            }
+        }
+        let length = list.length().max(0) as u32;
+        if length > 0 && (from >= length || to >= length) {
+            return Err(format!("move {from} to {to} outside {length} items"));
+        }
+
+        let mut mov = Mov::new();
+        if to < from {
+            mov.set_from_index(from as i32);
+            mov.set_length(1);
+            mov.set_to_index(to as i32);
+        } else {
+            mov.set_from_index(from as i32 + 1);
+            mov.set_length((to - from) as i32);
+            mov.set_to_index(from as i32);
+        }
+
+        let mut op = Op::new();
+        op.set_kind(Kind::MOV);
+        op.mov = Some(mov).into();
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.set_base_revision(list.revision().to_vec());
+        changes.deltas.push(delta);
+        changes.set_want_resulting_revisions(true);
+
+        session
+            .spclient()
+            .request_with_protobuf(
+                &Method::POST,
+                &format!("/playlist/v2/playlist/{base62}/changes"),
+                None,
+                &changes,
+            )
+            .await
+            .map_err(|e| format!("playlist change refused: {e}"))?;
+        Ok(())
+    })
+}
+
 /// Whether a playlist is the account's own, from the playlist service, or
 /// `null` when it does not say. For the lists the Web API will not describe.
 pub fn playlist_mine(uri: &str) -> EngineResult<String> {

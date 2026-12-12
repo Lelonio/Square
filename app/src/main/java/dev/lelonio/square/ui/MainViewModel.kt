@@ -3154,6 +3154,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePinned(uri: String) = container.pinnedPlaylists.toggle(uri)
 
+    /** The pinned playlists shown, in the order the listener dragged them into. */
+    fun reorderPinned(shown: List<String>) = container.pinnedPlaylists.reorder(shown)
+
+    private val _reorderingPinned = MutableStateFlow(false)
+    /** Whether the library's pinned rows show their handles. */
+    val reorderingPinned: StateFlow<Boolean> = _reorderingPinned.asStateFlow()
+
+    fun setReorderingPinned(on: Boolean) {
+        _reorderingPinned.value = on
+    }
+
     /**
      * A station built from one track, as the official client's radio button does.
      *
@@ -5396,6 +5407,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether the active source lets the account make and change playlists. */
     val canEditPlaylists: Boolean get() = container.activeBackend.canEditPlaylists
+
+    private val _reordering = MutableStateFlow<String?>(null)
+    /** The playlist whose rows show their handles, asked for from its menu. */
+    val reordering: StateFlow<String?> = _reordering.asStateFlow()
+
+    fun setReordering(uri: String?) {
+        _reordering.value = uri
+    }
+
+    /**
+     * Whether the open list's tracks can be put in another order from here:
+     * one of the account's own playlists, on the source that owns it.
+     */
+    fun canReorder(state: PlaylistState): Boolean {
+        val uri = state.uri ?: return false
+        if (state.kind != DetailKind.PLAYLIST) return false
+        return if (uri.startsWith("spotify:")) {
+            uri.startsWith("spotify:playlist:") && state.mine == true &&
+                container.activeBackend.id == BackendId.SPOTIFY
+        } else {
+            container.activeBackend.owns(uri) && container.activeBackend.canReorder(uri)
+        }
+    }
+
+    /**
+     * Moves the open playlist's track at [from] to [to], both in its own
+     * order: on screen at once, then on the service, and back if it refuses.
+     */
+    fun moveInPlaylist(from: Int, to: Int) {
+        val state = _playlist.value
+        val uri = state.uri ?: return
+        val before = state.tracks
+        if (from == to || from !in before.indices || to !in before.indices) return
+        val track = before[from]
+        val moved = before.toMutableList().apply { add(to, removeAt(from)) }
+        _playlist.value = state.copy(tracks = moved)
+        invalidateContext(uri)
+        viewModelScope.launch {
+            runCatching {
+                if (uri.startsWith("spotify:")) {
+                    moveOnSpotify(uri, track.uri, from, to)
+                } else {
+                    container.activeBackend.moveInPlaylist(uri, track.uri, moved.getOrNull(to + 1)?.uri)
+                }
+            }.onFailure {
+                android.util.Log.e(TAG, "move in playlist failed: ${chain(it)}", it)
+                // Only if nothing else has changed the list since.
+                if (_playlist.value.uri == uri && _playlist.value.tracks === moved) {
+                    _playlist.value = _playlist.value.copy(tracks = before)
+                }
+            }
+        }
+    }
+
+    /** The playlist service first, as for adding and removing; the Web API if it fails. */
+    private suspend fun moveOnSpotify(uri: String, trackUri: String, from: Int, to: Int) {
+        val failed = runCatching {
+            withContext(Dispatchers.IO) { NativeBridge.moveInPlaylist(uri, trackUri, from, to) }
+        }.exceptionOrNull() ?: return
+        val message = failed.message.orEmpty()
+        // Refused as not the account's, or the list changed since it was read:
+        // the Web API would only do the same wrong thing by index.
+        if (message.contains("playlist changed") ||
+            (message.contains("playlist change refused") && (message.contains("403") || message.contains("ermission")))
+        ) throw failed
+        android.util.Log.w(TAG, "playlist service move failed (${describe(failed)}); trying the Web API")
+        try {
+            container.api.reorderPlaylist(
+                uri.substringAfterLast(':'),
+                dev.lelonio.square.data.ReorderRequestDto(
+                    rangeStart = from,
+                    insertBefore = if (to > from) to + 1 else to,
+                ),
+            )
+        } catch (e: Exception) {
+            e.addSuppressed(failed)
+            throw e
+        }
+    }
 
     /** Whether a track can be taken out of this particular list. */
     fun canRemoveFrom(playlistUri: String?): Boolean {

@@ -571,6 +571,9 @@
     <string name="queue_removed">Aus der Warteschlange entfernt</string>
     <string name="queue_undo">Rückgängig</string>
     <string name="queue_reorder">Zum Sortieren ziehen</string>
+    <string name="reorder_tracks">Titel neu anordnen</string>
+    <string name="reorder_done">Fertig</string>
+    <string name="reorder_pinned">Angeheftete anordnen</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d ausgewählt</item>
         <item quantity="other">%1$d ausgewählt</item>

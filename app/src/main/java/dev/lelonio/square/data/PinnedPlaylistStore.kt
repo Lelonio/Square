@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * not know about.
  *
  * Ordered, oldest pin first, so the shelf at the top does not rearrange itself
- * every time another playlist is pinned.
+ * every time another playlist is pinned; the listener can put them in an
+ * order of their own (see [reorder]).
  */
 class PinnedPlaylistStore(context: Context) {
 
@@ -35,6 +36,22 @@ class PinnedPlaylistStore(context: Context) {
         } else {
             (current + uri).takeLast(LIMIT)
         }
+        _pinned.value = updated
+        prefs.edit().putString(KEY_PINNED, updated.joinToString(SEPARATOR)).commit()
+    }
+
+    /**
+     * The pins in [shown] put in that order, among whatever pins are not
+     * shown just now (filtered out by a chip or a search), which keep their
+     * places.
+     */
+    fun reorder(shown: List<String>) {
+        val current = _pinned.value
+        val moving = shown.filter { it in current }
+        val set = moving.toSet()
+        val next = moving.iterator()
+        val updated = current.map { if (it in set) next.next() else it }
+        if (updated == current) return
         _pinned.value = updated
         prefs.edit().putString(KEY_PINNED, updated.joinToString(SEPARATOR)).commit()
     }

@@ -631,6 +631,9 @@
     <string name="queue_removed">Đã xóa khỏi hàng đợi</string>
     <string name="queue_undo">Hoàn tác</string>
     <string name="queue_reorder">Kéo để sắp xếp lại</string>
+    <string name="reorder_tracks">Sắp xếp lại bài hát</string>
+    <string name="reorder_done">Xong</string>
+    <string name="reorder_pinned">Sắp xếp mục đã ghim</string>
     <plurals name="queue_selected">
         <item quantity="other">Đã chọn %1$d mục</item>
     </plurals>

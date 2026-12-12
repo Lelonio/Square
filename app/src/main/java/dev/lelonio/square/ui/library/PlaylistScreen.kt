@@ -143,6 +143,9 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.DotsSixVertical
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.fill.ArrowCircleDown
 import com.adamglin.phosphoricons.fill.FloppyDisk
@@ -276,6 +279,15 @@ fun PlaylistScreen(
     suggestionsLoading: Boolean = false,
     onAddSuggestion: (CatalogTrack) -> Unit = {},
     onRefreshSuggestions: () -> Unit = {},
+    /**
+     * Moves a track within the list, both indices in its own order; null on a
+     * list this account cannot reorder. The rows grow handles while the list
+     * is shown in its own order, unsorted and unsearched.
+     */
+    onMoveTrack: ((Int, Int) -> Unit)? = null,
+    /** Whether the handles are out, asked for from the page's menu. */
+    reordering: Boolean = false,
+    onReorderDone: () -> Unit = {},
     /** The remembered track order, and where a change to it is stored. */
     storedSort: String? = null,
     onSortChange: (String) -> Unit = {},
@@ -523,6 +535,37 @@ fun PlaylistScreen(
 
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // Dragged by the handle, in the list's own order only: moved among sorted
+    // or searched rows, a track would land somewhere the list does not say.
+    val reorderable = reordering && onMoveTrack != null && asContext && !mixed && !isArtist
+    // Asked for, the list goes back to its own order, unsearched, for as long
+    // as the handles are out; the stored sort is left as it was.
+    LaunchedEffect(reordering) {
+        if (reordering) {
+            sort = TrackSort.ORIGINAL
+            descending = false
+            query = ""
+            searching = false
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = reordering, onBack = onReorderDone)
+    val latestDone by androidx.compose.runtime.rememberUpdatedState(onReorderDone)
+    val stillReordering by androidx.compose.runtime.rememberUpdatedState(reordering)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (stillReordering) latestDone() }
+    }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // The rows as they are while a drag is on, keyed by the track and which of
+    // its copies it is: a key with the row's number in it would change under
+    // the finger at every step.
+    var dragRows by remember(visible) { mutableStateOf(keyedRows(visible)) }
+    var dragFrom by remember { mutableStateOf<Int?>(null) }
+    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+        val a = dragRows.indexOfFirst { it.first == from.key }
+        val b = dragRows.indexOfFirst { it.first == to.key }
+        if (a < 0 || b < 0) return@rememberReorderableLazyListState
+        dragRows = dragRows.toMutableList().apply { add(b, removeAt(a)) }
+    }
 
     val topPadding = contentPadding.calculateTopPadding()
     val collapsedHeight = topPadding + COLLAPSED_BAR_HEIGHT
@@ -1007,19 +1050,30 @@ fun PlaylistScreen(
                 else -> itemsIndexed(
                     // Cut to the first few on an artist, unless the heading has
                     // been opened; every other page shows what it holds.
-                    items = if (isArtist && !topSongsOpen && query.isBlank()) {
-                        visible.take(TOP_SONGS)
-                    } else {
-                        visible
-                    },
                     // Index in the key as well as the URI: a playlist may hold
                     // the same track twice, and duplicate keys crash the list.
-                    key = { index, track -> "$index ${track.uri}" },
+                    // While reorderable, the drag's own keys; see dragRows.
+                    items = when {
+                        reorderable -> dragRows
+                        isArtist && !topSongsOpen && query.isBlank() ->
+                            visible.take(TOP_SONGS).mapIndexed { index, track -> "$index ${track.uri}" to track }
+                        else -> visible.mapIndexed { index, track -> "$index ${track.uri}" to track }
+                    },
+                    key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
-                ) { index, track ->
-                    // Faded in as the list arrives; nothing moves after that.
-                    // A column, so a mix's transition can sit under the row.
-                    Column(Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null)) {
+                ) { index, (rowKey, track) ->
+                    // The row itself, lifted while dragged, with its handle
+                    // when the list can be reordered.
+                    val row: @Composable (Boolean, Modifier?) -> Unit = { lifted, handle ->
+                    val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+                    // Faded in as the list arrives; nothing moves after that,
+                    // but for the rows a drag passes, which the drag moves.
+                    Column(
+                        (if (reorderable) Modifier else Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null))
+                            .padding(horizontal = (6 * lift).dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * lift)),
+                    ) {
                     SwipeToQueue(onQueue = { onEnqueue(track) }) {
                         if (track.isEpisode) {
                             val current = track.uri == nowPlayingUri
@@ -1078,6 +1132,7 @@ fun PlaylistScreen(
                                 dev.lelonio.square.data.DownloadState.Done,
                             mixAttributes = if (mixed) state.audioAttributes[track.uri] else null,
                         )
+                            dragHandle = handle,
                     }
                     }
                     // Between this song and the next, what Spotify's Mix does
@@ -1095,6 +1150,28 @@ fun PlaylistScreen(
                         TransitionTag(transition)
                     }
                 }
+                    }
+                    if (reorderable) {
+                        ReorderableItem(reorder, key = rowKey) { isDragging ->
+                            row(
+                                isDragging,
+                                Modifier.draggableHandle(
+                                    onDragStarted = {
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        dragFrom = visible.indices.firstOrNull { keyedRows(visible)[it].first == rowKey }
+                                    },
+                                    onDragStopped = {
+                                        val from = dragFrom
+                                        dragFrom = null
+                                        val to = dragRows.indexOfFirst { it.first == rowKey }
+                                        if (from != null && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
+                                    },
+                                ),
+                            )
+                        }
+                    } else {
+                        row(false, null)
+                    }
             }
 
             // How much of it there is, at the end rather than under the title.
@@ -1598,6 +1675,31 @@ fun PlaylistScreen(
         }
 
     }
+        // Done with the handles: above the bars at the bottom, where the
+        // thumb is after the last drag.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = reorderable,
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.9f),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.9f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = contentPadding.calculateBottomPadding() + 16.dp),
+        ) {
+            LiquidButton(
+                onClick = onReorderDone,
+                backdrop = rememberCombinedBackdrop(pageBackdrop, listBackdrop),
+                contentHeight = 44.dp,
+                contentPadding = 22.dp,
+            ) {
+                Text(
+                    stringResource(R.string.reorder_done),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
     }
     }
 }
@@ -3054,6 +3156,8 @@ private fun TrackRow(
 ) {
     val shape = RoundedCornerShape(14.dp)
     // Everything in the row fades together, artwork included, so it reads as
+    /** Where the row is held to drag it, on a list that can be reordered. */
+    dragHandle: Modifier? = null,
     // one thing being unavailable rather than a list of greyed-out words.
     val dim = if (unavailable) 0.38f else 1f
     // Eased rather than snapped: rows change state on every track advance, and
@@ -3246,6 +3350,29 @@ private fun TrackRow(
     }
 }
 
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = dragHandle
+                    .padding(start = 2.dp)
+                    .padding(8.dp)
+                    .size(18.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The rows keyed by their track and which copy of it they are, so a key
+ * stays with its row however the rows are moved.
+ */
+private fun keyedRows(tracks: List<CatalogTrack>): List<Pair<String, CatalogTrack>> {
+    val seen = HashMap<String, Int>()
+    return tracks.map { track ->
+        val copy = seen.merge(track.uri, 1, Int::plus)!!
+        "${track.uri}#$copy" to track
 /**
  * The switch for a playlist's Spotify Mix, as the official app draws it: a
  * pill with the mixer's sliders and the word, its rim lit while it is on.

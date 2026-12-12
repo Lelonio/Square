@@ -255,6 +255,13 @@ object NativeBridge {
     fun removeFromPlaylist(playlistUri: String, itemUri: String) = nativeRemoveFromPlaylist(playlistUri, itemUri)
 
     /**
+     * Moves the item at [from] to [to] in a playlist, through the playlist
+     * service; [itemUri] is what should be at [from], checked first. Blocking.
+     */
+    fun moveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int) =
+        nativeMoveInPlaylist(playlistUri, itemUri, from, to)
+
+    /**
      * How long a track the listener changes away from dissolves into the one
      * they asked for, in milliseconds. Zero cuts, as it always did.
      *
@@ -628,6 +635,7 @@ object NativeBridge {
     private external fun nativeSetLocalFiles(json: String)
     private external fun nativeAddToPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeRemoveFromPlaylist(playlistUri: String, itemUri: String)
+    private external fun nativeMoveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int)
 
     private external fun nativeSetSkipFade(ms: Int)
     private external fun nativeSetLanguage(language: String, rebuild: Int)

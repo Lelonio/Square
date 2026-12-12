@@ -632,6 +632,9 @@
     <string name="queue_removed">Retiré de la file d\'attente</string>
     <string name="queue_undo">Annuler</string>
     <string name="queue_reorder">Faire glisser pour réorganiser</string>
+    <string name="reorder_tracks">Réorganiser les titres</string>
+    <string name="reorder_done">OK</string>
+    <string name="reorder_pinned">Réorganiser les épinglées</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d sélectionné</item>
         <item quantity="other">%1$d sélectionnés</item>

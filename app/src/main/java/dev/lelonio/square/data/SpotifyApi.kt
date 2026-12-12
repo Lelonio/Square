@@ -265,6 +265,17 @@ interface SpotifyApi {
     )
 
     /**
+     * Moves [ReorderRequestDto.rangeLength] items from
+     * [ReorderRequestDto.rangeStart] to before [ReorderRequestDto.insertBefore],
+     * both counted in the list as it was. `/items`, as for the removal.
+     */
+    @PUT("v1/playlists/{id}/items")
+    suspend fun reorderPlaylist(
+        @Path("id") playlistId: String,
+        @Body request: ReorderRequestDto,
+    )
+
+    /**
      * Creates a playlist owned by the signed-in account.
      *
      * Private by default: a playlist made from a phone in the middle of
@@ -454,6 +465,13 @@ data class PlaylistDetailsDto(
 
 @Serializable
 data class RemoveTracksRequestDto(@SerialName("items") val tracks: List<TrackUriDto>)
+
+@Serializable
+data class ReorderRequestDto(
+    @SerialName("range_start") val rangeStart: Int,
+    @SerialName("insert_before") val insertBefore: Int,
+    @Required @SerialName("range_length") val rangeLength: Int = 1,
+)
 
 @Serializable
 data class TrackUriDto(val uri: String)

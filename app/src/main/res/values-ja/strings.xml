@@ -628,6 +628,9 @@
     <string name="queue_removed">キューから削除しました</string>
     <string name="queue_undo">元に戻す</string>
     <string name="queue_reorder">ドラッグして並べ替え</string>
+    <string name="reorder_tracks">曲を並べ替え</string>
+    <string name="reorder_done">完了</string>
+    <string name="reorder_pinned">固定した項目を並べ替え</string>
     <plurals name="queue_selected">
         <item quantity="other">%1$d件を選択</item>
     </plurals>

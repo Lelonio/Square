@@ -584,6 +584,9 @@
     <string name="queue_removed">Sıradan kaldırıldı</string>
     <string name="queue_undo">Geri al</string>
     <string name="queue_reorder">Sıralamak için sürükle</string>
+    <string name="reorder_tracks">Şarkıları yeniden sırala</string>
+    <string name="reorder_done">Bitti</string>
+    <string name="reorder_pinned">Sabitlenenleri sırala</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d seçildi</item>
         <item quantity="other">%1$d seçildi</item>

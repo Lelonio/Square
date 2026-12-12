@@ -571,6 +571,9 @@
     <string name="queue_removed">Removida da fila</string>
     <string name="queue_undo">Desfazer</string>
     <string name="queue_reorder">Arraste para reordenar</string>
+    <string name="reorder_tracks">Reordenar músicas</string>
+    <string name="reorder_done">Concluído</string>
+    <string name="reorder_pinned">Reordenar fixadas</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selecionada</item>
         <item quantity="other">%1$d selecionadas</item>

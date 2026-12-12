@@ -617,6 +617,9 @@
     <string name="queue_removed">Rimosso dalla coda</string>
     <string name="queue_undo">Annulla</string>
     <string name="queue_reorder">Trascina per riordinare</string>
+    <string name="reorder_tracks">Riordina brani</string>
+    <string name="reorder_done">Fine</string>
+    <string name="reorder_pinned">Riordina fissate</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selezionato</item>
         <item quantity="other">%1$d selezionati</item>

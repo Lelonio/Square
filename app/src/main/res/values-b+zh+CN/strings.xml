@@ -615,6 +615,9 @@
     <string name="queue_removed">已从队列移除</string>
     <string name="queue_undo">撤销</string>
     <string name="queue_reorder">拖动以重新排序</string>
+    <string name="reorder_tracks">重新排序歌曲</string>
+    <string name="reorder_done">完成</string>
+    <string name="reorder_pinned">重新排序已固定项</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d 已选中</item>
         <item quantity="other">%1$d 已选中</item>
