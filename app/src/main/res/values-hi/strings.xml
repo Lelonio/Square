@@ -19,6 +19,7 @@
     <string name="translation">अनुवाद</string>
     <string name="pronunciation">उच्चारण</string>
     <string name="karaoke_on">कराओके %d%%</string>
+    <string name="acapella_on">अकापेला %d%%</string>
     <string name="pip_listen">केवल ऑडियो</string>
     <string name="remove_from_queue">कतार से हटाएं</string>
     <string name="credits_none">कोई श्रेय नहीं</string>
@@ -151,6 +152,13 @@
     <string name="reverb">रीवर्ब</string>
     <string name="eight_d">8D</string>
     <string name="acapella">अकापेला</string>
+    <string name="stems_downloading">आवाज़ मॉडल डाउनलोड हो रहा है… %1$d%%</string>
+    <string name="stems_loading">आवाज़ मॉडल तैयार हो रहा है…</string>
+    <string name="stems_failed">आवाज़ मॉडल उपलब्ध नहीं है</string>
+    <string name="separation">आवाज़ अलग करना</string>
+    <string name="separation_quality">गुणवत्ता (MDX-Net, GPU पर)</string>
+    <string name="separation_light">हल्का (Spleeter, प्रोसेसर पर)</string>
+    <string name="separation_note">कराओके और अकापेला के लिए। पहली बार चालू करने पर मॉडल डाउनलोड होता है (गुणवत्ता के लिए 15 MB, हल्का के लिए 39 MB)। हल्का आवाज़ में थोड़ा संगीत छोड़ देता है, पर हर फ़ोन पर चलता है।</string>
     <string name="sleep_timer">स्लीप टाइमर</string>
     <string name="sleep_timer_minutes">%1$d मिनट</string>
     <string name="sleep_timer_track_end">गाने के अंत में</string>

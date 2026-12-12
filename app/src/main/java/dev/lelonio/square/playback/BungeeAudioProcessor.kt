@@ -147,17 +147,22 @@ class BungeeAudioProcessor : BaseAudioProcessor() {
  * different rate from the sound.
  */
 /**
- * The same vocal removal, for the players that are not the Spotify engine.
+ * The karaoke and the a cappella for the players that are not the Spotify
+ * engine: the same separation model ([dev.lelonio.square.playback.stems.Stems]),
+ * then the 8D.
  *
- * In the chain before the stretcher, because the trick rests on what the two
- * channels have in common and a resynthesised pair no longer has the same two.
- * See [CentreExtractor].
+ * In the chain before the stretcher, so the model hears the song as recorded.
+ * The separator holds a few seconds back: while it fills, less comes out than
+ * goes in, and the frames that come out are the song's own in order, so the
+ * position ExoPlayer counts from them stays the song's. Until the model is
+ * here the song goes through as it is (the player says it is on its way).
  */
 @OptIn(UnstableApi::class)
 class VocalAudioProcessor : BaseAudioProcessor() {
 
-    private val vocals = CentreExtractor()
     private val eightD = EightD()
+    private var stems: dev.lelonio.square.playback.stems.StemSeparator? = null
+    private var pcm = ShortArray(0)
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat,
@@ -171,26 +176,82 @@ class VocalAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
-
+        val channels = inputAudioFormat.channelCount
         val amount = AudioEffects.vocalAmount()
-        val out = replaceOutputBuffer(size)
-        val start = out.position()
-        out.put(inputBuffer)
-        out.position(start)
-        if (amount != 0f) {
-            vocals.apply(
-                out,
-                size,
-                inputAudioFormat.channelCount,
-                inputAudioFormat.sampleRate,
-                amount,
-            )
+        val separator = separatorFor(amount, channels)
+        if (separator == null) {
+            val out = replaceOutputBuffer(size)
+            val start = out.position()
+            out.put(inputBuffer)
+            finish(out, start, size)
+            return
         }
-        // After the vocals, which read the two channels as recorded.
+        val frames = size / 4
+        if (pcm.size < frames * 4) pcm = ShortArray(frames * 4)
+        inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm, 0, frames * 2)
+        inputBuffer.position(inputBuffer.position() + frames * 4)
+        separator.push(pcm, frames)
+        // Held at its latency: a little more out than in while it is over, and
+        // everything left as it came in once the effect is off.
+        val over = separator.latencyFrames() - separator.targetLatencyFrames
+        val atMost = if (amount == 0f) frames * 2 else frames + over.coerceIn(0L, frames.toLong()).toInt()
+        val got = if (amount == 0f) separator.drainDry(pcm, atMost) else separator.pull(pcm, atMost, amount)
+        if (got <= 0) return
+        val out = replaceOutputBuffer(got * 4)
+        val start = out.position()
+        out.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, got * 2)
+        finish(out, start, got * 4)
+    }
+
+    /** After the vocals, which read the two channels as recorded: the 8D. */
+    private fun finish(out: ByteBuffer, start: Int, size: Int) {
         out.position(start)
         eightD.apply(out, size, inputAudioFormat.channelCount, inputAudioFormat.sampleRate, AudioEffects.eightD.value)
         out.position(start)
         out.limit(start + size)
+    }
+
+    /**
+     * The separator while the karaoke or the a cappella is on and the model
+     * is here; also while it still holds music after they are turned off.
+     */
+    private fun separatorFor(amount: Float, channels: Int): dev.lelonio.square.playback.stems.StemSeparator? {
+        val held = stems
+        if (amount == 0f || channels != 2) {
+            if (held != null && held.latencyFrames() > 0 && channels == 2) return held
+            held?.close()
+            stems = null
+            return null
+        }
+        if (held != null && held.model === dev.lelonio.square.playback.stems.Stems.current()) return held
+        held?.close()
+        stems = null
+        dev.lelonio.square.playback.stems.Stems.want()
+        return dev.lelonio.square.playback.stems.Stems.separator()?.also { stems = it }
+    }
+
+    override fun onQueueEndOfStream() {
+        // What the separator still holds, as it came in: the last seconds are
+        // not worth waiting on the model for.
+        val separator = stems ?: return
+        val left = separator.latencyFrames().toInt()
+        if (left <= 0) return
+        if (pcm.size < left * 2) pcm = ShortArray(left * 2)
+        val got = separator.drainDry(pcm, left)
+        if (got <= 0) return
+        val out = replaceOutputBuffer(got * 4)
+        val start = out.position()
+        out.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, got * 2)
+        finish(out, start, got * 4)
+    }
+
+    override fun onFlush() {
+        stems?.reset()
+    }
+
+    override fun onReset() {
+        stems?.close()
+        stems = null
     }
 }
 

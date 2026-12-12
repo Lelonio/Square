@@ -509,6 +509,7 @@ fun PlayerScreen(
 
     /** Bumped to open the karaoke control; see KaraokeDial. */
     var karaokeExpand by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var acapellaExpand by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
 
 
@@ -528,6 +529,10 @@ fun PlayerScreen(
     // The Canvas is the loop that stands in for a picture when there is none;
     // with the video playing there is one, and two moving images arguing over
     // the same screen is what the official client does not do either.
+    // Singing along it stands still instead (see LightPlayer), still there:
+    // taken away, the colours read from it went with it, and the glass changed
+    // its film a moment after everything else.
+    val light = rememberLightPlayer()
     @Suppress("NAME_SHADOWING")
     val canvas = canvas?.takeIf { !videoOn }
 
@@ -1037,7 +1042,7 @@ fun PlayerScreen(
                         // the whole screen blurred again and every pane of
                         // glass redrawn over it, which is what made the lyrics
                         // stutter. A still frame is blurred once.
-                        isPlaying = state.isPlaying && !panelOpen,
+                        isPlaying = state.isPlaying && !panelOpen && !light,
                         onFirstFrame = { canvasReady = true },
                         // Only while this clip is still the one playing.
                         //
@@ -1382,12 +1387,17 @@ fun PlayerScreen(
                             // already has all the room it needs.
                             val karaokeAmount by dev.lelonio.square.playback.AudioEffects.karaoke
                                 .collectAsStateWithLifecycle()
+                            // The a cappella says so the same way; the two are
+                            // never on together.
+                            val acapellaAmount by dev.lelonio.square.playback.AudioEffects.acapella
+                                .collectAsStateWithLifecycle()
                             // Not over the lyrics, where the karaoke's own
                             // control is on screen and the source's credit
                             // takes this same line: the two were drawn on top
                             // of each other (#79).
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = karaokeAmount > 0f && !sdkPlayback && panel != PlayerPanel.LYRICS,
+                                visible = (karaokeAmount > 0f || acapellaAmount > 0f) &&
+                                    !sdkPlayback && panel != PlayerPanel.LYRICS,
                                 enter = fadeIn(tween(220)),
                                 exit = fadeOut(tween(180)),
                                 modifier = Modifier
@@ -1395,9 +1405,14 @@ fun PlayerScreen(
                                     .then(androidx.compose.ui.Modifier)
 
                             ) {
-                                KaraokeBadge(karaokeAmount, upperBackdrop) {
+                                val acapellaShown = acapellaAmount > 0f
+                                KaraokeBadge(
+                                    amount = if (acapellaShown) acapellaAmount else karaokeAmount,
+                                    acapella = acapellaShown,
+                                    backdrop = upperBackdrop,
+                                ) {
                                     panel = PlayerPanel.LYRICS
-                                    karaokeExpand++
+                                    if (acapellaShown) acapellaExpand++ else karaokeExpand++
                                 }
                             }
 
@@ -1551,6 +1566,7 @@ fun PlayerScreen(
                                     onSeek = onSeek,
                                     backdrop = panelBackdrop,
                                     expandSignal = karaokeExpand,
+                                    acapellaExpandSignal = acapellaExpand,
                                     alone = lyricsAlone,
                                 )
 
@@ -2887,7 +2903,7 @@ internal fun Controls(
  * The control is the microphone at the other end of the panel.
  */
 @Composable
-private fun KaraokeBadge(amount: Float, backdrop: Backdrop, onClick: () -> Unit) {
+private fun KaraokeBadge(amount: Float, acapella: Boolean, backdrop: Backdrop, onClick: () -> Unit) {
     Row(
         Modifier
             .padding(top = 4.dp)
@@ -2908,7 +2924,7 @@ private fun KaraokeBadge(amount: Float, backdrop: Backdrop, onClick: () -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            PhosphorIcons.Fill.MicrophoneStage,
+            if (acapella) PhosphorIcons.Fill.UserSound else PhosphorIcons.Fill.MicrophoneStage,
             contentDescription = null,
             // White, like the control it refers to: an accent pulled from the
             // cover lands anywhere, including on the cover itself.
@@ -2916,7 +2932,7 @@ private fun KaraokeBadge(amount: Float, backdrop: Backdrop, onClick: () -> Unit)
             modifier = Modifier.size(13.dp),
         )
         Text(
-            stringResource(R.string.karaoke_on, (amount * 100).toInt()),
+            stringResource(if (acapella) R.string.acapella_on else R.string.karaoke_on, (amount * 100).toInt()),
             style = MaterialTheme.typography.labelMedium,
             color = GlassInk,
             modifier = Modifier.padding(start = 6.dp),
@@ -3089,6 +3105,8 @@ private fun LyricsStage(
     backdrop: Backdrop,
     /** Bumped when somebody arrives here asking for the karaoke control. */
     expandSignal: Int,
+    /** The same for the a cappella's. */
+    acapellaExpandSignal: Int = 0,
     /**
      * Read alone, with the rest of the player folded away: every line sharp,
      * so the ones around the sung line can be read as well. The blur is a
@@ -3102,6 +3120,7 @@ private fun LyricsStage(
     }
     val style by preferences.lyricsStyle.collectAsStateWithLifecycle()
     var optionsOpen by remember(query?.uri) { androidx.compose.runtime.mutableStateOf(false) }
+    val light = rememberLightPlayer()
 
     // The words shown as late as the listener set for these headphones (#143):
     // the position they follow is the player's, less the delay, and a line
@@ -3225,32 +3244,43 @@ private fun LyricsStage(
                 color = GlassInkDim,
             )
 
-            style == dev.lelonio.square.data.PreferencesStore.LyricsStyle.CLASSIC -> CompositionLocalProvider(
-                LocalLayoutDirection provides songDirection,
-            ) {
-                ClassicLyricsView(
-                    lyrics = shown ?: lyrics,
-                    positionMs = heardMs,
-                    showTranslation = translated || romanized,
-                    onSeek = seekHeard,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            else -> CompositionLocalProvider(
-                LocalLyricVisualSettings provides LocalLyricVisualSettings.current.let {
-                    if (alone) it.copy(inactiveBlur = 0f) else it
-                },
-                LocalLayoutDirection provides songDirection,
-            ) {
-                LyricsView(
-                    lyrics = shown ?: lyrics,
-                    positionMs = heardMs,
-                    isPlaying = isPlaying,
-                    showTranslation = translated || romanized,
-                    onSeek = seekHeard,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Singing along, the classic page: the animated one draws every
+            // letter every frame, and the GPU is separating the voices. The
+            // two dissolved into each other when it changes.
+            else -> androidx.compose.animation.Crossfade(
+                targetState = light || style == dev.lelonio.square.data.PreferencesStore.LyricsStyle.CLASSIC,
+                animationSpec = tween(450),
+                label = "lyricsPage",
+            ) { classic ->
+                if (classic) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides songDirection,
+                    ) {
+                        ClassicLyricsView(
+                            lyrics = shown ?: lyrics,
+                            positionMs = heardMs,
+                            showTranslation = translated || romanized,
+                            onSeek = seekHeard,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                } else {
+                    CompositionLocalProvider(
+                        LocalLyricVisualSettings provides LocalLyricVisualSettings.current.let {
+                            if (alone) it.copy(inactiveBlur = 0f) else it
+                        },
+                        LocalLayoutDirection provides songDirection,
+                    ) {
+                        LyricsView(
+                            lyrics = shown ?: lyrics,
+                            positionMs = heardMs,
+                            isPlaying = isPlaying,
+                            showTranslation = translated || romanized,
+                            onSeek = seekHeard,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
 
@@ -3356,6 +3386,7 @@ private fun LyricsStage(
             amount = acapella,
             onChange = dev.lelonio.square.playback.AudioEffects::setAcapella,
             backdrop = backdrop,
+            expandSignal = acapellaExpandSignal,
             iconOn = com.adamglin.PhosphorIcons.Fill.UserSound,
             iconOff = com.adamglin.PhosphorIcons.Regular.UserSound,
             description = stringResource(R.string.acapella),
@@ -3363,7 +3394,40 @@ private fun LyricsStage(
                 .align(Alignment.BottomEnd)
                 .padding(end = 56.dp, bottom = 6.dp),
         )
+
+        // While the voice model is on its way, said so above the two dials:
+        // until it is here they change nothing.
+        if (!sdkPlayback && !optionsOpen && (karaoke > 0f || acapella > 0f)) {
+            VocalsNotice(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 6.dp, bottom = 56.dp),
+            )
+        }
     }
+}
+
+/** Where the voice model is, while it is not ready yet; nothing once it is. */
+@Composable
+private fun VocalsNotice(modifier: Modifier = Modifier) {
+    val state by dev.lelonio.square.playback.stems.Stems.state.collectAsStateWithLifecycle()
+    val progress by dev.lelonio.square.playback.stems.Stems.progress.collectAsStateWithLifecycle()
+    val text = when (state) {
+        dev.lelonio.square.playback.stems.Stems.State.READY -> return
+        dev.lelonio.square.playback.stems.Stems.State.DOWNLOADING ->
+            stringResource(R.string.stems_downloading, (progress * 100).toInt())
+        dev.lelonio.square.playback.stems.Stems.State.FAILED -> stringResource(R.string.stems_failed)
+        else -> stringResource(R.string.stems_loading)
+    }
+    androidx.compose.material3.Text(
+        text = text,
+        color = Color.White,
+        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /**

@@ -702,7 +702,7 @@ private fun GlowGlyphText(
     val glowStep by remember(anim) {
         derivedStateOf { (anim.glow.floatValue.coerceAtLeast(0f) * 20f).roundToInt() }
     }
-    if (glowStep > 0) {
+    if (glowStep > 0 && visualSettings.glowIntensity > 0f) {
         val g = glowStep / 20f
         Text(
             text = text,

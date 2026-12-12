@@ -267,6 +267,10 @@ dependencies {
     implementation(libs.phosphor)
     // The Wrapped's backgrounds are Spotify's own Rive animations.
     implementation(libs.rive)
+    // The neural vocal separation behind the karaoke and the a cappella; see
+    // playback/stems. The model itself is downloaded when first wanted.
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
 
     coreLibraryDesugaring(libs.desugaring)
 }

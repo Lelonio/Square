@@ -21,6 +21,7 @@
     <string name="translation">Перевод</string>
     <string name="pronunciation">Произношение</string>
     <string name="karaoke_on">Караоке %d%%</string>
+    <string name="acapella_on">А капелла %d%%</string>
     <string name="pip_listen">Только звук</string>
     <string name="remove_from_queue">Убрать из очереди</string>
     <string name="credits_none">Авторы неизвестны</string>
@@ -153,6 +154,13 @@
     <string name="reverb">Реверберация</string>
     <string name="eight_d">8D</string>
     <string name="acapella">А капелла</string>
+    <string name="stems_downloading">Загрузка голосовой модели… %1$d%%</string>
+    <string name="stems_loading">Подготовка голосовой модели…</string>
+    <string name="stems_failed">Голосовая модель недоступна</string>
+    <string name="separation">Разделение голоса</string>
+    <string name="separation_quality">Качество (MDX-Net, на GPU)</string>
+    <string name="separation_light">Лёгкий (Spleeter, на процессоре)</string>
+    <string name="separation_note">Для караоке и а капеллы. Модель загружается при первом включении (15 МБ для «Качества», 39 МБ для «Лёгкого»). «Лёгкий» оставляет в голосе часть аккомпанемента, но работает на любом телефоне.</string>
     <string name="sleep_timer">Таймер сна</string>
     <string name="sleep_timer_minutes">%1$d мин</string>
     <string name="sleep_timer_track_end">Конец трека</string>

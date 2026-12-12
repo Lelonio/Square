@@ -1,5 +1,6 @@
 [versions]
 rive = "11.16.3"
+litert = "2.4.2"
 agp = "8.13.2"
 kotlin = "2.3.21"
 composeBom = "2026.06.01"
@@ -13,6 +14,8 @@ ktor = "3.5.2"
 
 [libraries]
 rive = { group = "app.rive", name = "rive-android", version.ref = "rive" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version.ref = "litert" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version = "1.4.1" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.15.0" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version = "1.9.3" }

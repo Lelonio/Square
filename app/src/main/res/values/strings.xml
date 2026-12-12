@@ -25,6 +25,7 @@
     <string name="translation">Translation</string>
     <string name="pronunciation">Pronunciation</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Listen only</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="credits_none">Nobody credited</string>
@@ -157,6 +158,13 @@
     <string name="reverb">Reverb</string>
     <string name="eight_d">8D</string>
     <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Downloading the voice model… %1$d%%</string>
+    <string name="stems_loading">Preparing the voice model…</string>
+    <string name="stems_failed">The voice model is unavailable</string>
+    <string name="separation">Voice separation</string>
+    <string name="separation_quality">Quality (MDX-Net, on the GPU)</string>
+    <string name="separation_light">Light (Spleeter, on the processor)</string>
+    <string name="separation_note">For the karaoke and the a cappella. The model is downloaded the first time either is turned on (15 MB for Quality, 39 MB for Light). Light leaves some of the band in the voice, but runs on any phone.</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">End of track</string>

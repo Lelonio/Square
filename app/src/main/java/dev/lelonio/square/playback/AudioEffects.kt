@@ -72,6 +72,7 @@ object AudioEffects {
         _karaoke.value = wanted
         if (wanted > 0f && _acapella.value > 0f) setAcapella(0f)
         prefs?.edit()?.putFloat(KEY_KARAOKE, wanted)?.commit()
+        if (wanted > 0f) dev.lelonio.square.playback.stems.Stems.want()
     }
 
     private val _acapella = MutableStateFlow(0f)
@@ -90,10 +91,11 @@ object AudioEffects {
         _acapella.value = wanted
         if (wanted > 0f && _karaoke.value > 0f) setKaraoke(0f)
         prefs?.edit()?.putFloat(KEY_ACAPELLA, wanted)?.commit()
+        if (wanted > 0f) dev.lelonio.square.playback.stems.Stems.want()
     }
 
     /**
-     * What CentreExtractor is asked for: the karaoke's amount, or the a
+     * What the separation is asked for: the karaoke's amount, or the a
      * cappella's as a negative one.
      */
     fun vocalAmount(): Float = _acapella.value.takeIf { it > 0f }?.let { -it } ?: _karaoke.value
@@ -120,6 +122,7 @@ object AudioEffects {
         _karaoke.value = store.getFloat(KEY_KARAOKE, 0f)
         _acapella.value = store.getFloat(KEY_ACAPELLA, 0f)
         _eightD.value = store.getFloat(KEY_EIGHT_D, 0f)
+        dev.lelonio.square.playback.stems.Stems.init(context)
         android.util.Log.i(
             "SpotAudio",
             "effects restored: reverb=${_reverb.value} speed=${_speed.value} pitch=${_pitch.value}",

@@ -536,7 +536,10 @@ class AudioOutput {
      */
     fun bufferedMediaLatencyMs(): Long = synchronized(this) {
         val rawMs = bufferedLatencyMs()
-        if (rawMs <= 0L || lightEffects) rawMs else (rawMs * speed).toLong().coerceIn(0L, 1500L)
+        val trackMs = if (rawMs <= 0L || lightEffects) rawMs else (rawMs * speed).toLong().coerceIn(0L, 1500L)
+        // The separator's hold, before the stretcher: media time already.
+        val held = stems?.latencyFrames() ?: 0L
+        trackMs + if (configuredSampleRate > 0) held * 1000L / configuredSampleRate else 0L
     }
 
     // The next writer resets the stretcher before processing this generation.
@@ -548,6 +551,8 @@ class AudioOutput {
     }
 
     private fun flushBuffered(output: AudioTrack, resume: Boolean) {
+        // What the separator holds is ahead of the track: gone with it.
+        stems?.reset()
         runCatching {
             if (output.playState == AudioTrack.PLAYSTATE_PLAYING) output.pause()
             output.flush()
@@ -621,17 +626,112 @@ class AudioOutput {
         }
         if (voice) leaveVoice()
 
+        // Before anything else touches the audio: the vocals are found in the
+        // two channels as recorded, and a stretcher that has resynthesised them
+        // no longer has the same two. The karaoke, or turned round, the a
+        // cappella, by the separation model (see Stems), the music then coming
+        // out about two seconds late.
+        val vocal = AudioEffects.vocalAmount()
+        val separator = separatorFor(vocal, channels)
+        if (separator != null) {
+            val frames = sizeInBytes / 4
+            if (stemsIn.size < frames * 2) stemsIn = ShortArray(frames * 2)
+            data.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(stemsIn, 0, frames * 2)
+            separator.push(stemsIn, frames)
+            // As much out as came in, and more only to come back down to the
+            // separator's target lag: written all at once, a block ready would
+            // hold this thread at the track for two seconds, the separator
+            // meanwhile left without the music it needs for the next one; let
+            // the lag shrink, and the next block late a moment leaves the track
+            // with nothing.
+            val over = separator.latencyFrames() - separator.targetLatencyFrames
+            // Turned off, the music held runs out twice as fast as it comes,
+            // until the separator is empty and let go.
+            val atMost = if (vocal == 0f) frames * 2 else frames + over.coerceIn(0L, frames.toLong()).toInt()
+            drainSeparator(separator, vocal, output, sampleRate, channels, generation, atMost)
+            return
+        }
+        // Until the model is here the music goes on as it is: the player shows
+        // that it is on its way (see VocalsNotice).
+        afterVocals(output, data, sizeInBytes, sampleRate, channels, generation)
+    }
+
+    /**
+     * The separator for this output while the karaoke or the a cappella is on
+     * and the model is here; also while it still holds music after they are
+     * turned off, which goes out as it came in before anything newer.
+     */
+    private fun separatorFor(vocal: Float, channels: Int): dev.lelonio.square.playback.stems.StemSeparator? {
+        val held = stems
+        if (vocal == 0f || channels != 2) {
+            if (held != null && held.latencyFrames() > 0) return held
+            if (held != null) {
+                held.close()
+                stems = null
+            }
+            return null
+        }
+        // Another model chosen in the meantime: this one's let go, the new
+        // one's taken up when it is ready.
+        if (held != null && held.model !== dev.lelonio.square.playback.stems.Stems.current()) {
+            held.close()
+            stems = null
+        } else if (held != null) {
+            return held
+        }
+        dev.lelonio.square.playback.stems.Stems.want()
+        return dev.lelonio.square.playback.stems.Stems.separator()?.also {
+            stems = it
+            android.util.Log.i(TAG, "vocals by the separation model from here")
+        }
+    }
+
+    private fun drainSeparator(
+        separator: dev.lelonio.square.playback.stems.StemSeparator,
+        vocal: Float,
+        output: AudioTrack,
+        sampleRate: Int,
+        channels: Int,
+        generation: Long,
+        atMost: Int,
+    ) {
+        var left = atMost
+        while (left > 0) {
+            val chunk = minOf(STEMS_CHUNK, left)
+            val frames = if (vocal == 0f) {
+                separator.drainDry(stemsOut, chunk)
+            } else {
+                separator.pull(stemsOut, chunk, vocal)
+            }
+            if (frames <= 0) return
+            left -= frames
+            if (stemsBytes.capacity() < frames * 4) {
+                stemsBytes = java.nio.ByteBuffer.allocateDirect(frames * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            }
+            stemsBytes.clear()
+            stemsBytes.asShortBuffer().put(stemsOut, 0, frames * 2)
+            stemsBytes.limit(frames * 4)
+            afterVocals(output, stemsBytes, frames * 4, sampleRate, channels, generation)
+        }
+    }
+
+    @Volatile private var stems: dev.lelonio.square.playback.stems.StemSeparator? = null
+    private var stemsIn = ShortArray(0)
+    private val stemsOut = ShortArray(STEMS_CHUNK * 2)
+    private var stemsBytes: java.nio.ByteBuffer = java.nio.ByteBuffer.allocateDirect(STEMS_CHUNK * 4)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+
+    /** Everything after the vocals: the 8D, then the tempo, the curve, the track. */
+    private fun afterVocals(
+        output: AudioTrack,
+        data: ByteBuffer,
+        sizeInBytes: Int,
+        sampleRate: Int,
+        channels: Int,
+        generation: Long,
+    ) {
         val currentSpeed = speed
         val currentPitch = pitch
-
-        // Before anything else touches the audio: this reads where each sound
-        // sits between the two channels, and a stretcher that has resynthesised
-        // them no longer has the same two channels. See CentreExtractor.
-        // The karaoke, or turned round, the a cappella.
-        val vocal = AudioEffects.vocalAmount()
-        if (vocal != 0f) {
-            vocals.apply(data, sizeInBytes, channels, sampleRate, vocal)
-        }
         eightD.apply(data, sizeInBytes, channels, sampleRate, AudioEffects.eightD.value)
 
         // The platform does it below this app when the light path is chosen, so
@@ -853,8 +953,6 @@ class AudioOutput {
         dev.lelonio.square.backend.spotify.SpotifyDj.setSpeaking(false)
     }
 
-    /** Takes the middle of the stage away; see [CentreExtractor]. */
-    private val vocals = CentreExtractor()
     private val eightD = EightD()
 
     /** The listener's curve for whatever is plugged in; see [Equalizer]. */
@@ -928,6 +1026,8 @@ class AudioOutput {
                 release()
             }
             track = null
+            stems?.close()
+            stems = null
             configuredSampleRate = 0
             configuredChannels = 0
         }
@@ -1061,6 +1161,8 @@ class AudioOutput {
 
         /** Default fade for a track change. */
         const val SKIP_FADE_OUT_MS = 70L
+        /** Frames taken from the separator at a time: a tenth of a second. */
+        const val STEMS_CHUNK = 4410
         const val FADE_STEP_MS = 10L
 
         /** Decay range, in milliseconds: a live room up to a large hall. */

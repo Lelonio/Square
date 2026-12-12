@@ -20,6 +20,7 @@
     <string name="translation">Traduction</string>
     <string name="pronunciation">Prononciation</string>
     <string name="karaoke_on">Karaoké %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Écouter seulement</string>
     <string name="remove_from_queue">Retirer de la file d\'attente</string>
     <string name="credits_none">Aucun crédit</string>
@@ -152,6 +153,13 @@
     <string name="reverb">Réverbération</string>
     <string name="eight_d">8D</string>
     <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Téléchargement du modèle vocal… %1$d%%</string>
+    <string name="stems_loading">Préparation du modèle vocal…</string>
+    <string name="stems_failed">Modèle vocal indisponible</string>
+    <string name="separation">Séparation des voix</string>
+    <string name="separation_quality">Qualité (MDX-Net, sur le GPU)</string>
+    <string name="separation_light">Léger (Spleeter, sur le processeur)</string>
+    <string name="separation_note">Pour le karaoké et l\'a cappella. Le modèle est téléchargé à la première activation (15 Mo pour Qualité, 39 Mo pour Léger). Léger laisse un peu d\'accompagnement dans la voix, mais fonctionne sur tous les téléphones.</string>
     <string name="sleep_timer">Minuteur de mise en veille</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fin du morceau</string>

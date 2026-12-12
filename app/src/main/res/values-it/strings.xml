@@ -15,6 +15,7 @@
     <string name="translation">Traduzione</string>
     <string name="pronunciation">Pronuncia</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Solo audio</string>
     <string name="remove_from_queue">Togli dalla coda</string>
     <string name="credits_none">Nessun credito</string>
@@ -142,6 +143,13 @@
     <string name="reverb">Riverbero</string>
     <string name="eight_d">8D</string>
     <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Scarico il modello delle voci… %1$d%%</string>
+    <string name="stems_loading">Preparo il modello delle voci…</string>
+    <string name="stems_failed">Modello delle voci non disponibile</string>
+    <string name="separation">Separazione delle voci</string>
+    <string name="separation_quality">Qualità (MDX-Net, sulla GPU)</string>
+    <string name="separation_light">Leggera (Spleeter, sul processore)</string>
+    <string name="separation_note">Per karaoke e a cappella. Il modello si scarica la prima volta che li attivi (15 MB per Qualità, 39 MB per Leggera). Leggera lascia un po\' di base nella voce, ma gira su qualsiasi telefono.</string>
     <string name="sleep_timer">Timer di spegnimento</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fine del brano</string>

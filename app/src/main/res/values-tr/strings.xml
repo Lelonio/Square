@@ -19,6 +19,7 @@
     <string name="translation">Çeviri</string>
     <string name="pronunciation">Telaffuz</string>
     <string name="karaoke_on">Karaoke %%%d</string>
+    <string name="acapella_on">A cappella %%%d</string>
     <string name="pip_listen">Yalnızca ses</string>
     <string name="remove_from_queue">Sıradan çıkar</string>
     <string name="credits_none">Kayıt yok</string>
@@ -151,6 +152,13 @@
     <string name="reverb">Yankı</string>
     <string name="eight_d">8D</string>
     <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Ses modeli indiriliyor… %%%1$d</string>
+    <string name="stems_loading">Ses modeli hazırlanıyor…</string>
+    <string name="stems_failed">Ses modeli kullanılamıyor</string>
+    <string name="separation">Ses ayırma</string>
+    <string name="separation_quality">Kalite (MDX-Net, GPU\'da)</string>
+    <string name="separation_light">Hafif (Spleeter, işlemcide)</string>
+    <string name="separation_note">Karaoke ve a cappella için. Model ilk açılışta indirilir (Kalite için 15 MB, Hafif için 39 MB). Hafif, seste biraz müzik bırakır ama her telefonda çalışır.</string>
     <string name="sleep_timer">Uyku zamanlayıcı</string>
     <string name="sleep_timer_minutes">%1$d dk</string>
     <string name="sleep_timer_track_end">Parça sonu</string>

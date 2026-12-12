@@ -15,6 +15,7 @@
     <string name="translation">번역</string>
     <string name="pronunciation">발음</string>
     <string name="karaoke_on">노래방 %d%%</string>
+    <string name="acapella_on">아카펠라 %d%%</string>
     <string name="pip_listen">듣기만 하기</string>
     <string name="remove_from_queue">대기열에서 삭제</string>
     <string name="credits_none">등록된 참여자 없음</string>
@@ -137,6 +138,13 @@
     <string name="reverb">리버브</string>
     <string name="eight_d">8D</string>
     <string name="acapella">아카펠라</string>
+    <string name="stems_downloading">보컬 모델 다운로드 중… %1$d%%</string>
+    <string name="stems_loading">보컬 모델 준비 중…</string>
+    <string name="stems_failed">보컬 모델을 사용할 수 없음</string>
+    <string name="separation">보컬 분리</string>
+    <string name="separation_quality">고품질 (MDX-Net, GPU)</string>
+    <string name="separation_light">가벼움 (Spleeter, 프로세서)</string>
+    <string name="separation_note">노래방과 아카펠라용. 처음 켤 때 모델을 내려받습니다 (고품질 15MB, 가벼움 39MB). 가벼움은 목소리에 반주가 조금 남지만 모든 휴대전화에서 작동합니다.</string>
     <string name="sleep_timer">취침 타이머</string>
     <string name="sleep_timer_minutes">%1$d분</string>
     <string name="sleep_timer_track_end">곡이 끝날 때</string>
