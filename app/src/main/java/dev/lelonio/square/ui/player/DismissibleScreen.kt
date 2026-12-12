@@ -10,8 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -25,13 +27,10 @@ import androidx.compose.ui.unit.dp
  * bar, closed the player instead. The screen provides the gesture as
  * [LocalDismissDrag]; the cover (see [CoverGestures]) is what applies it.
  *
- * A gesture, not a transform: the screen does not follow the finger. It used to
- * — it slid, shrank and faded with the drag — but the player is already a sheet
- * that animates itself into the now-playing bar, so a second, different
- * displacement of the same content on the same axis meant a downward drag pulled
- * the whole screen around before anything committed. Once the drag passes the
- * threshold this hands over to that one animation, which is the only thing that
- * should be moving the player.
+ * The screen follows the finger, by way of [LocalSheetDrag]: not by moving
+ * anything here, which used to mean a second displacement on top of the sheet's
+ * own, but by handing the drag to the one value the sheet is drawn from. Where
+ * there is no such sheet, passing a threshold calls [onDismiss].
  */
 @Composable
 fun DismissibleScreen(
@@ -44,6 +43,7 @@ fun DismissibleScreen(
 
     val threshold = with(density) { DISMISS_THRESHOLD.toPx() }
     val dismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    val sheet by androidx.compose.runtime.rememberUpdatedState(LocalSheetDrag.current)
 
     // Plain vars in a remembered holder rather than state: nothing recomposes on
     // them, they only have to survive between drag events.
@@ -70,13 +70,38 @@ fun DismissibleScreen(
 
     val dragToDismiss = remember {
         Modifier.pointerInput(Unit) {
+            // Fed the distance added up rather than where the finger is: the
+            // pane this sits on moves with the drag, so positions measured on
+            // it would not say how fast the finger went.
+            val velocity = VelocityTracker()
+            var travelled = 0f
+            var held: SheetDrag? = null
+
+            fun letGo(speed: Float) {
+                held?.release?.invoke(speed)
+                held = null
+                reset()
+            }
+
             detectVerticalDragGestures(
-                onDragStart = { reset() },
-                onDragEnd = { reset() },
-                onDragCancel = { reset() },
+                onDragStart = {
+                    reset()
+                    velocity.resetTracking()
+                    travelled = 0f
+                },
+                onDragEnd = { letGo(velocity.calculateVelocity().y) },
+                onDragCancel = { letGo(0f) },
             ) { change, amount ->
                 change.consume()
-                drag(amount)
+                val target = sheet
+                if (target == null) {
+                    drag(amount)
+                } else if (!lock.value) {
+                    held = target
+                    travelled += amount
+                    velocity.addPosition(change.uptimeMillis, Offset(0f, travelled))
+                    target.by(amount)
+                }
             }
         }
     }
@@ -88,6 +113,17 @@ fun DismissibleScreen(
         ) { content() }
     }
 }
+
+/** A sheet that can be pulled by hand. */
+class SheetDrag(
+    /** Moved by this many pixels, downwards positive. */
+    val by: (Float) -> Unit,
+    /** Let go at this speed, in pixels a second, downwards positive. */
+    val release: (Float) -> Unit,
+)
+
+/** The sheet this screen is on, where it is on one that follows the finger. */
+val LocalSheetDrag = staticCompositionLocalOf<SheetDrag?> { null }
 
 /**
  * The drag that closes the screen, for the one place it belongs: the cover.

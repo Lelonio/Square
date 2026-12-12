@@ -3287,6 +3287,46 @@ fun SquareApp(
                     }
                 }
 
+                // The player pulled down by hand, from its cover: the drag moves
+                // the same value the pill's pull up does; see DismissibleScreen.
+                val sheetTravelPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    (
+                        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp -
+                            MiniPlayerHeight
+                        ).toPx()
+                }
+                val sheetDrag = remember(expand, sheetTravelPx) {
+                    dev.lelonio.square.ui.player.SheetDrag(
+                        by = { delta ->
+                            scope.launch {
+                                // Never quite shut while held: at nothing the
+                                // sheet is taken away, and the finger with it.
+                                expand.snapTo(
+                                    (expand.value - delta / sheetTravelPx).coerceIn(0.002f, 1f),
+                                )
+                            }
+                        },
+                        release = { velocity ->
+                            scope.launch {
+                                val target = when {
+                                    velocity > 800f -> 0f
+                                    velocity < -800f -> 1f
+                                    expand.value < 0.8f -> 0f
+                                    else -> 1f
+                                }
+                                // On at the speed the finger had, up to a
+                                // limit: a flick must not fling it off its mark.
+                                expand.animateTo(
+                                    target,
+                                    expandSpec,
+                                    initialVelocity =
+                                        (-velocity / sheetTravelPx).coerceIn(-4f, 4f),
+                                )
+                            }
+                        },
+                    )
+                }
+
                 if (playback.hasItem && chrome > 0.01f) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {
                     NowPlayingSheet(
@@ -3361,6 +3401,7 @@ fun SquareApp(
                           // one that buys the most. Off leaves the film every
                           // pane falls back to, not a hole.
                           androidx.compose.runtime.CompositionLocalProvider(
+                              dev.lelonio.square.ui.player.LocalSheetDrag provides sheetDrag,
                               dev.lelonio.square.ui.player.LocalGlassEnabled provides
                                   (glassConfig.playerEnabled &&
                                       dev.lelonio.square.ui.player.LocalGlassEnabled.current),
