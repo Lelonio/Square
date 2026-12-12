@@ -176,6 +176,13 @@ def main():
     destinations = [{"chat_id": channel}, {"chat_id": group}]
     if thread:
         destinations[1]["message_thread_id"] = int(thread)
+    # A beta goes to the testers alone: the group's beta testing topic, not
+    # the channel everyone follows.
+    if release.get("prerelease"):
+        beta_thread = os.environ.get("TELEGRAM_BETA_THREAD_ID", "").strip()
+        if not beta_thread:
+            raise ValueError("Set the TELEGRAM_BETA_THREAD_ID repository variable to announce a beta")
+        destinations = [{"chat_id": group, "message_thread_id": int(beta_thread)}]
     if os.environ.get("DRY_RUN", "false").lower() == "true":
         print(json.dumps({"destinations": destinations, "notes": notes,
                           "apks": [a["name"] for a, _ in assets]}, indent=2, ensure_ascii=False))
@@ -187,12 +194,12 @@ def main():
     if edits:
         ids = json.loads(edits)
         if len(notes) != 1 or len(ids) != len(destinations):
-            raise ValueError('Editing requires one notes message and an ID for each destination')
+            raise ValueError(f'Editing requires one notes message and an ID for each of the {len(destinations)} destinations')
         for destination, message_id in zip(destinations, ids):
             telegram(token, 'editMessageText', {'chat_id': destination['chat_id'],
                      'message_id': int(message_id), **notes[0],
                      'link_preview_options': {'is_disabled': True}})
-        print('Updated release-note formatting in both destinations; APKs unchanged.')
+        print(f'Updated release-note formatting in {len(destinations)} destinations; APKs unchanged.')
         return
     # Download and validate every attachment before publishing anything.
     with tempfile.TemporaryDirectory() as tmp:
@@ -211,7 +218,7 @@ def main():
                 print(f"Notes message ID for {destination['chat_id']}: {sent['message_id']}")
             for path, label in files:
                 telegram(token, "sendDocument", {**destination, "caption": label}, file=path)
-    print(f"Published {release['tag_name']} notes and {len(files)} APKs to both Telegram destinations.")
+    print(f"Published {release['tag_name']} notes and {len(files)} APKs to {len(destinations)} Telegram destinations.")
 
 
 if __name__ == "__main__":
