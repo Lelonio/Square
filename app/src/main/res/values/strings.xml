@@ -369,6 +369,7 @@
     <string name="settings_group_setup_summary">Web API and the setup guide</string>
     <string name="settings_group_downloads_summary">How songs are downloaded</string>
     <string name="settings_group_cleanup_summary">Clear saved lists and temporary files</string>
+    <string name="settings_group_hidden_folders_summary">Keep folders out of your local files</string>
     <string name="settings_group_language_summary">The language the app speaks</string>
     <string name="settings_group_appearance_summary">Bar and font</string>
     <string name="settings_group_system_summary">Permissions, battery and links</string>
@@ -755,6 +756,12 @@
     <string name="lyrics_folder_choose">Choose your music folder</string>
     <string name="lyrics_folder_forget">Forget the folder</string>
     <string name="lyrics_folder_note">Square shows an .lrc file with the same name as the song beside it, like song.mp3 and song.lrc. From Android 13 it needs to be shown the folder your music is in. Lyrics written into the song’s tags are read without it.</string>
+    <string name="hidden_folders_title">Hidden folders</string>
+    <string name="hidden_folders_add">Hide a folder</string>
+    <string name="hidden_folders_remove">Show this folder again</string>
+    <string name="hidden_folders_unusable">That folder is not on this phone’s storage</string>
+    <string name="hidden_folders_from_storage">Android does not say where that folder is from Downloads. Open the picker’s menu, choose the phone’s storage, and pick it inside the Download folder.</string>
+    <string name="hidden_folders_note">Songs in a hidden folder, and in the folders inside it, are left out of your local files, like voice notes or another app’s sounds. Nothing is deleted.</string>
     <string name="stream_quality">Stream quality</string>
     <string name="stream_downloaded">playing from your download</string>
     <string name="stream_quality_lossless">Lossless</string>

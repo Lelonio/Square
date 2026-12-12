@@ -2615,6 +2615,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.preferences.backend.drop(1).collect { reload() }
         }
 
+        // A folder hidden or shown again in the settings: the files of a
+        // Spotify playlist's local entries matched in it are let go of, and the
+        // phone's songs are read anew, with the Local files page if it is the
+        // one open.
+        viewModelScope.launch {
+            container.preferences.hiddenFolders.drop(1).collect { hidden ->
+                dev.lelonio.square.data.LocalFileBindings.forget { path -> LocalLibrary.isHidden(path, hidden) }
+                onLocalPermissionAnswered()
+            }
+        }
+
         if (container.activeBackend.id != BackendId.SPOTIFY) {
             // No engine to authenticate, so nothing to send the service.
             //
