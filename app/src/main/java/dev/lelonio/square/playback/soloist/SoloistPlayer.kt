@@ -198,6 +198,9 @@ class SoloistPlayer(
     private var heldPosition: SoloistEngine.Anchor? = null
     private var heldAt = 0L
 
+    /** [heldAt] on the clock libpulse's words are timed on; see [crossfade]. */
+    private var heldElapsed = 0L
+
     private fun hold(play: Boolean?, positionMs: Long?) {
         val now = System.currentTimeMillis()
         if (play != null) heldPlay = play
@@ -207,6 +210,7 @@ class SoloistPlayer(
         val playing = (heldPlay ?: wantPlay) && !awaitingSong()
         heldPosition = SoloistEngine.Anchor(position, now, if (playing) 1.0 else 0.0)
         heldAt = now
+        heldElapsed = android.os.SystemClock.elapsedRealtime()
     }
 
     /** Lets go of what was held once Soloist agrees, or after a while regardless. */
@@ -250,8 +254,13 @@ class SoloistPlayer(
                 // said it began: its time runs from here, as the engine has
                 // put it already (see SoloistEngine.audioBegan), from the
                 // moment libpulse said it rather than from this later one.
-                android.util.Log.i("SoloistPlayer", "new song heard in the dissolve (libpulse ahead ${SoloistAudio.aheadMs} ms)")
-                unfreeze()
+                // Shown once that music is out of the speaker, not as it
+                // reaches Square: the output's own length after it.
+                dissolveAt = SoloistAudio.playedMs()
+                dissolveSince = android.os.SystemClock.elapsedRealtime()
+                android.util.Log.i("SoloistPlayer", "new song in the dissolve (libpulse ahead ${SoloistAudio.aheadMs} ms)")
+                main.removeCallbacks(dissolveHeard)
+                main.post(dissolveHeard)
             }
         }
         bindEffects()
@@ -307,43 +316,78 @@ class SoloistPlayer(
     /** The send waiting for Soloist to sign in; see [send]. */
     private var waitingToSend: kotlinx.coroutines.Job? = null
 
-    /** When this player last told Soloist to change song or place; see [holdUntilHeard]. */
-    private var commandedAt = 0L
-
-    /** The song Soloist moved on to by itself, and the music that has to go out before it is heard. */
+    /**
+     * The song Soloist moved on to, held off the screen until it is heard,
+     * and where it begins on the music (Square's music clock, as
+     * [SoloistAudio.audiblePlayedMs] counts it).
+     */
     private var heldSong: String? = null
     private var heardAtAudio = 0.0
     private var heldSince = 0L
 
+    /** Where on the music the song a dissolve leads into begins; see [dissolveHeard]. */
+    private var dissolveAt = 0.0
+    private var dissolveSince = 0L
+
+    private val dissolveHeard = object : Runnable {
+        override fun run() {
+            if (frozen == null) return
+            // A flush since (a skip in the dissolve): what was still to come
+            // out went with it.
+            if (SoloistAudio.audiblePlayedMs() < dissolveAt && SoloistAudio.flushedAt <= dissolveSince) {
+                main.postDelayed(this, 20)
+                return
+            }
+            unfreeze()
+        }
+    }
+
     private val heardYet = object : Runnable {
         override fun run() {
             if (heldSong == null) return
-            // A flush after the hold began: a skip, heard at once.
-            val skippedSince = SoloistAudio.flushedAt >= heldSince
-            if (!skippedSince && SoloistAudio.playedMs() < heardAtAudio && frozen != null) {
-                main.postDelayed(this, 40)
+            // A flush after the hold began: what was still to be heard went
+            // with it, and the new song is what goes out now.
+            val flushed = SoloistAudio.flushedAt >= heldSince
+            if (!flushed && SoloistAudio.audiblePlayedMs() < heardAtAudio && frozen != null) {
+                main.postDelayed(this, 20)
                 return
             }
-            android.util.Log.i("SoloistPlayer", "$heldSong heard now (libpulse ahead ${SoloistAudio.aheadMs} ms)")
+            android.util.Log.i(
+                "SoloistPlayer",
+                "$heldSong heard ${if (flushed) "after a flush" else "on time"}, " +
+                    "${(SoloistAudio.audiblePlayedMs() - heardAtAudio).toLong()} ms after its start",
+            )
             heldSong = null
             unfreeze()
         }
     }
 
     /**
-     * A song Soloist moved on to by itself is announced when it decodes it,
-     * with seconds of the last one still ahead in libpulse (kept for the
-     * dissolves): shown at once, the title, the time and the lyrics ran that
-     * far ahead of the music. The old song stays on screen until its music
-     * has gone out, and the new one starts from nothing then.
+     * One rule for every change of song Soloist makes, however it came about
+     * (a song run into, a skip here or on another device, Spotify's app):
+     * the new song is shown once its music is heard.
+     *
+     * Soloist reckons its place on the music libpulse has handed on to Square,
+     * as measured: playing on, its place and the music received move together.
+     * So any word of Soloist's on a song (a place, at a moment) says where on
+     * the music that song begins: what had been received at that moment, less
+     * the place. A song announced with nothing of it heard yet is held until
+     * the music heard reaches its start, which is the length of Square's own
+     * output, a fraction of a second; one whose start has gone out already is
+     * shown at once. The anchor is left as Soloist gave it: the lyrics run from
+     * the same start.
+     *
+     * Before, the wait was guessed from what libpulse still held ahead, as if
+     * all of it were the old song's: with a dissolve to make it holds seconds
+     * of the new one, and the player showed the old song over the new one's
+     * music for that long, the new one's lyrics as far behind.
      */
     private fun holdUntilHeard(was: SoloistEngine.State, next: SoloistEngine.State) {
         if (heldSong != null && next.uri == heldSong) {
-            // Soloist's word on the song meanwhile, whatever it is (0, or the
-            // cue point an automix brings it in at): reckoned from when
-            // Soloist started it, which is the old song's buffer ahead of
-            // when it is heard. Where the song is when it is heard.
-            next.anchor?.let { it.audioAtMs = maxOf(it.audioAtMs, heardAtAudio) }
+            // A later word on the song held: its start where that puts it.
+            next.anchor?.takeIf { it.speed != 0.0 && next.anchorUri == heldSong }?.let {
+                heardAtAudio = it.audioAtMs - it.positionMs
+            }
             return
         }
         if (heldSong != null) {
@@ -351,50 +395,34 @@ class SoloistPlayer(
             main.removeCallbacks(heardYet)
             unfreeze()
         }
-        // Not after a flush: that was a skip, from wherever it came (a Jam's
-        // guest, the Spotify app, another device), and the new song is heard
-        // at once. Held as if the old song still had its buffer to play, the
-        // player showed the old song over the new one's music for seconds.
-        val skipped = android.os.SystemClock.elapsedRealtime() - SoloistAudio.flushedAt < 2_000
-        val natural = local == null && frozen == null && was.playing && was.song != null &&
-            next.song != null && next.uri != was.uri && next.trackSerial != was.trackSerial &&
-            System.currentTimeMillis() - commandedAt > 3_000 && !skipped
-        if (!natural) return
-        val anchor = was.anchor ?: return
-        if (was.durationMs <= 0) return
-        // What libpulse still holds is what is still to be heard before the
-        // new song: more exact than the old song's length, which Soloist's
-        // own crossfade (an account setting) cuts short, and which does not
-        // know how much Soloist wrote ahead.
-        val byLength = was.durationMs - anchor.now()
-        val held = SoloistAudio.aheadMs.toLong()
-        // But never more than the old song has left by where it is heard:
-        // with a dissolve to make libpulse reads seconds ahead, and once the
-        // old song has run out what it holds is the new one. Taken whole, the
-        // player stayed on the old song for those seconds of the new one's
-        // music, and the new one's time and lyrics started that far behind.
-        val left = if (held > 0) minOf(held, byLength) else byLength
-        // Announced with more of the old song left than libpulse holds: not
-        // its end but a skip from elsewhere (the account's other device),
-        // whose flush comes a moment after. Held, the player showed the old
-        // song over the new one's music for all libpulse held, and the new
-        // one's lyrics started that far behind.
-        if (held > 0 && byLength > held + NATURAL_END_SLACK_MS) return
-        if (left !in 150..15_000) return
-        android.util.Log.i("SoloistPlayer", "${next.uri} announced with $left ms still to play before it ($byLength ms of the last song by its length): held until heard")
+        val changed = local == null && skipping == null && frozen == null &&
+            was.song != null && next.song != null && next.uri != was.uri && next.trackSerial != was.trackSerial
+        if (!changed) return
+        val anchor = next.anchor ?: return
+        if (anchor.speed == 0.0) return
+        val start = anchor.audioAtMs - anchor.positionMs
+        val wait = start - SoloistAudio.audiblePlayedMs()
+        // The old song by its own place, for the record: the two should agree.
+        val oldLeft = was.anchor?.takeIf { was.durationMs > 0 }?.let { was.durationMs - it.now() }
+        android.util.Log.i(
+            "SoloistPlayer",
+            "${next.uri} begins on the music in ${wait.toLong()} ms" +
+                (oldLeft?.let { " (the last song has $it ms left by its place)" } ?: ""),
+        )
+        if (wait < HELD_MIN_MS || wait > HELD_MAX_MS) return
         heldSong = next.uri
         heldSince = android.os.SystemClock.elapsedRealtime()
-        heardAtAudio = SoloistAudio.playedMs() + left
-        next.anchor?.let { it.audioAtMs = maxOf(it.audioAtMs, heardAtAudio) }
+        heardAtAudio = start
         frozen = was
         main.removeCallbacks(thaw)
-        main.postDelayed(thaw, (left / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong() + 3_000)
+        main.postDelayed(thaw, (wait / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong() + 2_000)
         main.removeCallbacks(heardYet)
         main.post(heardYet)
     }
 
     private fun follow(next: SoloistEngine.State) {
         val was = state
+        if (was.playing && !next.playing && next.status != "buffering") SoloistAudio.corkWasPause()
         holdUntilHeard(was, next)
         state = next
         // Smart shuffle turned on from elsewhere (Spotify's app, or kept by
@@ -911,8 +939,11 @@ class SoloistPlayer(
             !dev.lelonio.square.playback.Mixes.offHere(context, contextUri)
         // A playlist's page sorted its way: the playlist itself, with the
         // sort in Spotify's words, as Spotify's app sends it; see ContextSort.
+        // Asked for a queue put back as well (its songs marked as the
+        // context's own, in order): without it the playlist went on in its own
+        // order after a restart, not in the one it had been playing in.
         val sorting = contextUri?.takeIf { uri ->
-            !asContext && items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }
+            (asContext || items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }) && !keepSmart
         }?.let(ContextSort::of)
         val position = localPosition
         val paused = !wantPlay
@@ -933,7 +964,6 @@ class SoloistPlayer(
         val djQueue = contextUri == dev.lelonio.square.data.Catalog.DJ_URI
         val dj = djQueue && index == 0 && localPosition == 0L
         sentUri = current.mediaId
-        commandedAt = now
         SoloistEngine.listSource = contextUri
         sentContext = when {
             (asContext && !djQueue) || dj -> contextUri
@@ -959,21 +989,16 @@ class SoloistPlayer(
             if (gather > 0) kotlinx.coroutines.delay(gather)
             if (dj) {
                 SoloistEngine.playDj(paused)
-            } else if (asContext && !djQueue) {
-                // The whole context, as far as it goes, so the songs before
-                // the one picked are there too.
+            } else if (asContext && keepSmart && !djQueue) {
+                // Smart shuffle: the context with its songs, mixed up, as the
+                // context's pages; see mixedUp.
                 val from = (index - CONTEXT_PAGE / 2).coerceAtLeast(0)
                 val ordered = items.subList(from, minOf(items.size, from + CONTEXT_PAGE)).map { it.mediaId }
-                // Mixed up for smart shuffle, which orders the same songs in
-                // the same order the same way every time; see mixedUp.
-                val page = if (keepSmart) mixedUp(ordered, current.mediaId) else ordered
-                val at = if (keepSmart) page.indexOf(current.mediaId).coerceAtLeast(0) else index - from
+                val page = mixedUp(ordered, current.mediaId)
+                val at = page.indexOf(current.mediaId).coerceAtLeast(0)
                 val sent = SoloistEngine.playContext(contextUri!!, page, at, position, paused)
                 if (sent && paused) seekWhilePaused(position)
-                // The context's own songs next, as in Spotify's app: nothing
-                // left of a list of Square's own ahead of them.
-                if (sent && !keepSmart) SoloistEngine.dropOwnLeftovers(current.mediaId)
-                if (sent && keepSmart) {
+                if (sent) {
                     // The play sets shuffle off; smart shuffle again once
                     // Soloist has the context open.
                     val until = System.currentTimeMillis() + 5_000
@@ -983,14 +1008,17 @@ class SoloistPlayer(
                     kotlinx.coroutines.delay(500)
                     SoloistEngine.setShuffleMode(true, true)
                 }
-            } else if (sorting != null) {
-                // Under the playlist's name after all, with the order named:
-                // Soloist sorts it as the page does.
-                val from = (index - LIST_BEFORE).coerceAtLeast(0)
-                val window = items.subList(from, minOf(items.size, index + LIST_PAGE)).map { it.mediaId }
-                val sent = SoloistEngine.playContext(contextUri!!, window, index - from, position, paused, sorting)
+            } else if ((asContext && !djQueue) || sorting != null) {
+                // The context as Spotify's app sends it: Soloist resolves it
+                // whole, in the order the page shows; see playSpotifyContext.
+                // The context's own songs next, as in Spotify's app: nothing
+                // left of a list of Square's own ahead of them. Taken out
+                // before the play, from what plays now: the queue set again
+                // after it had Soloist build the context's songs anew, in the
+                // playlist's own order rather than the one asked for.
+                SoloistEngine.dropOwnLeftovers(null)
+                val sent = SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused, sorting)
                 if (sent && paused) seekWhilePaused(position)
-                if (sent) SoloistEngine.dropOwnLeftovers(current.mediaId)
             } else {
                 // A list of Square's own (picked from the queue, a search, a
                 // page sorted in a way Spotify has no name for). Soloist no
@@ -1054,24 +1082,31 @@ class SoloistPlayer(
      * pause long enough for that to have happened: before it the output still
      * holds the music and carries on from the very sample.
      */
-    private fun backToHeard() {
-        val paused = pausedHeard ?: return
+    private fun backToHeard(): Long? {
+        val paused = pausedHeard ?: return null
         pausedHeard = null
         val engine = SoloistEngine.state.value
-        if (engine.trackSerial != paused.serial || engine.playing) return
-        if (android.os.SystemClock.elapsedRealtime() - paused.atMs < BACK_TO_HEARD_AFTER_MS) return
-        val soloistAt = engine.anchor?.positionMs ?: return
+        if (engine.trackSerial != paused.serial || engine.playing) return null
+        if (android.os.SystemClock.elapsedRealtime() - paused.atMs < BACK_TO_HEARD_AFTER_MS) return null
+        val soloistAt = engine.anchor?.positionMs ?: return null
         android.util.Log.i("SoloistPlayer", "back to heard: Soloist at $soloistAt ms, heard ${paused.positionMs} ms")
-        if (soloistAt - paused.positionMs < BACK_TO_HEARD_MIN_MS) return
+        if (soloistAt - paused.positionMs < BACK_TO_HEARD_MIN_MS) return null
         // Further on than libpulse held at the pause: not the buffer Soloist
         // wrote ahead but a seek made meanwhile (from another device, the
         // Spotify app), which is where the listener wants to be.
-        if (soloistAt - paused.positionMs > paused.aheadMs + BACK_TO_HEARD_SLACK_MS) return
-        SoloistEngine.seek(paused.positionMs)
+        if (soloistAt - paused.positionMs > paused.aheadMs + BACK_TO_HEARD_SLACK_MS) return null
+        // Sent after the play, by the caller: a seek sent to Soloist paused
+        // was said by Soloist (its next word had the place asked for) but at
+        // times not done, the music going on from where Soloist had paused,
+        // the seconds Square had not played yet lost with the crossfade
+        // reckoned on them.
         hold(null, paused.positionMs)
+        return paused.positionMs
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        var backTo: Long? = null
+        if (playWhenReady) stoppedAt = 0L
         // The other device's play and pause, while it is the one playing.
         if (toRemote(if (playWhenReady) "play" else "pause") { id ->
                 if (playWhenReady) dev.lelonio.square.data.RemoteConnect.play(id)
@@ -1083,6 +1118,7 @@ class SoloistPlayer(
             return done()
         }
         if (playWhenReady) focus.requestFocus() else focus.abandonFocus()
+        if (!playWhenReady) SoloistAudio.pauseAskedAt = android.os.SystemClock.elapsedRealtime()
         if (playWhenReady) stoppedForOther = false
         if (!playWhenReady) {
             // Where the listener stopped hearing it, for the play that follows.
@@ -1101,7 +1137,7 @@ class SoloistPlayer(
             unfreeze()
             SoloistAudio.pauseNow()
         } else if (local == null && state.song != null) {
-            backToHeard()
+            backTo = backToHeard()
             SoloistAudio.resumeNow()
         }
         if (local == null) hold(playWhenReady, null)
@@ -1115,6 +1151,7 @@ class SoloistPlayer(
             }
         } else if (playWhenReady) {
             SoloistEngine.resume()
+            backTo?.let(SoloistEngine::seek)
         } else {
             SoloistEngine.pause()
         }
@@ -1172,7 +1209,6 @@ class SoloistPlayer(
             // Within a run of skips the list shown is the one they began on.
             skipping != null -> skipTo(mediaItemIndex, target)
             mediaItemIndex == current -> {
-                commandedAt = System.currentTimeMillis()
                 hold(null, target)
                 SoloistEngine.seek(target)
                 invalidateState()
@@ -1221,7 +1257,6 @@ class SoloistPlayer(
         skipping = Skip(items, base, index, item.mediaId)
         main.removeCallbacks(skipExpired)
         main.postDelayed(skipExpired, SKIP_SHOWN_MS)
-        commandedAt = now
         awaitSince = now
         awaitSerial = state.trackSerial
         if (run == null) {
@@ -1483,7 +1518,24 @@ class SoloistPlayer(
             return
         }
         if (!wantSmart) {
-            thread { if (!SoloistEngine.setShuffleMode(false, false)) SoloistEngine.setShuffle(false) }
+            // Out of smart shuffle on a context of Spotify's: the context sent
+            // again as Spotify's app sends it, from where it is. Smart shuffle
+            // had it played with its songs mixed up as its pages, and with
+            // shuffle merely turned off Soloist put them back in that order,
+            // not the playlist's.
+            val context = state.contextUri?.takeIf { !ownList && it.startsWith("spotify:") }
+            val current = currentMediaItem?.mediaId
+            val position = currentPosition
+            val paused = !wantPlay
+            thread {
+                if (context != null && current != null) {
+                    SoloistEngine.dropOwnLeftovers(null)
+                    val sent = SoloistEngine.playSpotifyContext(context, current, position, paused, ContextSort.of(context))
+                    if (sent && paused) kotlinx.coroutines.runBlocking { seekWhilePaused(position) }
+                    if (sent) return@thread
+                }
+                if (!SoloistEngine.setShuffleMode(false, false)) SoloistEngine.setShuffle(false)
+            }
             return
         }
         val shown = showing().map { it.mediaId }.filter { it.startsWith("spotify:track:") || it.startsWith("spotify:episode:") }
@@ -1664,15 +1716,36 @@ class SoloistPlayer(
         main.removeCallbacks(dropFlag)
         dropFlag.run()
         unfreeze()
-        output.fadeOutThen(STOP_FADE_MS) { SoloistAudio.pauseNow() }
+        // Not once a newer Soloist player has the music: handed straight
+        // back (a skip off a download), its song would be stopped and
+        // dropped; the output this fade closed is opened again for it.
+        // At a crossfade into a download, Soloist's song goes under the
+        // download's as one song into the next; let go of for a skip, as a
+        // skip goes: over the skip fade, or cut when that is off.
+        val skipFade = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
+        val fade = if (handingAtCrossfade) STOP_FADE_MS else skipFade.toLong().coerceAtLeast(CUT_FADE_MS)
+        handingAtCrossfade = false
+        output.fadeOutThen(fade) {
+            if (built == generation) SoloistAudio.letGoNow() else output.finishTrackChange()
+        }
         // Soloist itself paused a moment later, unless another player has
         // taken over meanwhile (this one released, the pause with it): paused
         // at once, Soloist told the account it was the device playing, and
         // librespot, taking a downloaded song, was made inactive and dropped
         // the song.
         main.postDelayed({ if (!wantPlay) SoloistEngine.pause() }, STOP_PAUSE_DELAY_MS)
+        stoppedAt = android.os.SystemClock.elapsedRealtime()
         return done()
     }
+
+    /** The queue is going to librespot at a crossfade, not a skip; see [handleStop]. */
+    private var handingAtCrossfade = false
+
+    /** When [handleStop] let Soloist go for another player (elapsed realtime), 0 if not. */
+    private var stoppedAt = 0L
+
+    /** Which Soloist player this is, counted from the first; see [handleRelease]. */
+    private val generation = ++built
 
     override fun handleRelease(): ListenableFuture<*> {
         // As in handleStop: no play of this player's may land after it.
@@ -1681,6 +1754,27 @@ class SoloistPlayer(
         output.duck(1f)
         dev.lelonio.square.playback.Mixes.soloistMixing(false)
         main.removeCallbacksAndMessages(null)
+        // The pause handleStop put off still comes, released or not, if
+        // Soloist is then still the account's device and playing: let go of
+        // for a download on librespot, it played on to the end of its song
+        // and into the next, and the account, hearing from it, took the
+        // playback back from librespot (which stopped the download's song).
+        // Not if librespot has taken the playback by then, as it should:
+        // Soloist has stopped itself, and a pause to it now told the account
+        // it was the device playing (#293).
+        if (stoppedAt > 0 && !wantPlay) {
+            val left = (STOP_PAUSE_DELAY_MS - (android.os.SystemClock.elapsedRealtime() - stoppedAt)).coerceAtLeast(0)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                val soloist = SoloistEngine.state.value
+                // Not once another Soloist player has been built: Soloist
+                // playing then is that one's, handed back a song later (a
+                // skip off a download), and the pause stopped it under it.
+                if (built == generation && soloist.active && soloist.playing) {
+                    android.util.Log.i("SoloistPlayer", "let go of, and still the account's device playing: paused")
+                    SoloistEngine.pause()
+                }
+            }, left)
+        }
         scope.cancel()
         return done()
     }
@@ -1697,7 +1791,6 @@ class SoloistPlayer(
      * mid-note.
      */
     private fun afterFadeOut(action: () -> Unit) {
-        commandedAt = System.currentTimeMillis()
         if (!wantPlay) return action()
         val skip = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
         if (skip > 0) {
@@ -1739,6 +1832,13 @@ class SoloistPlayer(
 
     /** The song a blocked crossfade was last logged for; see [crossfade]. */
     private var blockedNoted: Int = -1
+    private var waitNoted: Int = -1
+    private var lastLeft = 0L
+
+    /** Soloist's words on its place since libpulse's last flush; see [crossfade]. */
+    private var flushSeen = 0L
+    private var wordsSinceFlush = 0
+    private var wordSeen: SoloistEngine.Anchor? = null
 
     /**
      * The crossfade between songs that end by themselves. Soloist has none it
@@ -1778,30 +1878,107 @@ class SoloistPlayer(
             // as far ahead of the music as libpulse keeps (more than the
             // crossfade, with a longer skip fade): reached first, Soloist went
             // on to the next song by itself, with no dissolve at all.
-            // As far ahead as libpulse says it holds; what it is set to keep
-            // until it has said.
-            val ahead = SoloistAudio.aheadMs.toLong().takeIf { it > 0 } ?: SoloistEngine.aheadMs(context)
+            // Decided only on what is known to be so: libpulse's word since
+            // the last flush, and a place that is this song's own and heard.
+            // Decided on less (what libpulse held before a seek, the last
+            // song's place a moment after the change), a song was taken to
+            // be past the point of no return and ran out with no dissolve.
+            // A seek asked for counts only once Soloist has done it, which
+            // its flush says: libpulse's words between the two are still the
+            // music before the seek.
+            val seekPending = heldPosition != null && SoloistAudio.flushedAt < heldElapsed
+            val since = maxOf(SoloistAudio.flushedAt, if (heldPosition != null) heldElapsed else 0L)
+            val fresh = !seekPending && SoloistAudio.aheadAt > since && SoloistAudio.aheadMs > 0
+            val ownPlace = heldPosition != null || (state.anchorUri == state.uri && state.heard && !awaitingSong())
+            if (!fresh || !ownPlace) {
+                val near = state.durationMs - (heldPosition?.now() ?: anchor.now()) < cross + 8_000
+                if (near && waitNoted != state.trackSerial) {
+                    waitNoted = state.trackSerial
+                    android.util.Log.i(
+                        "SoloistPlayer",
+                        "crossfade waits: fresh=$fresh (said ${SoloistAudio.aheadAt - since} ms after) heard=${state.heard} " +
+                            "own=${state.anchorUri == state.uri} awaiting=${awaitingSong()} held=${heldPosition != null}",
+                    )
+                }
+                return
+            }
+            // Not only what libpulse held at its last word but what it may
+            // hold by the next look: it lets Soloist fill it in bursts, up to
+            // what it offers, which grows a second each second from a flush
+            // (RING_MS in pulse.c) to the most asked for. Taken from its last
+            // word alone, a burst between two looks put the next song in it
+            // and the dissolve was lost, after every pause near a song's end.
+            val sinceFlush = android.os.SystemClock.elapsedRealtime() - since
+            val most = SoloistEngine.aheadMs(context)
+            val held = SoloistAudio.aheadMs.toLong()
             val speed = AudioEffects.speed.value.coerceAtLeast(0.1f)
             // Where the song is as the listener sees it: just after a seek,
             // Soloist's own word still has the place before it, and the end
             // was found only once Soloist had gone on to the next song.
             val left = state.durationMs - (heldPosition?.now() ?: anchor.now())
-            // Wider just after a seek: Soloist then decodes far faster than
-            // the music plays, filling libpulse again, and reached the end of
-            // the song between two looks (and two of libpulse's reports).
-            val margin = if (android.os.SystemClock.elapsedRealtime() - SoloistAudio.flushedAt < AFTER_SEEK_MS) {
-                CROSSFADE_MARGIN_AFTER_SEEK_MS
-            } else {
-                CROSSFADE_MARGIN_MS
+            // Close to the point, looked at fifty times a second: the skip
+            // goes out as the song has just what libpulse holds left to play,
+            // all of it the dissolve's tail. A quarter of a second apart, it
+            // went out with up to that much more (two seconds more just after
+            // a seek, where the margin had to be wide), and the end of the
+            // song was cut.
+            val watch = if (left - maxOf(held, most) < CROSSFADE_CLOSE_MS + CROSSFADE_JUMP_MS) CROSSFADE_CLOSE_WATCH_MS else CROSSFADE_WATCH_MS
+            if (watch != CROSSFADE_WATCH_MS) {
+                main.removeCallbacks(this)
+                main.postDelayed(this, watch)
             }
-            val due = ahead + margin + (CROSSFADE_WATCH_MS * speed).toLong()
-            if (left > due) return
-            crossfadedFrom = state.trackSerial
-            if (left < ahead) {
-                android.util.Log.i("SoloistPlayer", "crossfade missed: $left ms left, Soloist has the next song already (libpulse ahead $ahead ms)")
+            val offered = (LIBPULSE_RING_MS + sinceFlush + watch).coerceIn(LIBPULSE_RING_MS, most)
+            val ahead = maxOf(held, offered)
+            // Soloist's place after a seek (the listener's, or one back to what
+            // was heard at a play) is to be trusted from its second word on:
+            // its first had the place asked for while its music went on from
+            // further, by up to four seconds, which the next word said, and
+            // the window went by between two looks. Until then the skip goes
+            // out that much sooner: a few seconds of the song's end lost
+            // under the dissolve rather than no dissolve at all.
+            if (SoloistAudio.flushedAt != flushSeen) {
+                flushSeen = SoloistAudio.flushedAt
+                wordsSinceFlush = 0
+                wordSeen = anchor
+            }
+            if (anchor !== wordSeen) {
+                wordSeen = anchor
+                wordsSinceFlush++
+            }
+            val young = android.os.SystemClock.elapsedRealtime() - flushSeen < CROSSFADE_YOUNG_MS && wordsSinceFlush < 2
+            val due = ahead + CROSSFADE_MARGIN_MS + (if (young) CROSSFADE_JUMP_MS else 0) + (watch * speed).toLong()
+            if (lastLeft - left > 600 && lastLeft - left < 30_000) {
+                android.util.Log.i(
+                    "SoloistPlayer",
+                    "crossfade look: the end came ${lastLeft - left} ms nearer in one look " +
+                        "(held=${heldPosition?.now()} anchor=${anchor.now()} pos=${anchor.positionMs} audioAt=${anchor.audioAtMs.toLong()} " +
+                        "audible=${SoloistAudio.audiblePlayedMs().toLong()} played=${SoloistAudio.playedMs().toLong()})",
+                )
+            }
+            if (left > due) {
+                lastLeft = left
                 return
             }
-            android.util.Log.i("SoloistPlayer", "crossfade of $cross ms into the next song, $left ms before the end")
+            crossfadedFrom = state.trackSerial
+            if (left < ahead) {
+                android.util.Log.i("SoloistPlayer", "crossfade missed: $left ms left (last look $lastLeft), Soloist has the next song already (libpulse ahead $ahead ms)")
+                return
+            }
+            // The next song played from a download: librespot's, handed the
+            // list here, at the same well-timed point, rather than Soloist
+            // skipping into it and streaming it. The engine change planned
+            // for it elsewhere (PlaybackService.planEngineChange) hangs on
+            // more than this does, and missed it.
+            state.upcoming.firstOrNull()?.song?.uri?.takeIf(playsElsewhere)?.let { nextUri ->
+                val whole = handOverList(nextUri)
+                if (whole != null) {
+                    android.util.Log.i("SoloistPlayer", "crossfade into a download: $left ms before the end, librespot takes $nextUri")
+                    handingAtCrossfade = true
+                    elsewhere(whole.first, whole.second, 0L, true)
+                    return
+                }
+            }
+            android.util.Log.i("SoloistPlayer", "crossfade of $cross ms into the next song, $left ms before the end (libpulse held $held ms, may hold $ahead)")
             raiseSkipFlag(cross, holdTitle = true)
             SoloistEngine.next()
         }
@@ -1922,6 +2099,8 @@ class SoloistPlayer(
     }
 
     companion object {
+        /** Soloist players built so far; see [generation]. */
+        private var built = 0
         /** How far the music steps back under a voice note or a prompt. */
         private const val DUCK_FACTOR = 0.3f
 
@@ -1939,12 +2118,9 @@ class SoloistPlayer(
             ).build()
         }
 
-        /** Songs sent as a list's pages in one play. */
-        private const val LIST_PAGE = 400
-
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
-        private const val LIST_BEFORE = 100
+        /** Songs of a context sent as its pages for smart shuffle to mix up. */
         private const val CONTEXT_PAGE = 1000
         private const val HOLD_MS = 4000L
 
@@ -1968,13 +2144,24 @@ class SoloistPlayer(
 
         /** How long a song asked for is shown waiting for its music at most; see [awaitingSong]. */
         private const val AWAIT_MAX_MS = 15_000L
+
+        /** Less than this to wait before a song is heard is shown at once; see holdUntilHeard. */
+        private const val HELD_MIN_MS = 30.0
+
+        /** More than this is no song's start Square has the music for; see holdUntilHeard. */
+        private const val HELD_MAX_MS = 15_000.0
         private const val AWAIT_RECHECK_MS = 1_000L
 
         /** Below this a song not heard yet is shown at its start; see [startOf]. */
         private const val SONG_START_MS = 2_000L
 
-        /** How long before Soloist decodes to the end a crossfade is asked for. */
-        private const val CROSSFADE_MARGIN_MS = 300L
+        /**
+         * How long before Soloist decodes to the end a crossfade is asked for.
+         * Wider than the look's own step: each word of Soloist's on its place
+         * moves the reckoned end by up to some 800 ms, and with 300 ms a jump
+         * stepped over the whole window, the song running out undissolved.
+         */
+        private const val CROSSFADE_MARGIN_MS = 1_000L
 
         /** A pause shorter than this is still held in the output; see backToHeard. */
         private const val BACK_TO_HEARD_AFTER_MS = 600L
@@ -1985,11 +2172,10 @@ class SoloistPlayer(
         /** What Soloist may be ahead of the music at a pause beyond what libpulse held; see backToHeard. */
         private const val BACK_TO_HEARD_SLACK_MS = 1_500L
 
-        /** How much more than libpulse holds the old song may have left at its natural end; see holdUntilHeard. */
-        private const val NATURAL_END_SLACK_MS = 3_000L
-
         /** How long Soloist's music fades as another player takes over; see [handleStop]. */
         private const val STOP_FADE_MS = 1_500L
+        /** A cut, with the click taken off it. */
+        private const val CUT_FADE_MS = 30L
         private const val STOP_PAUSE_DELAY_MS = 5_000L
 
         /** How long a queue put back waits for Soloist to sign in; see [preload]. */
@@ -1998,12 +2184,19 @@ class SoloistPlayer(
         /** How long the shuffle mode asked for is shown before Soloist says it; see [askedShuffle]. */
         private const val ASKED_SHOWN_MS = 8_000L
 
-        /** The margin just after a seek; see [crossfade]. */
-        private const val CROSSFADE_MARGIN_AFTER_SEEK_MS = 1_500L
-        private const val AFTER_SEEK_MS = 20_000L
+        /** How far from the skip's point the end is looked for fifty times a second; see [crossfade]. */
+        private const val CROSSFADE_CLOSE_MS = 2_000L
+        private const val CROSSFADE_CLOSE_WATCH_MS = 20L
+
+        /** How long after a flush Soloist's place may still jump, and by how much; see [crossfade]. */
+        private const val CROSSFADE_YOUNG_MS = 4_000L
+        private const val CROSSFADE_JUMP_MS = 4_000L
 
         /** How often the end of the song is looked for. */
         private const val CROSSFADE_WATCH_MS = 250L
+
+        /** libpulse's own ring, what it offers just after a flush; RING_MS in soloist/pulse/pulse.c. */
+        private const val LIBPULSE_RING_MS = 1_500L
 
         private val COMMANDS = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,

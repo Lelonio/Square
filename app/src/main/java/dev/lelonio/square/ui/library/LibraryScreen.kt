@@ -83,10 +83,16 @@ import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberBackdropFreeze
 import com.adamglin.PhosphorIcons
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.PushPin
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowsDownUp
+import com.adamglin.phosphoricons.regular.DotsSixVertical
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.adamglin.phosphoricons.regular.ListBullets
 import com.adamglin.phosphoricons.regular.ChartBar
 import com.adamglin.phosphoricons.regular.Plus
@@ -141,6 +147,11 @@ fun LibraryScreen(
     playlistOrder: List<String>,
     /** URIs the listener pinned to the top; see PinnedPlaylistStore. */
     pinned: List<String> = emptyList(),
+    /** Whether the pinned rows show handles, asked for from a pin's menu. */
+    reorderingPinned: Boolean = false,
+    /** The pinned rows shown, in the order they were dragged into. */
+    onReorderPinned: (List<String>) -> Unit = {},
+    onReorderPinnedDone: () -> Unit = {},
     /** False when the source cannot be written to; see MusicBackend. */
     canEdit: Boolean = false,
     onCreatePlaylist: () -> Unit = {},
@@ -296,6 +307,25 @@ fun LibraryScreen(
                     .distinctBy { it.uri }
             }
 
+            // The pins as they stand during a drag; the rest below them.
+            var pinnedRows by remember(playlists, pinned) {
+                mutableStateOf(playlists.filter { it.uri in pinned })
+            }
+            val rows = if (reorderingPinned) pinnedRows + playlists.filterNot { it.uri in pinned } else playlists
+            val movePin: (Any, Any) -> Unit = { from, to ->
+                val a = pinnedRows.indexOfFirst { "pl_${it.uri}" == from }
+                val b = pinnedRows.indexOfFirst { "pl_${it.uri}" == to }
+                if (a >= 0 && b >= 0) pinnedRows = pinnedRows.toMutableList().apply { add(b, removeAt(a)) }
+            }
+            androidx.activity.compose.BackHandler(enabled = reorderingPinned, onBack = onReorderPinnedDone)
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val gridReorder = rememberReorderableLazyGridState(gridState) { from, to -> movePin(from.key, to.key) }
+            val listReorder = rememberReorderableLazyListState(listState) { from, to -> movePin(from.key, to.key) }
+            val pinDragStarted: () -> Unit = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
+            val pinDragStopped: () -> Unit = { onReorderPinned(pinnedRows.map { it.uri }) }
+
             // The month in music takes the library's place while it is open,
             // and gives it back as it was: the scroll positions and choices
             // above are held outside this.
@@ -419,17 +449,33 @@ fun LibraryScreen(
                             }
                         }
 
-                        items(playlists, key = { "pl_${it.uri}" }) { playlist ->
-                            GridTile(
-                                playlist,
-                                pinned = playlist.uri in pinned,
-                                onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                onLongClick = if (canEdit) {
-                                    { onPlaylistMenu(playlist) }
-                                } else {
-                                    null
-                                },
-                            )
+                        items(rows, key = { "pl_${it.uri}" }) { playlist ->
+                            if (reorderingPinned && playlist.uri in pinned) {
+                                ReorderableItem(gridReorder, key = "pl_${playlist.uri}") { dragging ->
+                                    GridTile(
+                                        playlist,
+                                        pinned = true,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = null,
+                                        lifted = dragging,
+                                        dragHandle = Modifier.draggableHandle(
+                                            onDragStarted = { pinDragStarted() },
+                                            onDragStopped = { pinDragStopped() },
+                                        ),
+                                    )
+                                }
+                            } else {
+                                GridTile(
+                                    playlist,
+                                    pinned = playlist.uri in pinned,
+                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                    onLongClick = if (canEdit) {
+                                        { onPlaylistMenu(playlist) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -476,17 +522,33 @@ fun LibraryScreen(
                             item(key = "artists") { ArtistShelf(artists, onOpenArtist) }
                         }
 
-                        items(playlists, key = { "pl_${it.uri}" }) { playlist ->
-                            ListRow(
-                                playlist,
-                                pinned = playlist.uri in pinned,
-                                onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                onLongClick = if (canEdit) {
-                                    { onPlaylistMenu(playlist) }
-                                } else {
-                                    null
-                                },
-                            )
+                        items(rows, key = { "pl_${it.uri}" }) { playlist ->
+                            if (reorderingPinned && playlist.uri in pinned) {
+                                ReorderableItem(listReorder, key = "pl_${playlist.uri}") { dragging ->
+                                    ListRow(
+                                        playlist,
+                                        pinned = true,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = null,
+                                        lifted = dragging,
+                                        dragHandle = Modifier.draggableHandle(
+                                            onDragStarted = { pinDragStarted() },
+                                            onDragStopped = { pinDragStopped() },
+                                        ),
+                                    )
+                                }
+                            } else {
+                                ListRow(
+                                    playlist,
+                                    pinned = playlist.uri in pinned,
+                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                    onLongClick = if (canEdit) {
+                                        { onPlaylistMenu(playlist) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -529,6 +591,30 @@ fun LibraryScreen(
                         view.descending = descending
                     },
                 )
+            }
+
+            // Done with the pins' handles, above the bars at the bottom.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = reorderingPinned,
+                enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.9f),
+                exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            ) {
+                LiquidButton(
+                    onClick = onReorderPinnedDone,
+                    backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
+                    contentHeight = 44.dp,
+                    contentPadding = 22.dp,
+                ) {
+                    Text(
+                        stringResource(R.string.reorder_done),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Ink,
+                    )
+                }
             }
             }
             }
@@ -712,10 +798,21 @@ private fun GridTile(
     pinned: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    /** Held while dragged, a little larger. */
+    lifted: Boolean = false,
+    /** Where it is held to drag it, while the pins are being reordered. */
+    dragHandle: Modifier? = null,
 ) {
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "tile lift")
     Column(
-        Modifier.pressable(onClick, onLongClick = onLongClick),
+        Modifier
+            .graphicsLayer {
+                scaleX = 1f + 0.04f * lift
+                scaleY = 1f + 0.04f * lift
+            }
+            .pressable(onClick, onLongClick = onLongClick),
     ) {
+        Box {
         Artwork(
             url = playlist.artworkUrl,
             title = playlist.name,
@@ -726,6 +823,22 @@ private fun GridTile(
             corner = 20.dp,
             decodeSize = 220.dp,
         )
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .then(dragHandle)
+                    .padding(8.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                    .padding(8.dp)
+                    .size(18.dp),
+            )
+        }
+        }
         Row(
             Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -747,11 +860,17 @@ private fun ListRow(
     pinned: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    /** Held while dragged, on a card of its own. */
+    lifted: Boolean = false,
+    /** Where it is held to drag it, while the pins are being reordered. */
+    dragHandle: Modifier? = null,
 ) {
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .background(Ink.copy(alpha = 0.08f * lift))
             .pressable(
                 onClick,
                 shape = RoundedCornerShape(16.dp),
@@ -780,6 +899,17 @@ private fun ListRow(
                 .weight(1f),
         )
         if (pinned) PinMark()
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = InkDim,
+                modifier = dragHandle
+                    .padding(start = 4.dp)
+                    .padding(8.dp)
+                    .size(20.dp),
+            )
+        }
     }
 }
 

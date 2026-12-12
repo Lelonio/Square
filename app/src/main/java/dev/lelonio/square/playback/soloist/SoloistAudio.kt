@@ -25,6 +25,29 @@ object SoloistAudio {
     /** How soon after a flush a cork is Soloist changing song rather than pausing. */
     private const val CHANGE_CORK_MS = 3_000L
 
+    /** How long after a pause asked for here a cork is that pause; see 'P'. */
+    private const val PAUSE_ASKED_MS = 2_000L
+
+    /** When a pause was last asked for here (elapsed realtime); see 'P'. */
+    @Volatile
+    var pauseAskedAt = 0L
+
+    /** A cork played through as a change of song, until Soloist says whether it was a pause; see [corkWasPause]. */
+    @Volatile
+    private var corkPlayedOn = false
+
+    /**
+     * Soloist paused after a cork that was played through as a change of song
+     * (a pause from another device, in a dissolve's first seconds): the
+     * output stopped now, as it would have been then.
+     */
+    fun corkWasPause() {
+        if (!corkPlayedOn) return
+        corkPlayedOn = false
+        Log.i(TAG, "the cork played through was a pause")
+        pauseNow()
+    }
+
     private const val TAG = "SoloistAudio"
 
     @Volatile
@@ -108,6 +131,10 @@ object SoloistAudio {
      */
     @Volatile
     var aheadMs: Int = 0
+
+    /** When libpulse last said [aheadMs] (elapsed realtime): after a flush, nothing it said before counts. */
+    @Volatile
+    var aheadAt: Long = 0L
         private set
 
     /** When libpulse last dropped what it held (a skip, a seek), elapsedRealtime. */
@@ -170,6 +197,21 @@ object SoloistAudio {
      * held up behind a full track. Stopped at once instead, as before, the
      * fade took a fifth of a second and a play pressed meanwhile waited for it.
      */
+    /**
+     * Soloist let go of for another player (a download on librespot): the
+     * music it still sends until its own pause, a few seconds later, is
+     * dropped until the next flush. Written to the stopped output, it waited
+     * there, and the queue handed back to Soloist began with a moment of the
+     * song left behind.
+     */
+    @Volatile
+    var letGo = false
+
+    fun letGoNow() {
+        letGo = true
+        pauseNow()
+    }
+
     fun pauseNow() {
         val generation = synchronized(gate) {
             if (stopped) return
@@ -358,6 +400,12 @@ object SoloistAudio {
                     openGap(float && SoloistEngine.skipFlagUp())
                 }
                 'A' -> {
+                    // Let go of for another player: thrown away, not queued
+                    // in the stopped output to be heard when it starts again.
+                    if (letGo) {
+                        input.skipBytes(length)
+                        continue
+                    }
                     if (length > bytes.size) {
                         bytes = ByteArray(length)
                         direct = ByteBuffer.allocateDirect(length)
@@ -406,7 +454,7 @@ object SoloistAudio {
                 // one starts it again: a new stream opening after a change of
                 // song resumes too, and starting a running output faded it to
                 // nothing in the middle of the dissolve.
-                'R' -> { Log.i(TAG, "resume"); resumeNow() }
+                'R' -> { Log.i(TAG, "resume"); corkPlayedOn = false; resumeNow() }
                 // Soloist corks the stream while it loads the next song, a
                 // moment after the change of song's flush. That is no pause: the
                 // song being left is still coming, to be dissolved into the new
@@ -415,9 +463,15 @@ object SoloistAudio {
                 // Only a cork while Soloist is not playing, or not just after a
                 // change of song, stops the output.
                 'P' -> {
-                    val changing = android.os.SystemClock.elapsedRealtime() - flushedAt < CHANGE_CORK_MS
-                    if (changing && SoloistEngine.state.value.playing) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val changing = now - flushedAt < CHANGE_CORK_MS
+                    // A pause asked for here is one, whenever it comes: told
+                    // apart by Soloist's state, which comes after the cork, a
+                    // pause in a dissolve's first seconds was played through.
+                    val asked = now - pauseAskedAt < PAUSE_ASKED_MS
+                    if (changing && !asked && SoloistEngine.state.value.playing) {
                         Log.i(TAG, "pause in a change of song, playing on")
+                        corkPlayedOn = true
                         if (!gapOpen) openGap(false)
                     } else {
                         Log.i(TAG, "pause")
@@ -428,6 +482,9 @@ object SoloistAudio {
                 }
                 'F' -> {
                     Log.i(TAG, "flush")
+                    // Whatever comes after a flush is the music asked for next.
+                    if (letGo) Log.i(TAG, "music taken again after being let go of")
+                    letGo = false
                     // What was ahead is gone, and the points in it with it;
                     // and nothing is ahead any more until libpulse says so.
                     synchronized(speechAt) { speechAt.clear() }
@@ -445,7 +502,10 @@ object SoloistAudio {
                 }
                 'L' -> {
                     val told = ByteArray(length).also { input.readFully(it) }
-                    if (length >= 4) aheadMs = ByteBuffer.wrap(told).order(ByteOrder.LITTLE_ENDIAN).int
+                    if (length >= 4) {
+                        aheadMs = ByteBuffer.wrap(told).order(ByteOrder.LITTLE_ENDIAN).int
+                        aheadAt = android.os.SystemClock.elapsedRealtime()
+                    }
                 }
                 else -> input.skipBytes(length)
             }

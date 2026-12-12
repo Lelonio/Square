@@ -14,6 +14,7 @@
     <string name="translation">Tradução</string>
     <string name="pronunciation">Pronúncia</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Só áudio</string>
     <string name="remove_from_queue">Remover da fila</string>
     <string name="credits_none">Sem créditos</string>
@@ -139,6 +140,15 @@
     <string name="speed">Velocidade</string>
     <string name="pitch">Tom</string>
     <string name="reverb">Reverb</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Baixando o modelo de voz… %1$d%%</string>
+    <string name="stems_loading">Preparando o modelo de voz…</string>
+    <string name="stems_failed">Modelo de voz indisponível</string>
+    <string name="separation">Separação de vozes</string>
+    <string name="separation_quality">Qualidade (MDX-Net, na GPU)</string>
+    <string name="separation_light">Leve (Spleeter, no processador)</string>
+    <string name="separation_note">Para o karaokê e o a cappella. O modelo é baixado na primeira vez que forem ativados (15 MB para Qualidade, 39 MB para Leve). Leve deixa um pouco do acompanhamento na voz, mas funciona em qualquer telefone.</string>
     <string name="sleep_timer">Temporizador</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fim da música</string>
@@ -561,6 +571,9 @@
     <string name="queue_removed">Removida da fila</string>
     <string name="queue_undo">Desfazer</string>
     <string name="queue_reorder">Arraste para reordenar</string>
+    <string name="reorder_tracks">Reordenar músicas</string>
+    <string name="reorder_done">Concluído</string>
+    <string name="reorder_pinned">Reordenar fixadas</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selecionada</item>
         <item quantity="other">%1$d selecionadas</item>

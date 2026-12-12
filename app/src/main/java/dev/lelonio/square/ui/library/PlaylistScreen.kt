@@ -143,6 +143,9 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.DotsSixVertical
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.fill.ArrowCircleDown
 import com.adamglin.phosphoricons.fill.FloppyDisk
@@ -276,6 +279,15 @@ fun PlaylistScreen(
     suggestionsLoading: Boolean = false,
     onAddSuggestion: (CatalogTrack) -> Unit = {},
     onRefreshSuggestions: () -> Unit = {},
+    /**
+     * Moves a track within the list, both indices in its own order; null on a
+     * list this account cannot reorder. The rows grow handles while the list
+     * is shown in its own order, unsorted and unsearched.
+     */
+    onMoveTrack: ((Int, Int) -> Unit)? = null,
+    /** Whether the handles are out, asked for from the page's menu. */
+    reordering: Boolean = false,
+    onReorderDone: () -> Unit = {},
     /** The remembered track order, and where a change to it is stored. */
     storedSort: String? = null,
     onSortChange: (String) -> Unit = {},
@@ -523,6 +535,37 @@ fun PlaylistScreen(
 
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // Dragged by the handle, in the list's own order only: moved among sorted
+    // or searched rows, a track would land somewhere the list does not say.
+    val reorderable = reordering && onMoveTrack != null && asContext && !mixed && !isArtist
+    // Asked for, the list goes back to its own order, unsearched, for as long
+    // as the handles are out; the stored sort is left as it was.
+    LaunchedEffect(reordering) {
+        if (reordering) {
+            sort = TrackSort.ORIGINAL
+            descending = false
+            query = ""
+            searching = false
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = reordering, onBack = onReorderDone)
+    val latestDone by androidx.compose.runtime.rememberUpdatedState(onReorderDone)
+    val stillReordering by androidx.compose.runtime.rememberUpdatedState(reordering)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (stillReordering) latestDone() }
+    }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // The rows as they are while a drag is on, keyed by the track and which of
+    // its copies it is: a key with the row's number in it would change under
+    // the finger at every step.
+    var dragRows by remember(visible) { mutableStateOf(keyedRows(visible)) }
+    var dragFrom by remember { mutableStateOf<Int?>(null) }
+    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+        val a = dragRows.indexOfFirst { it.first == from.key }
+        val b = dragRows.indexOfFirst { it.first == to.key }
+        if (a < 0 || b < 0) return@rememberReorderableLazyListState
+        dragRows = dragRows.toMutableList().apply { add(b, removeAt(a)) }
+    }
 
     val topPadding = contentPadding.calculateTopPadding()
     val collapsedHeight = topPadding + COLLAPSED_BAR_HEIGHT
@@ -908,6 +951,7 @@ fun PlaylistScreen(
                         sort = sort,
                         mix = state.mixOn.takeIf { state.mix != null },
                         onToggleMix = onToggleMix,
+                        mixUnder = pageColor,
                         onSortOpen = { sortOpen = it },
                         onAnchor = { sortAnchor = it },
                         sortTrigger = sortTrigger,
@@ -1007,19 +1051,30 @@ fun PlaylistScreen(
                 else -> itemsIndexed(
                     // Cut to the first few on an artist, unless the heading has
                     // been opened; every other page shows what it holds.
-                    items = if (isArtist && !topSongsOpen && query.isBlank()) {
-                        visible.take(TOP_SONGS)
-                    } else {
-                        visible
-                    },
                     // Index in the key as well as the URI: a playlist may hold
                     // the same track twice, and duplicate keys crash the list.
-                    key = { index, track -> "$index ${track.uri}" },
+                    // While reorderable, the drag's own keys; see dragRows.
+                    items = when {
+                        reorderable -> dragRows
+                        isArtist && !topSongsOpen && query.isBlank() ->
+                            visible.take(TOP_SONGS).mapIndexed { index, track -> "$index ${track.uri}" to track }
+                        else -> visible.mapIndexed { index, track -> "$index ${track.uri}" to track }
+                    },
+                    key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
-                ) { index, track ->
-                    // Faded in as the list arrives; nothing moves after that.
-                    // A column, so a mix's transition can sit under the row.
-                    Column(Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null)) {
+                ) { index, (rowKey, track) ->
+                    // The row itself, lifted while dragged, with its handle
+                    // when the list can be reordered.
+                    val row: @Composable (Boolean, Modifier?) -> Unit = { lifted, handle ->
+                    val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+                    // Faded in as the list arrives; nothing moves after that,
+                    // but for the rows a drag passes, which the drag moves.
+                    Column(
+                        (if (reorderable) Modifier else Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null))
+                            .padding(horizontal = (6 * lift).dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * lift)),
+                    ) {
                     SwipeToQueue(onQueue = { onEnqueue(track) }) {
                         if (track.isEpisode) {
                             val current = track.uri == nowPlayingUri
@@ -1077,6 +1132,7 @@ fun PlaylistScreen(
                                 trackDownload(track) !=
                                 dev.lelonio.square.data.DownloadState.Done,
                             mixAttributes = if (mixed) state.audioAttributes[track.uri] else null,
+                            dragHandle = handle,
                         )
                     }
                     }
@@ -1093,6 +1149,28 @@ fun PlaylistScreen(
                         val transition = state.mix?.transitions
                             ?.firstOrNull { it.from == track.uri && it.to == next }
                         TransitionTag(transition)
+                    }
+                    }
+                    if (reorderable) {
+                        ReorderableItem(reorder, key = rowKey) { isDragging ->
+                            row(
+                                isDragging,
+                                Modifier.draggableHandle(
+                                    onDragStarted = {
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        dragFrom = visible.indices.firstOrNull { keyedRows(visible)[it].first == rowKey }
+                                    },
+                                    onDragStopped = {
+                                        val from = dragFrom
+                                        dragFrom = null
+                                        val to = dragRows.indexOfFirst { it.first == rowKey }
+                                        if (from != null && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
+                                    },
+                                ),
+                            )
+                        }
+                    } else {
+                        row(false, null)
                     }
                 }
             }
@@ -1595,6 +1673,31 @@ fun PlaylistScreen(
                     onSortDescendingChange(descending)
                 },
             )
+        }
+
+        // Done with the handles: above the bars at the bottom, where the
+        // thumb is after the last drag.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = reorderable,
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.9f),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.9f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = contentPadding.calculateBottomPadding() + 16.dp),
+        ) {
+            LiquidButton(
+                onClick = onReorderDone,
+                backdrop = rememberCombinedBackdrop(pageBackdrop, listBackdrop),
+                contentHeight = 44.dp,
+                contentPadding = 22.dp,
+            ) {
+                Text(
+                    stringResource(R.string.reorder_done),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
 
     }
@@ -2819,6 +2922,8 @@ private fun SectionHeader(
     /** The page's Spotify Mix, on or off; null where there is none. */
     mix: Boolean? = null,
     onToggleMix: () -> Unit = {},
+    /** The page's colour, which the Mix's light is made of; see MixAurora. */
+    mixUnder: Color = Color.Unspecified,
 ) {
     Row(
         Modifier
@@ -2875,7 +2980,7 @@ private fun SectionHeader(
         }
         }
 
-        if (mix != null) MixPill(on = mix, onClick = onToggleMix, backdrop = backdrop)
+        if (mix != null) MixPill(on = mix, onClick = onToggleMix, backdrop = backdrop, under = mixUnder)
 
         // A mixed playlist plays in its own order, so there is nothing to sort
         // while the mix is on; see `mixed` where the list is built.
@@ -2888,11 +2993,11 @@ private fun SectionHeader(
                 onAnchor = onAnchor,
                 backdrop = backdrop,
                 trigger = sortTrigger,
-                ink = if (sort == TrackSort.ORIGINAL) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
+                // The page's ink, as the shuffle and the download are drawn:
+                // the order chosen is ticked in the menu, not lit here.
+                ink = MaterialTheme.colorScheme.onSurface,
+                // And the same pale film inside the glass as theirs.
+                surfaceColor = Color.White.copy(alpha = 0.17f),
             )
         }
     }
@@ -3051,6 +3156,8 @@ private fun TrackRow(
     unavailable: Boolean = false,
     /** Tempo and key, on a page playing as a Spotify Mix; see Mixes. */
     mixAttributes: dev.lelonio.square.playback.Mixes.Attributes? = null,
+    /** Where the row is held to drag it, on a list that can be reordered. */
+    dragHandle: Modifier? = null,
 ) {
     val shape = RoundedCornerShape(14.dp)
     // Everything in the row fades together, artwork included, so it reads as
@@ -3243,6 +3350,29 @@ private fun TrackRow(
                 modifier = Modifier.size(18.dp),
             )
         }
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = dragHandle
+                    .padding(start = 2.dp)
+                    .padding(8.dp)
+                    .size(18.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The rows keyed by their track and which copy of it they are, so a key
+ * stays with its row however the rows are moved.
+ */
+private fun keyedRows(tracks: List<CatalogTrack>): List<Pair<String, CatalogTrack>> {
+    val seen = HashMap<String, Int>()
+    return tracks.map { track ->
+        val copy = seen.merge(track.uri, 1, Int::plus)!!
+        "${track.uri}#$copy" to track
     }
 }
 
@@ -3255,24 +3385,60 @@ private fun MixPill(
     on: Boolean,
     onClick: () -> Unit,
     backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop?,
+    /** The page's colour, for the light inside it while it is on. */
+    under: Color = Color.Unspecified,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    // Upstream's GlassChip, its icon and label in the accent while it is on,
-    // as the official app lights it; the app's page where nothing is handed.
-    dev.lelonio.square.ui.components.FilterChip(
-        label = stringResource(R.string.mix),
-        selected = on,
+    // The same glass and the same ink as the page's round controls, the
+    // shuffle and the download; on, the Mix's light moves inside it, as in
+    // the Play button beside them (see MixAurora).
+    val ink = MaterialTheme.colorScheme.onSurface
+    LiquidButton(
         onClick = onClick,
         backdrop = backdrop ?: dev.lelonio.square.ui.glass.LocalAppBackdrop.current,
-        icon = PhosphorIcons.Regular.SlidersHorizontal,
-        ink = if (on) accent else Color.Unspecified,
+        surfaceColor = Color.White.copy(alpha = 0.17f),
+        contentHeight = 33.dp,
+        contentPadding = 0.dp,
         modifier = Modifier
             .padding(end = 4.dp)
             .semantics {
                 role = androidx.compose.ui.semantics.Role.Switch
                 stateDescription = if (on) "on" else "off"
             },
-    )
+    ) {
+        Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = on,
+                enter = androidx.compose.animation.fadeIn(tween(300)),
+                exit = androidx.compose.animation.fadeOut(tween(300)),
+                modifier = Modifier.matchParentSize(),
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.player.LocalMixColors provides listOfNotNull(under.takeIf { it != Color.Unspecified }),
+                ) {
+                    dev.lelonio.square.ui.player.MixAurora(Modifier.fillMaxSize(), shape = ContinuousCapsule)
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    PhosphorIcons.Regular.SlidersHorizontal,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    stringResource(R.string.mix),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ink,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 /**

@@ -557,6 +557,11 @@ fun SettingsScreen(
             NormalisationSection()
         }
 
+        // Which model takes the voices apart for the karaoke and the a cappella.
+        if (shown == SettingsPage.Playback && "listening" in openGroups) groupItem("separation", Group.LISTENING) {
+            SeparationSection()
+        }
+
         // Autoplay: automatically append similar tracks when queue reaches the end.
         if (shown == SettingsPage.Playback && "listening" in openGroups) groupItem("autoplay", Group.LISTENING) {
             AutoplaySection(backdrop)
@@ -1776,6 +1781,32 @@ private fun NormalisationSection() {
         RowDivider()
         Text(
             stringResource(R.string.normalisation_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = InkDim,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        )
+    }
+}
+
+@Composable
+private fun SeparationSection() {
+    val chosen by dev.lelonio.square.playback.stems.Stems.choice.collectAsStateWithLifecycle()
+    Section(stringResource(R.string.separation)) {
+        dev.lelonio.square.playback.stems.Stems.Choice.entries.forEachIndexed { index, choice ->
+            if (index > 0) RowDivider()
+            ChoiceRow(
+                label = stringResource(
+                    when (choice) {
+                        dev.lelonio.square.playback.stems.Stems.Choice.QUALITY -> R.string.separation_quality
+                        dev.lelonio.square.playback.stems.Stems.Choice.LIGHT -> R.string.separation_light
+                    },
+                ),
+                selected = choice == chosen,
+            ) { dev.lelonio.square.playback.stems.Stems.choose(choice) }
+        }
+        RowDivider()
+        Text(
+            stringResource(R.string.separation_note),
             style = MaterialTheme.typography.bodySmall,
             color = InkDim,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),

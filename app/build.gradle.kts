@@ -59,8 +59,8 @@ android {
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
         targetSdk = 35
-        versionCode = 79
-        versionName = "2.12.2"
+        versionCode = 81
+        versionName = "2.13.0"
         buildConfigField("boolean", "VERBOSE_LOG", "false")
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 
@@ -267,6 +267,10 @@ dependencies {
     implementation(libs.phosphor)
     // The Wrapped's backgrounds are Spotify's own Rive animations.
     implementation(libs.rive)
+    // The neural vocal separation behind the karaoke and the a cappella; see
+    // playback/stems. The model itself is downloaded when first wanted.
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
 
     coreLibraryDesugaring(libs.desugaring)
 }

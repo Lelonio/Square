@@ -23,6 +23,7 @@
     <string name="translation">Bản dịch</string>
     <string name="pronunciation">Phát âm</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Chỉ nghe</string>
     <string name="remove_from_queue">Bỏ khỏi hàng đợi</string>
     <string name="credits_none">Không có thông tin ghi công</string>
@@ -153,6 +154,15 @@
     <string name="speed">Tốc độ</string>
     <string name="pitch">Cao độ</string>
     <string name="reverb">Độ vang</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Đang tải mô hình giọng hát… %1$d%%</string>
+    <string name="stems_loading">Đang chuẩn bị mô hình giọng hát…</string>
+    <string name="stems_failed">Không có mô hình giọng hát</string>
+    <string name="separation">Tách giọng</string>
+    <string name="separation_quality">Chất lượng (MDX-Net, trên GPU)</string>
+    <string name="separation_light">Nhẹ (Spleeter, trên bộ xử lý)</string>
+    <string name="separation_note">Cho karaoke và a cappella. Mô hình được tải lần đầu khi bật (15 MB cho Chất lượng, 39 MB cho Nhẹ). Nhẹ để lại một ít nhạc nền trong giọng, nhưng chạy trên mọi điện thoại.</string>
     <string name="sleep_timer">Hẹn giờ tắt</string>
     <string name="sleep_timer_minutes">%1$d phút</string>
     <string name="sleep_timer_track_end">Hết bài</string>
@@ -621,6 +631,9 @@
     <string name="queue_removed">Đã xóa khỏi hàng đợi</string>
     <string name="queue_undo">Hoàn tác</string>
     <string name="queue_reorder">Kéo để sắp xếp lại</string>
+    <string name="reorder_tracks">Sắp xếp lại bài hát</string>
+    <string name="reorder_done">Xong</string>
+    <string name="reorder_pinned">Sắp xếp mục đã ghim</string>
     <plurals name="queue_selected">
         <item quantity="other">Đã chọn %1$d mục</item>
     </plurals>

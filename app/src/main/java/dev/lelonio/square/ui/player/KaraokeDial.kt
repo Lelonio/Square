@@ -63,6 +63,10 @@ fun KaraokeDial(
      * and finding it closed would be arriving at the wrong place.
      */
     expandSignal: Int = 0,
+    /** The glyph, filled while on; the karaoke's unless another effect uses the dial. */
+    iconOn: androidx.compose.ui.graphics.vector.ImageVector = PhosphorIcons.Fill.MicrophoneStage,
+    iconOff: androidx.compose.ui.graphics.vector.ImageVector = PhosphorIcons.Regular.MicrophoneStage,
+    description: String = stringResource(R.string.karaoke),
 ) {
     var open by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -256,9 +260,8 @@ fun KaraokeDial(
         }
 
         Icon(
-            if (amount > 0f) PhosphorIcons.Fill.MicrophoneStage
-            else PhosphorIcons.Regular.MicrophoneStage,
-            contentDescription = stringResource(R.string.karaoke),
+            if (amount > 0f) iconOn else iconOff,
+            contentDescription = description,
             // White throughout: the filled glyph is what says it is on, and a
             // coloured one competed with the artwork behind it.
             tint = Color.White,

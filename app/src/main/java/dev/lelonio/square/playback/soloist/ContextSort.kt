@@ -21,9 +21,25 @@ object ContextSort {
 
     private val byContext = ConcurrentHashMap<String, String>()
 
+    /**
+     * Kept on disk as well: a queue put back after a restart is sent again as
+     * its context, and without its sort it went on in the playlist's own
+     * order rather than the one it had been playing in.
+     */
+    @Volatile
+    private var store: android.content.SharedPreferences? = null
+
+    fun init(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("context_sort", android.content.Context.MODE_PRIVATE)
+        prefs.all.forEach { (uri, criteria) -> if (criteria is String) byContext[uri] = criteria }
+        store = prefs
+    }
+
     /** What [contextUri]'s page shows now; null for an order Spotify has no name for. */
     fun set(contextUri: String, criteria: String?) {
+        if (byContext[contextUri] == criteria) return
         if (criteria == null) byContext.remove(contextUri) else byContext[contextUri] = criteria
+        store?.edit()?.apply { if (criteria == null) remove(contextUri) else putString(contextUri, criteria) }?.apply()
     }
 
     fun of(contextUri: String): String? = byContext[contextUri]

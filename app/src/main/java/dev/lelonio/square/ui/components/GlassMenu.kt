@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
@@ -301,12 +302,20 @@ fun BoxScope.GlassChoiceMenu(
     trigger: GlassMenuTrigger? = null,
     /** Upstream's `menuWidth`: 200 unless the rows need more. */
     width: androidx.compose.ui.unit.Dp = CHOICE_MENU_WIDTH,
+    /**
+     * Whether it frosts deeper than the panes around it, as a menu over a list
+     * has to (#132). Off where it opens among panes of its own kind (the
+     * player's), which it should be one glass with.
+     */
+    frosted: Boolean = true,
+    /** Opens above the control, whatever the room below, to leave what is under it in view. */
+    upward: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The morph uses the large multi-shape AGSL program. If this GPU rejected
     // it, retain the prior glass menu rather than leaving choices unpainted.
     if (!LiquidGlassRenderer.enabled) {
-        CompatibleGlassChoiceMenu(visible, anchor, backdrop, onDismiss, content)
+        CompatibleGlassChoiceMenu(visible, anchor, backdrop, onDismiss, upward, content)
         return
     }
     // liquid_glass_widgets' GlassMenu, ported (glass_menu_internal.dart): the
@@ -349,7 +358,7 @@ fun BoxScope.GlassChoiceMenu(
     val alignX = if (tx > screenWidth / 2f) 1f else -1f
     val spaceBelow = screenHeight - (ty + th)
     val spaceAbove = ty
-    val alignY = if (spaceBelow < menuHeight && spaceAbove > menuHeight) 1f else -1f
+    val alignY = if ((upward || spaceBelow < menuHeight) && spaceAbove > menuHeight) 1f else -1f
     val finalDx = -alignX * (menuWidth - tw) / 2f
     val finalDy = -alignY * (menuHeight - th) / 2f
 
@@ -398,13 +407,6 @@ fun BoxScope.GlassChoiceMenu(
         )
     }
 
-    // A fresh reading of the page for each opening, taken before its first
-    // frame is drawn.
-    val wasVisible = remember { booleanArrayOf(false) }
-    androidx.compose.runtime.SideEffect {
-        if (visible && !wasVisible[0]) capture.reset()
-        wasVisible[0] = visible
-    }
     val darkPage = !dev.lelonio.square.ui.theme.lightPage()
     Box(
         Modifier
@@ -425,7 +427,11 @@ fun BoxScope.GlassChoiceMenu(
                             if (it.frost > 0f) it.copy(blur = maxOf(it.blur, it.frost), frost = 0f) else it
                         }
                     } else {
-                        config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        if (frosted) {
+                            config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        } else {
+                            config.toLiquidGlassSettings()
+                        }
                     }
                 },
                 darkPage = darkPage,
@@ -505,9 +511,12 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
     anchor: IntRect,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
+    upward: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    var menuHeight by remember { mutableIntStateOf(0) }
+    val origin = if (upward) androidx.compose.ui.graphics.TransformOrigin(1f, 1f) else TopEnd
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(120)),
@@ -518,13 +527,13 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = scaleIn(tween(180), initialScale = 0.85f, transformOrigin = TopEnd) + fadeIn(tween(120)),
-        exit = scaleOut(tween(130), targetScale = 0.9f, transformOrigin = TopEnd) + fadeOut(tween(110)),
+        enter = scaleIn(tween(180), initialScale = 0.85f, transformOrigin = origin) + fadeIn(tween(120)),
+        exit = scaleOut(tween(130), targetScale = 0.9f, transformOrigin = origin) + fadeOut(tween(110)),
         modifier = Modifier.align(Alignment.TopStart).offset {
             val gap = with(density) { 8.dp.roundToPx() }
             IntOffset(
                 (anchor.right - with(density) { CHOICE_MENU_WIDTH.roundToPx() } + gap).coerceAtLeast(gap),
-                anchor.bottom + gap,
+                if (upward) (anchor.top - gap - menuHeight).coerceAtLeast(gap) else anchor.bottom + gap,
             )
         },
     ) {
@@ -533,6 +542,7 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
         Box(
             Modifier
                 .width(CHOICE_MENU_WIDTH)
+                .onSizeChanged { menuHeight = it.height }
                 .softShadow(shape, elevation = 22.dp, spot = 0.35f)
                 .liquidGlass(
                     config = config,

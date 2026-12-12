@@ -497,6 +497,14 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFri
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFriendFeed(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "FriendFeed", catalog::friend_feed)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlaylistName(
     mut env: JNIEnv,
     _class: JClass,
@@ -544,6 +552,31 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeRem
         }
     };
     guard(&mut env, "RemoveFromPlaylist", || catalog::remove_from_playlist(&playlist, &item));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeMoveInPlaylist(
+    mut env: JNIEnv,
+    _class: JClass,
+    playlist: JString,
+    item: JString,
+    from: jni::sys::jint,
+    to: jni::sys::jint,
+) {
+    let (playlist, item) = match (read_string(&mut env, &playlist), read_string(&mut env, &item)) {
+        (Ok(playlist), Ok(item)) => (playlist, item),
+        (Err(message), _) | (_, Err(message)) => {
+            let _ = env.throw_new(EXCEPTION, message);
+            return;
+        }
+    };
+    if from < 0 || to < 0 {
+        let _ = env.throw_new(EXCEPTION, "negative index");
+        return;
+    }
+    guard(&mut env, "MoveInPlaylist", || {
+        catalog::move_in_playlist(&playlist, &item, from as u32, to as u32)
+    });
 }
 
 #[no_mangle]

@@ -788,6 +788,10 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override fun canWriteTo(playlistUri: String): Boolean =
         account.isSignedIn && playlistUri.removePrefix(PLAYLIST_PREFIX) in editable
 
+    /** Liked Music is in the order things were liked, which is not the account's to change. */
+    override fun canReorder(playlistUri: String): Boolean =
+        canWriteTo(playlistUri) && playlistUri.removePrefix(PLAYLIST_PREFIX) != LIKED_MUSIC_ID
+
     /** Playlist entry ids, by "playlist/video"; see [removeFromPlaylist]. */
     private val entries = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -943,6 +947,24 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             val entry = entries[key] ?: error("no entry for $videoId in $playlistId")
             YouTube.removeFromPlaylist(playlistId, listedId, entry).getOrThrow()
             entries.remove(key)
+        }
+    }
+
+    override suspend fun moveInPlaylist(playlistUri: String, trackUri: String, beforeUri: String?) {
+        withContext(Dispatchers.IO) {
+            val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+            // Entries, not videos, are what YouTube moves: the one moved and
+            // the one it goes before.
+            fun keyOf(uri: String): String {
+                val videoId = videoIdOfUri(uri)
+                return "$playlistId/${SongCounterparts.videoOf(videoId) ?: videoId}"
+            }
+            val moved = keyOf(trackUri)
+            val successor = beforeUri?.let(::keyOf)
+            if (entries[moved] == null || (successor != null && entries[successor] == null)) tracksOf(playlistUri)
+            val entry = entries[moved] ?: error("no entry for $trackUri in $playlistId")
+            val before = successor?.let { entries[it] ?: error("no entry for $beforeUri in $playlistId") }
+            YouTube.moveSongPlaylist(playlistId, entry, before).getOrThrow()
         }
     }
 

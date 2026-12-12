@@ -916,6 +916,10 @@ private fun FilterRow(
  */
 @Composable
 private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Unit) {
+    // The page's ink, as the other chips: white on a light page was lost
+    // against the aurora's pale light.
+    val light = dev.lelonio.square.ui.theme.lightPage()
+    val ink = if (light) Color.Black else Color.White
     dev.lelonio.square.ui.glass.LiquidButton(
         onClick = onClick,
         backdrop = backdrop,
@@ -934,14 +938,14 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(Color.White.copy(alpha = 0.22f), dev.lelonio.square.ui.glass.shapes.ContinuousCapsule),
+                        .background(ink.copy(alpha = if (light) 0.1f else 0.22f), dev.lelonio.square.ui.glass.shapes.ContinuousCapsule),
                 )
             }
             Text(
                 stringResource(R.string.wrapped_chip),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = ink.copy(alpha = 0.9f),
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 14.dp),
             )

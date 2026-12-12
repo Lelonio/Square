@@ -20,6 +20,7 @@
     <string name="translation">翻訳</string>
     <string name="pronunciation">読み方</string>
     <string name="karaoke_on">カラオケ %d%%</string>
+    <string name="acapella_on">アカペラ %d%%</string>
     <string name="pip_listen">音声のみで再生</string>
     <string name="remove_from_queue">キューから削除</string>
     <string name="credits_none">クレジット情報なし</string>
@@ -150,6 +151,15 @@
     <string name="speed">再生速度</string>
     <string name="pitch">ピッチ</string>
     <string name="reverb">リバーブ</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">アカペラ</string>
+    <string name="stems_downloading">ボーカルモデルをダウンロード中… %1$d%%</string>
+    <string name="stems_loading">ボーカルモデルを準備中…</string>
+    <string name="stems_failed">ボーカルモデルを利用できません</string>
+    <string name="separation">ボーカル分離</string>
+    <string name="separation_quality">高品質（MDX-Net、GPU）</string>
+    <string name="separation_light">軽量（Spleeter、プロセッサ）</string>
+    <string name="separation_note">カラオケとアカペラ用。初めてオンにしたときにモデルをダウンロードします（高品質 15 MB、軽量 39 MB）。軽量は声に伴奏が少し残りますが、どのスマートフォンでも動作します。</string>
     <string name="sleep_timer">スリープタイマー</string>
     <string name="sleep_timer_minutes">%1$d分</string>
     <string name="sleep_timer_track_end">曲の再生終了時</string>
@@ -618,6 +628,9 @@
     <string name="queue_removed">キューから削除しました</string>
     <string name="queue_undo">元に戻す</string>
     <string name="queue_reorder">ドラッグして並べ替え</string>
+    <string name="reorder_tracks">曲を並べ替え</string>
+    <string name="reorder_done">完了</string>
+    <string name="reorder_pinned">固定した項目を並べ替え</string>
     <plurals name="queue_selected">
         <item quantity="other">%1$d件を選択</item>
     </plurals>

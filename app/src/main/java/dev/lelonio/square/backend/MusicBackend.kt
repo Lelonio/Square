@@ -233,12 +233,22 @@ interface MusicBackend {
     /** Whether a track can be taken out of this list by this account. */
     fun canWriteTo(playlistUri: String): Boolean = canEditPlaylists
 
+    /** Whether this account can put this list's tracks in another order. */
+    fun canReorder(playlistUri: String): Boolean = false
+
     /** Appends a track to one of [writablePlaylists]. */
     suspend fun addToPlaylist(playlistUri: String, trackUri: String): Unit =
         throw UnsupportedOperationException()
 
     /** Takes a track back out of one of them. */
     suspend fun removeFromPlaylist(playlistUri: String, trackUri: String): Unit =
+        throw UnsupportedOperationException()
+
+    /**
+     * Moves a track within one of them, to just before [beforeUri], or to the
+     * end when that is null.
+     */
+    suspend fun moveInPlaylist(playlistUri: String, trackUri: String, beforeUri: String?): Unit =
         throw UnsupportedOperationException()
 
     /** Whether the account follows an artist; null when the source cannot say. */

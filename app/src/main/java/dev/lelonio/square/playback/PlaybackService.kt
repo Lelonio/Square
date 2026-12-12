@@ -231,7 +231,7 @@ class PlaybackService : MediaLibraryService() {
             val items = whole?.first ?: (0 until player.mediaItemCount).map(player::getMediaItemAt)
             val index = whole?.second ?: at
             android.util.Log.i(TAG, "${player.duration - player.currentPosition} ms left: ${target.name.lowercase()} takes the next song")
-            handOver(target, items, index, 0L, playing = true)
+            handOver(target, items, index, 0L, playing = true, natural = true)
         }
     }
 
@@ -780,13 +780,13 @@ class PlaybackService : MediaLibraryService() {
         // The crossfade is part of the same configuration and just as fixed, so
         // it takes the same road: a new engine, with the queue put back where
         // it was.
-        // The normalisation amount: Soloist's at once, librespot's with a new
-        // player, as for the crossfade below.
+        // The normalisation amount, heard at once on Soloist and librespot.
         scope.launch {
             container.preferences.normalisationDb.drop(1).collect { db ->
                 dev.lelonio.square.playback.soloist.SoloistEngine.setNormalisation(this@PlaybackService, db)
+                // librespot hears it at once too, with no new engine (and no
+                // second of silence): see set_normalisation in engine.rs.
                 applyNormalisation(db)
-                if (playerKind != PlayerKind.SOLOIST) reconfigureEngine("normalisation")
             }
         }
         scope.launch {
@@ -1153,6 +1153,8 @@ class PlaybackService : MediaLibraryService() {
         index: Int,
         position: Long,
         playing: Boolean,
+        /** A song running into the next, not a change asked for; see below. */
+        natural: Boolean = false,
     ) {
         if (handingOver) return
         handingOver = true
@@ -1160,7 +1162,14 @@ class PlaybackService : MediaLibraryService() {
         // librespot's song goes on until Soloist's is heard: Soloist takes a
         // second or so to start a stream, and stopped first, that second was
         // silence. Its own song then fades out under the new one.
-        val overlap = playing && wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+        // As a song runs into the next, over the crossfade; on a skip over
+        // the skip fade, as a skip on one engine goes, and none with that
+        // off. Left on a skip for the whole crossfade, the song skipped
+        // played on over Soloist's.
+        val skipFade = container.preferences.skipFadeMs().toLong()
+        val overlap = (natural || skipFade > 0) && playing &&
+            wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+        val fadeMs = if (natural) null else skipFade
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         scope.launch {
             try {
@@ -1172,7 +1181,7 @@ class PlaybackService : MediaLibraryService() {
                 handedOverAt = System.currentTimeMillis()
                 handingOver = false
             }
-            if (overlap) letGoOfParked(heard)
+            if (overlap) letGoOfParked(heard, fadeMs)
         }
     }
 
@@ -1180,7 +1189,7 @@ class PlaybackService : MediaLibraryService() {
      * Fades out and pauses the Spotify player left playing behind Soloist,
      * once Soloist is heard (or after a while, should it never be).
      */
-    private suspend fun letGoOfParked(heardBefore: Int) {
+    private suspend fun letGoOfParked(heardBefore: Int, fadeMs: Long? = null) {
         kotlinx.coroutines.withTimeoutOrNull(HANDOVER_OVERLAP_MAX_MS) {
             dev.lelonio.square.playback.soloist.SoloistAudio.sounding.first { it != heardBefore }
         }
@@ -1191,7 +1200,8 @@ class PlaybackService : MediaLibraryService() {
         }
         // Over the listener's crossfade: the song left behind dissolves into
         // Soloist's as one song into the next.
-        val fade = dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
+        // A skip's own fade where it was one.
+        val fade = fadeMs ?: dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
             .takeIf { it > 0 } ?: HANDOVER_FADE_MS
         audioOutput.fadeOutThen(fade) {
             scope.launch {

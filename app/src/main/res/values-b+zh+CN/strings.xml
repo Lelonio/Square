@@ -16,6 +16,7 @@
     <string name="translation">翻译</string>
     <string name="pronunciation">发音</string>
     <string name="karaoke_on">卡拉OK %d%%</string>
+    <string name="acapella_on">清唱 %d%%</string>
     <string name="pip_listen">仅听</string>
     <string name="remove_from_queue">从队列移除</string>
     <string name="credits_none">暂无署名信息</string>
@@ -141,6 +142,15 @@
     <string name="speed">速度</string>
     <string name="pitch">音高</string>
     <string name="reverb">混响</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">清唱</string>
+    <string name="stems_downloading">正在下载人声模型… %1$d%%</string>
+    <string name="stems_loading">正在准备人声模型…</string>
+    <string name="stems_failed">人声模型不可用</string>
+    <string name="separation">人声分离</string>
+    <string name="separation_quality">高质量（MDX-Net，GPU）</string>
+    <string name="separation_light">轻量（Spleeter，处理器）</string>
+    <string name="separation_note">用于卡拉OK和清唱。首次开启时下载模型（高质量 15 MB，轻量 39 MB）。轻量会在人声中留下少量伴奏，但可在任何手机上运行。</string>
     <string name="sleep_timer">睡眠定时器</string>
     <string name="sleep_timer_minutes">%1$d 分钟</string>
     <string name="sleep_timer_track_end">曲目结束时</string>
@@ -605,6 +615,9 @@
     <string name="queue_removed">已从队列移除</string>
     <string name="queue_undo">撤销</string>
     <string name="queue_reorder">拖动以重新排序</string>
+    <string name="reorder_tracks">重新排序歌曲</string>
+    <string name="reorder_done">完成</string>
+    <string name="reorder_pinned">重新排序已固定项</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d 已选中</item>
         <item quantity="other">%1$d 已选中</item>
