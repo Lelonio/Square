@@ -460,6 +460,8 @@
     <string name="download_waiting_wifi_hint">डाउनलोड Wi‑Fi पर शुरू होंगे। मोबाइल डेटा पर भी डाउनलोड करने के लिए %1$s → %2$s में “%3$s” बंद करें।</string>
     <string name="download_waiting_network">कनेक्शन का इंतज़ार</string>
     <string name="download_waiting_engine">Spotify का इंतज़ार</string>
+    <string name="download_refused_title">Spotify इस खाते को डाउनलोड नहीं करने देता</string>
+    <string name="download_refused_account">Spotify इस खाते को डाउनलोड के लिए ज़रूरी कुंजियाँ नहीं देता, इसलिए कुछ भी डाउनलोड नहीं हो सकता। यह ऐप की वजह से नहीं है; किसी दूसरे Premium खाते से चल सकता है।</string>
     <string name="download_extras">कवर और बोल पूरे किए जा रहे हैं</string>
     <string name="download_quality">डाउनलोड क्वालिटी</string>
     <string name="download_quality_note">डाउनलोड किस क्वालिटी में रखा जाएगा। यहाँ ऑटोमैटिक नहीं है: डाउनलोड एक बार होता है और रह जाता है।</string>

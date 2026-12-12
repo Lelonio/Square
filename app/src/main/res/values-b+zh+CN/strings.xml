@@ -447,6 +447,8 @@
     <string name="download_waiting_wifi_hint">下载将在 Wi‑Fi 上开始。如需使用移动数据，请在 %1$s → %2$s 中关闭“%3$s”。</string>
     <string name="download_waiting_network">等待连接</string>
     <string name="download_waiting_engine">等待 Spotify</string>
+    <string name="download_refused_title">Spotify 不允许此账户下载</string>
+    <string name="download_refused_account">Spotify 不向此账户提供下载所需的密钥，因此无法下载任何内容。这不是应用能修复的问题；另一个高级账户可能可行。</string>
     <string name="download_extras">正在补全封面和歌词</string>
     <string name="download_quality">下载质量</string>
     <string name="download_quality_note">下载文件保留的音质。这里没有自动选项：下载只进行一次，之后便会保留，因此不应仅因当时的网络状况而降低下载音质。</string>

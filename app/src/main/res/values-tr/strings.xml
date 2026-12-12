@@ -460,6 +460,8 @@
     <string name="download_waiting_wifi_hint">İndirmeler Wi‑Fi\'da başlayacak. Mobil veriyi de kullanmak için %1$s → %2$s içinde “%3$s” seçeneğini kapatın.</string>
     <string name="download_waiting_network">Bağlantı bekleniyor</string>
     <string name="download_waiting_engine">Spotify bekleniyor</string>
+    <string name="download_refused_title">Spotify bu hesabın indirmesine izin vermiyor</string>
+    <string name="download_refused_account">Spotify bu hesaba indirmeler için gereken anahtarları vermiyor, bu yüzden hiçbir şey indirilemiyor. Bu uygulamadan kaynaklanmıyor; başka bir Premium hesapla çalışabilir.</string>
     <string name="download_extras">Kapaklar ve sözler tamamlanıyor</string>
     <string name="download_quality">İndirme kalitesi</string>
     <string name="download_quality_note">Bir indirmenin hangi kalitede saklanacağı. Burada otomatik yok: indirme bir kez yapılır ve kalır, o yüzden bağlantının o dakika izin verdiği kopya olmamalı.</string>

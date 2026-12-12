@@ -462,6 +462,8 @@
     <string name="download_waiting_wifi_hint">Загрузки начнутся по Wi‑Fi. Чтобы использовать и мобильный интернет, выключите «%3$s» в разделе %1$s → %2$s.</string>
     <string name="download_waiting_network">Ожидание соединения</string>
     <string name="download_waiting_engine">Ожидание Spotify</string>
+    <string name="download_refused_title">Spotify не разрешает этому аккаунту скачивать</string>
+    <string name="download_refused_account">Spotify не выдаёт этому аккаунту ключи, нужные для загрузок, поэтому ничего скачать нельзя. Приложение тут ни при чём; с другим аккаунтом Premium может работать.</string>
     <string name="download_extras">Дозагрузка обложек и текстов</string>
     <string name="download_quality">Качество загрузок</string>
     <string name="download_quality_note">В каком качестве сохраняются загрузки. Автоматического режима здесь нет: загрузка делается один раз и остаётся, поэтому она не должна зависеть от того, что позволило соединение в ту минуту.</string>

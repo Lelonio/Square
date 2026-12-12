@@ -434,6 +434,8 @@
     <string name="download_waiting_wifi_hint">다운로드는 Wi‑Fi에서 시작됩니다. 모바일 데이터로도 받으려면 %1$s → %2$s에서 “%3$s”을(를) 끄세요.</string>
     <string name="download_waiting_network">연결 대기 중</string>
     <string name="download_waiting_engine">Spotify 대기 중</string>
+    <string name="download_refused_title">Spotify가 이 계정의 다운로드를 허용하지 않습니다</string>
+    <string name="download_refused_account">Spotify가 이 계정에 다운로드에 필요한 키를 제공하지 않아 아무것도 다운로드할 수 없습니다. 앱에서 해결할 수 있는 문제가 아니며, 다른 Premium 계정은 작동할 수 있습니다.</string>
     <string name="download_extras">커버와 가사 마무리 중</string>
     <string name="download_quality">다운로드 음질</string>
     <string name="download_quality_note">다운로드를 보관할 음질입니다. 여기에는 자동 설정이 없습니다. 다운로드는 한 번 받아 계속 보관하므로, 그 순간 연결 상태가 허용한 음질이어서는 안 됩니다.</string>

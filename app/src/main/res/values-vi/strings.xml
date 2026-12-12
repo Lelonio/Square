@@ -464,6 +464,8 @@
     <string name="download_waiting_wifi_hint">Tải xuống sẽ bắt đầu khi có Wi‑Fi. Để dùng cả dữ liệu di động, hãy tắt “%3$s” trong %1$s → %2$s.</string>
     <string name="download_waiting_network">Đang chờ kết nối</string>
     <string name="download_waiting_engine">Đang chờ Spotify</string>
+    <string name="download_refused_title">Spotify không cho tài khoản này tải xuống</string>
+    <string name="download_refused_account">Spotify không cấp cho tài khoản này các khóa cần để tải xuống, nên không thể tải gì cả. Đây là giới hạn từ Spotify mà ứng dụng không thể can thiệp; bạn có thể thử một tài khoản Premium khác.</string>
     <string name="download_extras">Đang hoàn tất ảnh bìa và lời bài hát</string>
     <string name="download_quality">Chất lượng tải xuống</string>
     <string name="download_quality_note">Chất lượng âm thanh của bản tải xuống. Không có chế độ tự động cho tùy chọn này: bài hát tải một lần và được lưu trữ lâu dài trên máy, nên không nên phụ thuộc vào tốc độ mạng nhất thời tại thời điểm tải.</string>
