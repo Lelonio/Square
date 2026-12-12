@@ -951,6 +951,7 @@ fun PlaylistScreen(
                         sort = sort,
                         mix = state.mixOn.takeIf { state.mix != null },
                         onToggleMix = onToggleMix,
+                        mixUnder = pageColor,
                         onSortOpen = { sortOpen = it },
                         onAnchor = { sortAnchor = it },
                         sortTrigger = sortTrigger,
@@ -1131,8 +1132,8 @@ fun PlaylistScreen(
                                 trackDownload(track) !=
                                 dev.lelonio.square.data.DownloadState.Done,
                             mixAttributes = if (mixed) state.audioAttributes[track.uri] else null,
-                        )
                             dragHandle = handle,
+                        )
                     }
                     }
                     // Between this song and the next, what Spotify's Mix does
@@ -1149,7 +1150,6 @@ fun PlaylistScreen(
                             ?.firstOrNull { it.from == track.uri && it.to == next }
                         TransitionTag(transition)
                     }
-                }
                     }
                     if (reorderable) {
                         ReorderableItem(reorder, key = rowKey) { isDragging ->
@@ -1172,6 +1172,7 @@ fun PlaylistScreen(
                     } else {
                         row(false, null)
                     }
+                }
             }
 
             // How much of it there is, at the end rather than under the title.
@@ -1674,7 +1675,6 @@ fun PlaylistScreen(
             )
         }
 
-    }
         // Done with the handles: above the bars at the bottom, where the
         // thumb is after the last drag.
         androidx.compose.animation.AnimatedVisibility(
@@ -1700,6 +1700,7 @@ fun PlaylistScreen(
             }
         }
 
+    }
     }
     }
 }
@@ -2921,6 +2922,8 @@ private fun SectionHeader(
     /** The page's Spotify Mix, on or off; null where there is none. */
     mix: Boolean? = null,
     onToggleMix: () -> Unit = {},
+    /** The page's colour, which the Mix's light is made of; see MixAurora. */
+    mixUnder: Color = Color.Unspecified,
 ) {
     Row(
         Modifier
@@ -2977,7 +2980,7 @@ private fun SectionHeader(
         }
         }
 
-        if (mix != null) MixPill(on = mix, onClick = onToggleMix, backdrop = backdrop)
+        if (mix != null) MixPill(on = mix, onClick = onToggleMix, backdrop = backdrop, under = mixUnder)
 
         // A mixed playlist plays in its own order, so there is nothing to sort
         // while the mix is on; see `mixed` where the list is built.
@@ -2990,11 +2993,11 @@ private fun SectionHeader(
                 onAnchor = onAnchor,
                 backdrop = backdrop,
                 trigger = sortTrigger,
-                ink = if (sort == TrackSort.ORIGINAL) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
+                // The page's ink, as the shuffle and the download are drawn:
+                // the order chosen is ticked in the menu, not lit here.
+                ink = MaterialTheme.colorScheme.onSurface,
+                // And the same pale film inside the glass as theirs.
+                surfaceColor = Color.White.copy(alpha = 0.17f),
             )
         }
     }
@@ -3153,11 +3156,11 @@ private fun TrackRow(
     unavailable: Boolean = false,
     /** Tempo and key, on a page playing as a Spotify Mix; see Mixes. */
     mixAttributes: dev.lelonio.square.playback.Mixes.Attributes? = null,
+    /** Where the row is held to drag it, on a list that can be reordered. */
+    dragHandle: Modifier? = null,
 ) {
     val shape = RoundedCornerShape(14.dp)
     // Everything in the row fades together, artwork included, so it reads as
-    /** Where the row is held to drag it, on a list that can be reordered. */
-    dragHandle: Modifier? = null,
     // one thing being unavailable rather than a list of greyed-out words.
     val dim = if (unavailable) 0.38f else 1f
     // Eased rather than snapped: rows change state on every track advance, and
@@ -3347,9 +3350,6 @@ private fun TrackRow(
                 modifier = Modifier.size(18.dp),
             )
         }
-    }
-}
-
         if (dragHandle != null) {
             Icon(
                 PhosphorIcons.Regular.DotsSixVertical,
@@ -3373,6 +3373,9 @@ private fun keyedRows(tracks: List<CatalogTrack>): List<Pair<String, CatalogTrac
     return tracks.map { track ->
         val copy = seen.merge(track.uri, 1, Int::plus)!!
         "${track.uri}#$copy" to track
+    }
+}
+
 /**
  * The switch for a playlist's Spotify Mix, as the official app draws it: a
  * pill with the mixer's sliders and the word, its rim lit while it is on.
@@ -3382,24 +3385,60 @@ private fun MixPill(
     on: Boolean,
     onClick: () -> Unit,
     backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop?,
+    /** The page's colour, for the light inside it while it is on. */
+    under: Color = Color.Unspecified,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    // Upstream's GlassChip, its icon and label in the accent while it is on,
-    // as the official app lights it; the app's page where nothing is handed.
-    dev.lelonio.square.ui.components.FilterChip(
-        label = stringResource(R.string.mix),
-        selected = on,
+    // The same glass and the same ink as the page's round controls, the
+    // shuffle and the download; on, the Mix's light moves inside it, as in
+    // the Play button beside them (see MixAurora).
+    val ink = MaterialTheme.colorScheme.onSurface
+    LiquidButton(
         onClick = onClick,
         backdrop = backdrop ?: dev.lelonio.square.ui.glass.LocalAppBackdrop.current,
-        icon = PhosphorIcons.Regular.SlidersHorizontal,
-        ink = if (on) accent else Color.Unspecified,
+        surfaceColor = Color.White.copy(alpha = 0.17f),
+        contentHeight = 33.dp,
+        contentPadding = 0.dp,
         modifier = Modifier
             .padding(end = 4.dp)
             .semantics {
                 role = androidx.compose.ui.semantics.Role.Switch
                 stateDescription = if (on) "on" else "off"
             },
-    )
+    ) {
+        Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = on,
+                enter = androidx.compose.animation.fadeIn(tween(300)),
+                exit = androidx.compose.animation.fadeOut(tween(300)),
+                modifier = Modifier.matchParentSize(),
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.player.LocalMixColors provides listOfNotNull(under.takeIf { it != Color.Unspecified }),
+                ) {
+                    dev.lelonio.square.ui.player.MixAurora(Modifier.fillMaxSize(), shape = ContinuousCapsule)
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    PhosphorIcons.Regular.SlidersHorizontal,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    stringResource(R.string.mix),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ink,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 /**

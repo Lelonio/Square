@@ -83,6 +83,8 @@ fun GlassPullDownButton(
     /** The label's type, where the button sits beside others that set theirs. */
     labelStyle: androidx.compose.ui.text.TextStyle? = null,
     iconSize: Dp = 20.dp,
+    /** A film inside the glass, where the buttons beside it have one. */
+    surfaceColor: Color = Color.Unspecified,
 ) {
     val sizeModifier = if (label.isNullOrEmpty()) Modifier.size(buttonSize) else Modifier.height(buttonSize)
     val padding = if (label.isNullOrEmpty()) 0.dp else 16.dp
@@ -130,6 +132,7 @@ fun GlassPullDownButton(
                 ),
             contentHeight = buttonSize,
             contentPadding = padding,
+            surfaceColor = surfaceColor,
         ) {
             Items(Modifier.alpha(0f))
         }
