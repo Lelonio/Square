@@ -2,6 +2,7 @@ package dev.lelonio.square.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
@@ -227,10 +228,67 @@ object Routes {
 }
 
 /** How the player settles when it is not being dragged. */
-private val expandSpec = spring<Float>(
-    dampingRatio = 0.86f,
-    stiffness = Spring.StiffnessMediumLow,
-)
+private val expandSpec = dev.lelonio.square.ui.player.PlayerMotion
+
+/**
+ * Opens the player once it is there to be seen.
+ *
+ * The sheet composes the player as soon as it is anything but shut, and that
+ * first frame takes long enough for the travel to be well under way before
+ * anything is drawn. So it is put just ajar, given the frame to compose in, and only
+ * then set moving.
+ */
+private suspend fun Animatable<Float, AnimationVector1D>.openPlayer() {
+    if (value <= AJAR) {
+        if (value != AJAR) snapTo(AJAR)
+        androidx.compose.runtime.withFrameNanos {}
+        androidx.compose.runtime.withFrameNanos {}
+        // Shut or taken hold of in the meantime: leave it to whoever did.
+        if (value != AJAR || isRunning) return
+    }
+    animateTo(1f, expandSpec)
+}
+
+/** Just open enough for the player to be composed, not enough to be seen. */
+private const val AJAR = 0.0015f
+
+/** How long a finger rests on the pill before the player is made ready. */
+private const val READY_AFTER_MS = 20L
+
+/**
+ * Has the player composed by the time a tap on the pill is over.
+ *
+ * Composing it takes several frames, and begun only on the tap they all came
+ * between the tap and the first movement. Begun while the finger is still down
+ * they are spent by the time it lifts. A finger that moves off straight away is
+ * swiping between songs and costs nothing; one that does anything but tap
+ * leaves the player shut again.
+ */
+private fun Modifier.readyPlayerOnPress(
+    expand: Animatable<Float, AnimationVector1D>,
+    scope: kotlinx.coroutines.CoroutineScope,
+): Modifier = pointerInput(expand) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val movedOrLifted = withTimeoutOrNull(READY_AFTER_MS) {
+            do {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+            } while (
+                change != null && change.pressed &&
+                (change.position - down.position).getDistance() < viewConfiguration.touchSlop
+            )
+        }
+        if (movedOrLifted == null && expand.value <= 0f && !expand.isRunning) {
+            scope.launch { expand.snapTo(AJAR) }
+        }
+        while (currentEvent.changes.any { it.pressed }) awaitPointerEvent()
+        scope.launch {
+            // Long enough for a tap to have set the player moving.
+            repeat(4) { androidx.compose.runtime.withFrameNanos {} }
+            if (expand.value == AJAR && !expand.isRunning) expand.snapTo(0f)
+        }
+    }
+}
 
 private val BottomBarHeight = 62.dp
 
@@ -920,6 +978,17 @@ fun SquareApp(
         else -> pageColorFor(ambientAccent)
     }
 
+    // What the player opens on before its picture has come on: its colour,
+    // shaded as the finished ground is, and darker paused.
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.player.PlayerMorph.tone =
+            androidx.compose.ui.graphics.lerp(
+                playerTone,
+                Color.Black,
+                if (playback.isPlaying) 0.05f else 0.35f,
+            )
+    }
+
     // The player's ink, which is always the light one.
     //
     // It used to be read off the field, and the glass took the opposite film
@@ -1064,7 +1133,7 @@ fun SquareApp(
             }
             onPlay(tracks, 0, dev.lelonio.square.data.Catalog.DJ_URI, false, DJ_LABEL, 0L)
             // Straight into the player, where the DJ is about to talk.
-            expand.animateTo(1f, expandSpec)
+            expand.openPlayer()
             djStarting = false
         }
     }
@@ -1104,7 +1173,7 @@ fun SquareApp(
             // with it the animation, about two frames in. That is why the player
             // "opened" and was never seen.
             scope.launch {
-                expand.animateTo(1f, expandSpec)
+                expand.openPlayer()
             }
         }
     }
@@ -2510,6 +2579,16 @@ fun SquareApp(
                             defaults.surfaceOpacity,
                         ),
                     )
+                    // What the player grows out of the pill; see MorphPane.
+                    androidx.compose.runtime.SideEffect {
+                        dev.lelonio.square.ui.player.PlayerMorph.glass =
+                            if (glassConfig.miniPlayerEnabled) {
+                                chromeConfig
+                            } else {
+                                glassConfig.copy(style = flat)
+                            }
+                        dev.lelonio.square.ui.player.PlayerMorph.behind = pageBackdrop
+                    }
                     val barConfig = if (glassConfig.navBarEnabled) {
                         chromeConfig
                     } else {
@@ -2567,6 +2646,7 @@ fun SquareApp(
                                 modifier = accessoryModifier
                                     .fillMaxWidth()
                                     .then(pillGlass)
+                                    .readyPlayerOnPress(expand, scope)
                                     // Up to open the player, as it always was.
                                     // The pill's own drag detector locks to the
                                     // horizontal after the touch slop, so a
@@ -2603,7 +2683,7 @@ fun SquareApp(
                                 inline = dev.lelonio.square.ui.glass.floatingtabbar.LocalFloatingTabBarInline.current,
                                 collapseProgress = dev.lelonio.square.ui.glass.floatingtabbar.LocalFloatingTabBarCollapseProgress.current?.invoke(),
                                 onClick = {
-                                    scope.launch { expand.animateTo(1f, expandSpec) }
+                                    scope.launch { expand.openPlayer() }
                                 },
                                 onTogglePlay = {
                                     if (remote != null) {

@@ -790,7 +790,9 @@ fun PlayerScreen(
                 .fillMaxSize()
                 // As Modifier.blur does it, its radius read while drawing.
                 .graphicsLayer {
-                    val radius = canvasBlur.toPx()
+                    // Sharpening as the player closes, so that the cover going
+                    // back into the pill is a cover and not a smear.
+                    val radius = canvasBlur.toPx() * PlayerMorph.lastStretch()
                     if (radius > 0f) {
                         renderEffect = androidx.compose.ui.graphics.BlurEffect(
                             radius,
@@ -857,6 +859,25 @@ fun PlayerScreen(
                 label = "coverPausedDim",
             )
             val coverFadeOn by remember { derivedStateOf { coverFade > 0f } }
+            // The cover travelling here from the pill, or back: upright only,
+            // where the picture it is bound for is this one. Under the picture,
+            // and under a Canvas, so either takes over from it where it lands.
+            val coverFlies = !sideways && !djSpeaking
+            androidx.compose.runtime.SideEffect { PlayerMorph.coverFlies = coverFlies }
+            if (coverFlies) {
+                val pictureUrl = coverHeroUrl
+                    ?: coverSquareUrl
+                    ?: state.artworkUrl.takeIf { !coverPending }
+                FlyingCover(
+                    sleeveUrl = state.artworkUrl,
+                    pictureUrl = pictureUrl,
+                    pictureZoom = if (coverHeroUrl != null) {
+                        dev.lelonio.square.ui.components.TALL_ART_ZOOM
+                    } else {
+                        1f
+                    },
+                )
+            }
             if (coverFadeOn) {
                 Box(
                     Modifier
@@ -864,7 +885,15 @@ fun PlayerScreen(
                         .graphicsLayer { alpha = coverFade }
                         .drawWithContent {
                             drawContent()
-                            if (motionDim > 0f) drawRect(Color.Black, alpha = motionDim * PAUSED_DIM)
+                            // One shade over the picture and, while it is on its
+                            // way, the copy under it: each darkened on its own,
+                            // the two changed tone as one handed to the other.
+                            // It comes on with the size, as the pill has none.
+                            val share = if (coverFlies) PlayerMorph.arrived() else 1f
+                            if (motionDim > 0f) {
+                                drawRect(Color.Black, alpha = motionDim * PAUSED_DIM * share)
+                            }
+                            if (coverFlies) drawRunOut()
                         },
                 ) {
                 // The cover, shown the way every other screen in the app shows
@@ -945,7 +974,10 @@ fun PlayerScreen(
                     } else {
                         1f
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    // Held back while its copy is still on the way.
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .morphPicture(coverFlies),
                 )
                 // And the light still moves, in the cover's own colours: it is
                 // what the glass above has to bend. Only *under* the picture,
@@ -1020,7 +1052,12 @@ fun PlayerScreen(
                 label = "canvas",
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = if (canvas?.isVideo == true) clipAlpha else 1f },
+                    .graphicsLayer {
+                        // And with the ground, while the player grows out of
+                        // the pill.
+                        alpha = (if (canvas?.isVideo == true) clipAlpha else 1f) *
+                            PlayerMorph.ground()
+                    },
             ) { clip ->
                 when {
                     clip == null -> Unit
@@ -1186,6 +1223,11 @@ fun PlayerScreen(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        // See PlayerMorph.controls.
+                        .graphicsLayer {
+                            alpha = PlayerMorph.controls()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         // Watched, never consumed: the touch still does
                         // whatever it was for, and the controls come back
                         // while it does. On the way back up, so the stage has
@@ -1237,7 +1279,11 @@ fun PlayerScreen(
                         dj = isDjQueue(state.contextUri),
                     )
                     }
-                    if (!sideways) topBar(Modifier.retreat { chrome })
+                    if (!sideways) topBar(
+                        Modifier
+                            .retreat { chrome }
+                            .graphicsLayer { alpha = PlayerMorph.topBar() },
+                    )
 
                     // In its place while the lyrics are read alone: the song,
                     // and the way back to its cover.

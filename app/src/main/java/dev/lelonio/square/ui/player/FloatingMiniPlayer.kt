@@ -129,6 +129,8 @@ fun FloatingMiniPlayer(
     // detector and the click below.
     val glow = remember(scope) { InteractiveHighlight(animationScope = scope) }
 
+    PreloadFlyingCover(state.artworkUrl)
+
     val offsetX = remember { Animatable(0f) }
     var dragStart by remember { mutableStateOf(0L) }
     var dragged by remember { mutableStateOf(0f) }
@@ -138,10 +140,15 @@ fun FloatingMiniPlayer(
         contentAlignment = Alignment.CenterStart,
         modifier = Modifier
             .graphicsLayer {
+                alpha = PlayerMorph.ownPill()
                 scaleX = pressScale
                 scaleY = pressScale
+                // Where the closing player's spring carries it; see PlayerMorph.
+                translationY = PlayerMorph.landing() * (PlayerMorph.pill?.top ?: 0f)
             }
             .then(modifier)
+            // Where the player grows out of, and back into; see PlayerMorph.
+            .morphPill()
             .then(glow.modifier)
             .clipToBounds()
             .then(glow.gestureModifier)
@@ -186,6 +193,8 @@ fun FloatingMiniPlayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                // Carried up by the player as it opens; see PlayerMorph.
+                .morphWords()
                 .clickable(
                     interactionSource = pressInteractionSource,
                     indication = null,
@@ -205,7 +214,7 @@ fun FloatingMiniPlayer(
             } else Artwork(
                 url = state.artworkUrl,
                 title = state.title,
-                modifier = Modifier.size(artSize),
+                modifier = Modifier.size(artSize).morphThumbnail(),
                 corner = 9.dp,
                 decodeSize = ArtSize,
             )
