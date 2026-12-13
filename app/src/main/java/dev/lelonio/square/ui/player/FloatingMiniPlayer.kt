@@ -130,6 +130,11 @@ fun FloatingMiniPlayer(
     val glow = remember(scope) { InteractiveHighlight(animationScope = scope) }
 
     PreloadFlyingCover(state.artworkUrl)
+    val locals = androidx.compose.runtime.currentCompositionLocalContext
+    androidx.compose.runtime.SideEffect {
+        PlayerMorph.locals = locals
+        PlayerMorph.light = glow.modifier
+    }
 
     val offsetX = remember { Animatable(0f) }
     var dragStart by remember { mutableStateOf(0L) }

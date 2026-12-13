@@ -1136,6 +1136,9 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // With the clip it shades: on the way out of the pill
+                        // it lay on the pill's glass and turned it dark.
+                        .graphicsLayer { alpha = PlayerMorph.ground() }
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -1166,6 +1169,7 @@ fun PlayerScreen(
                     Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { shadeTop = it.positionInWindow().y }
+                        .graphicsLayer { alpha = PlayerMorph.ground() }
                         .drawBehind {
                             val shown = footShade
                             if (shown <= 0f) return@drawBehind

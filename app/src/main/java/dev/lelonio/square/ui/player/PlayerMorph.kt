@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -198,7 +200,7 @@ internal object PlayerMorph {
     }
 
     /** The pill's thumbnail is away while its copy is. */
-    fun ownThumbnail(): Float = if (coverFlies && progress() > 0.001f) 0f else 1f
+    fun ownThumbnail(): Float = if (coverFlies && progress() > PILL_UNTIL) 0f else 1f
 
     /** Past shut, on the way back: the pill carries on down and springs back. */
     fun landing(): Float = (-progress()).coerceIn(0f, PLAYER_GIVE)
@@ -240,8 +242,14 @@ internal object PlayerMorph {
     var glass by mutableStateOf<GlassEffectConfig?>(null)
     var behind by mutableStateOf<Backdrop?>(null)
 
-    /** The pill itself stands aside while the sheet is being it. */
-    fun ownPill(): Float = if (glass != null && progress() > 0.001f) 0f else 1f
+    /** The pill's own surroundings, its theme above all, for its glass to keep. */
+    var locals by mutableStateOf<CompositionLocalContext?>(null)
+
+    /** The light under a finger on the pill, to go on fading on what it turns into. */
+    var light by mutableStateOf<Modifier?>(null)
+
+    /** The pill itself stands aside once the sheet is seen to be it. */
+    fun ownPill(): Float = if (glass != null && progress() > PILL_UNTIL) 0f else 1f
 
     /**
      * Comes on over the last part of the way: the blur an open panel puts on
@@ -272,6 +280,11 @@ internal fun MorphPane() {
         }
     }
     val shape = remember(corner) { RoundedCornerShape(corner) }
+    val locals = PlayerMorph.locals ?: return
+    // As the pill is drawn, not as the player around this is: the player is
+    // dark whatever the phone is set to, and a pill on a light page turned
+    // dark the moment it was touched.
+    CompositionLocalProvider(locals) {
     CompositionLocalProvider(
         LocalAppBackdrop provides behind,
         // Live: it is moving over the page, and a held picture would not.
@@ -299,8 +312,11 @@ internal fun MorphPane() {
                 }
                 // Not drawn once the ground has covered it.
                 .graphicsLayer { alpha = if (PlayerMorph.ground() < 1f) 1f else 0f }
-                .liquidGlass(config = config, shape = shape, highlightAlpha = 0.3f),
+                .liquidGlass(config = config, shape = shape, highlightAlpha = 0.3f)
+                .clip(shape)
+                .then(PlayerMorph.light ?: Modifier),
         )
+    }
     }
 }
 
@@ -447,7 +463,7 @@ internal fun Modifier.morphWords(): Modifier {
         PlayerMorph.wordsAt = it.positionInRoot()
     }.drawWithContent {
         layer.record { this@drawWithContent.drawContent() }
-        if (PlayerMorph.progress() <= 0.001f) drawLayer(layer)
+        if (PlayerMorph.progress() <= PILL_UNTIL) drawLayer(layer)
     }
 }
 
@@ -740,6 +756,13 @@ private suspend fun loadPicture(context: Context, url: String): ImageBitmap? = r
 }.getOrNull()
 
 private fun lerp(from: Float, to: Float, fraction: Float) = from + (to - from) * fraction
+
+/**
+ * How far the player may be ajar with the pill still the one that is seen: past
+ * where it is put to compose ahead of a tap, so that the pill and its light are
+ * left alone until something moves.
+ */
+internal const val PILL_UNTIL = 0.002f
 
 /** The player all but open: from here its own picture may come on. */
 private const val AT_HOME = 0.999f

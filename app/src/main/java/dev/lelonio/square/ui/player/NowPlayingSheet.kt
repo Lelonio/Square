@@ -147,7 +147,13 @@ fun NowPlayingSheet(
                         val pill = PlayerMorph.pill
                         // Whole where there is a pill to grow from: what
                         // fades is inside, each thing in its own time.
-                        alpha = if (pill != null) 1f else f
+                        // Too faint to see while it is only being made ready:
+                        // the pill is still the one on show.
+                        alpha = when {
+                            pill == null -> f
+                            f <= PILL_UNTIL -> HARDLY
+                            else -> 1f
+                        }
                         // Cut to the last: the corners are the screen's own by
                         // then, and dropping them any sooner shows.
                         if (pill != null && f < 0.999f) {
