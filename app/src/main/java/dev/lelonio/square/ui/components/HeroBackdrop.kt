@@ -164,9 +164,16 @@ fun HeroBackdrop(
     // loading at full size.
     val context = LocalContext.current
     val extended = extendPicture && !fadeToPage
-    val art by produceState<ArtSet?>(null, artworkUrl, zoom, extended) {
+    // A page growing out of a cover starts on that cover; see PageMorph.
+    val from = dev.lelonio.square.ui.LocalPageCover.current
+    val art by produceState<ArtSet?>(
+        from?.let { ArtSet(it, null, null, zoom) },
+        artworkUrl,
+        zoom,
+        extended,
+    ) {
         if (artworkUrl == null) {
-            value = null
+            if (from == null) value = null
             return@produceState
         }
         val started = android.os.SystemClock.elapsedRealtime()
@@ -186,7 +193,7 @@ fun HeroBackdrop(
         val loaded = if (sharp != null) large else artworkUrl
         val coverAt = android.os.SystemClock.elapsedRealtime()
         value = if (cover == null) {
-            null
+            value.takeIf { from != null }
         } else {
             coroutineScope {
                 val edge = async { if (extended) loadArt(context, loaded, EXTENSION_PX) else null }

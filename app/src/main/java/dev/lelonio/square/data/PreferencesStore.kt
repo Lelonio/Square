@@ -50,6 +50,16 @@ class PreferencesStore(context: Context) {
             .putBoolean("track_direction:$uri", value).apply()
     }
 
+    private val _pagesFromCover = MutableStateFlow(prefs.getBoolean("pages_from_cover", true))
+
+    /** Whether a record's page grows out of the cover tapped; see PageMorph. */
+    val pagesFromCover = _pagesFromCover.asStateFlow()
+
+    fun setPagesFromCover(value: Boolean) {
+        _pagesFromCover.value = value
+        prefs.edit().putBoolean("pages_from_cover", value).apply()
+    }
+
     private val _showConnectedDevice = MutableStateFlow(prefs.getBoolean("show_connected_device", true))
     val showConnectedDevice = _showConnectedDevice.asStateFlow()
 

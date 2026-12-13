@@ -676,6 +676,8 @@
     <string name="lyrics_delay">Songtext-Verzögerung</string>
     <string name="theme_pure_black">Reines Schwarz</string>
     <string name="theme_pure_black_note">Im dunklen Design Seiten auf echtem Schwarz: Auf einem OLED-Bildschirm sind diese Pixel aus.</string>
+    <string name="pages_from_cover">Seiten aus dem Cover öffnen</string>
+    <string name="pages_from_cover_note">Aus: Die Seite schiebt sich wie früher herein, das schont ältere Handys.</string>
     <string name="lyrics_folder_title">Songtext-Dateien</string>
     <string name="lyrics_folder_choose">Musikordner wählen</string>
     <string name="lyrics_folder_forget">Ordner vergessen</string>

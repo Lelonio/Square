@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.search
 
+import dev.lelonio.square.ui.PageCard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -513,68 +514,71 @@ private fun ResultRow(
      */
     badge: String? = null,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .pressable(onClick, shape = RoundedCornerShape(16.dp), pressedScale = 0.98f, onLongClick = onMenu)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Artwork(
-            url = artworkUrl,
-            title = title,
-            // Artists read as circles everywhere; keeping that convention makes
-            // the row type obvious without a label.
-            modifier = Modifier.size(48.dp),
-            corner = if (round) 24.dp else 8.dp,
-            decodeSize = 48.dp,
-        )
-        Column(
+    PageCard { card ->
+        Row(
             Modifier
-                .padding(start = 14.dp)
-                .weight(1f),
+                .fillMaxWidth()
+                .then(card)
+                .pressable(onClick, shape = RoundedCornerShape(16.dp), pressedScale = 0.98f, onLongClick = onMenu)
+                .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (highlighted) MaterialTheme.colorScheme.primary else Ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Artwork(
+                url = artworkUrl,
+                title = title,
+                // Artists read as circles everywhere; keeping that convention makes
+                // the row type obvious without a label.
+                modifier = Modifier.size(48.dp),
+                corner = if (round) 24.dp else 8.dp,
+                decodeSize = 48.dp,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (badge != null) {
-                    Text(
-                        badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Ink,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(BadgeFilm)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+            Column(
+                Modifier
+                    .padding(start = 14.dp)
+                    .weight(1f),
+            ) {
                 Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkDim,
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (highlighted) MaterialTheme.colorScheme.primary else Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (badge != null) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Ink,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(BadgeFilm)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-        }
-        if (onMenu != null) {
-            Icon(
-                PhosphorIcons.Regular.DotsThree,
-                contentDescription = stringResource(R.string.more),
-                tint = InkDim,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .pressable(onMenu, pressedScale = 0.88f)
-                    .padding(10.dp)
-                    .size(20.dp),
-            )
+            if (onMenu != null) {
+                Icon(
+                    PhosphorIcons.Regular.DotsThree,
+                    contentDescription = stringResource(R.string.more),
+                    tint = InkDim,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .pressable(onMenu, pressedScale = 0.88f)
+                        .padding(10.dp)
+                        .size(20.dp),
+                )
+            }
         }
     }
 }

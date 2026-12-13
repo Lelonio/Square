@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import dev.lelonio.square.ui.pageOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
@@ -85,7 +86,12 @@ fun Artwork(
     val context = LocalContext.current
     val density = LocalDensity.current
 
-    Box(modifier.clip(shape), contentAlignment = Alignment.Center) {
+    val shown = remember(url) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    Box(
+        // Where a page opened from this cover grows from; see PageMorph.
+        modifier.clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
+        contentAlignment = Alignment.Center,
+    ) {
         if (url == DOWNLOADS_COVER) {
             DownloadsCover()
         } else if (url == dev.lelonio.square.data.LocalLibrary.COVER) {
@@ -150,6 +156,7 @@ fun Artwork(
                         is coil.compose.AsyncImagePainter.State.Success -> {
                             instant = state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
                             arrived = true
+                            shown.value = state.result.drawable
                             failed = false
                         }
                         is coil.compose.AsyncImagePainter.State.Error -> {
