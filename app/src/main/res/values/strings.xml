@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's text, in English.
-
-    English is the base rather than Italian even though Italian is what it was
-    written in: a locale nobody translated falls back to this file, and English
-    is the one a stranger is likeliest to read. The Italian originals live in
-    values-it.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
