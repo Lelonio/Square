@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // So that a page can tell a finger drawing it back; see BackGesture.
+        BackGesture.watch(this)
         // Transparent bars; SquareTheme sets the icon colour, because it is the
         // only place that knows whether the app is currently light or dark.
         enableEdgeToEdge(

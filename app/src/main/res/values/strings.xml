@@ -751,6 +751,8 @@
     <string name="lyrics_delay">Lyrics delay</string>
     <string name="theme_pure_black">Pure black</string>
     <string name="theme_pure_black_note">In the dark theme, pages on true black: on an OLED screen those pixels are off.</string>
+    <string name="pages_from_cover">Open pages from their cover</string>
+    <string name="pages_from_cover_note">Off, a page slides in as before: less to draw on an older phone.</string>
     <string name="lyrics_folder_title">Lyrics files</string>
     <string name="lyrics_folder_choose">Choose your music folder</string>
     <string name="lyrics_folder_forget">Forget the folder</string>

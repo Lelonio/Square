@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.browse
 
+import dev.lelonio.square.ui.PageCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -388,35 +389,38 @@ private fun Shelf(items: List<SearchItem>, onOpen: (SearchItem) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         items(items, key = { it.uri }) { item ->
-            Column(
-                Modifier
-                    .width(146.dp)
-                    .pressable({ onOpen(item) }, pressedScale = 0.97f),
-            ) {
-                Artwork(
-                    url = item.artworkUrl,
-                    title = item.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                    corner = 10.dp,
-                    decodeSize = 146.dp,
-                )
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                if (item.subtitle.isNotBlank()) {
+            PageCard { card ->
+                Column(
+                    Modifier
+                        .width(146.dp)
+                        .then(card)
+                        .pressable({ onOpen(item) }, pressedScale = 0.97f),
+                ) {
+                    Artwork(
+                        url = item.artworkUrl,
+                        title = item.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f),
+                        corner = 10.dp,
+                        decodeSize = 146.dp,
+                    )
                     Text(
-                        item.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkDim,
+                        item.title,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.library
 
+import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import dev.lelonio.square.ui.pageArea
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -316,6 +319,19 @@ fun LibraryScreen(
                 val a = pinnedRows.indexOfFirst { "pl_${it.uri}" == from }
                 val b = pinnedRows.indexOfFirst { "pl_${it.uri}" == to }
                 if (a >= 0 && b >= 0) pinnedRows = pinnedRows.toMutableList().apply { add(b, removeAt(a)) }
+            }
+            // Coming back from a page: to where its entry is now, out of sight
+            // behind the page still covering the list; see PageMorph.
+            val returning = dev.lelonio.square.ui.PageMorph.returningTo
+            androidx.compose.runtime.LaunchedEffect(returning, rows) {
+                val wanted = rows.firstOrNull { it.artworkUrl != null && it.artworkUrl == returning }
+                    ?: return@LaunchedEffect
+                val key = "pl_${wanted.uri}"
+                if (state.playlists.isNotEmpty()) {
+                    // Only the one on screen has anything laid out.
+                    if (layout == Layout.GRID) gridState.bring(key) else listState.bring(key)
+                }
+                dev.lelonio.square.ui.PageMorph.returned()
             }
             androidx.activity.compose.BackHandler(enabled = reorderingPinned, onBack = onReorderPinnedDone)
             val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -804,12 +820,16 @@ private fun GridTile(
     dragHandle: Modifier? = null,
 ) {
     val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "tile lift")
+    // A tap on the name opens the page out of the cover too; see PageMorph.
+    val area = remember { dev.lelonio.square.ui.PageArea() }
+    androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.LocalPageArea provides area) {
     Column(
         Modifier
             .graphicsLayer {
                 scaleX = 1f + 0.04f * lift
                 scaleY = 1f + 0.04f * lift
             }
+            .pageArea(area, corner = 20.dp, whole = false)
             .pressable(onClick, onLongClick = onLongClick),
     ) {
         Box {
@@ -852,6 +872,7 @@ private fun GridTile(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -866,11 +887,15 @@ private fun ListRow(
     dragHandle: Modifier? = null,
 ) {
     val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+    // The page grows out of the whole row; see PageMorph.
+    val area = remember { dev.lelonio.square.ui.PageArea() }
+    androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.LocalPageArea provides area) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Ink.copy(alpha = 0.08f * lift))
+            .pageArea(area, corner = 16.dp, whole = true)
             .pressable(
                 onClick,
                 shape = RoundedCornerShape(16.dp),
@@ -896,7 +921,18 @@ private fun ListRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(start = 16.dp)
-                .weight(1f),
+                .weight(1f)
+                // Carried over to the page's title; see PageMorph.
+                .then(
+                    area.name(
+                        playlist.name,
+                        MaterialTheme.typography.titleMedium,
+                        androidx.compose.material3.LocalContentColor.current,
+                        // Solid: the theme's own background here is clear, and
+                        // the page showed through the row.
+                        dev.lelonio.square.ui.theme.pageGround(),
+                    ),
+                ),
         )
         if (pinned) PinMark()
         if (dragHandle != null) {
@@ -910,6 +946,7 @@ private fun ListRow(
                     .size(20.dp),
             )
         }
+    }
     }
 }
 
@@ -1031,6 +1068,7 @@ private fun scrolledAway(index: Int, offset: Int): Float =
  * drawing, so the scroll does not recompose the page.
  */
 private fun Modifier.topFade(amount: () -> Float): Modifier = this
+    .pageFade { FADE_FRACTION * amount() }
     .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
@@ -1049,3 +1087,51 @@ private fun Modifier.topFade(amount: () -> Float): Modifier = this
 /** The home page's: the fade's depth as a share of the list, and how soon it comes in. */
 private const val FADE_FRACTION = 0.045f
 private const val FADE_DISTANCE_PX = 140f
+
+/**
+ * Brings the item called [key] wholly on screen, clear of the bars: not at all
+ * where it already is, and back where the list was should it not be in it.
+ */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.bring(key: String) {
+    if (layoutInfo.totalItemsCount == 0) return
+    fun found() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val was = firstVisibleItemIndex to firstVisibleItemScrollOffset
+    if (found() == null) {
+        // From the top, where what was opened last has gone to, and on down a
+        // part of a screen at a time: any part of it showing is enough to stop.
+        scrollToItem(0)
+        var steps = 0
+        while (found() == null && canScrollForward && steps++ < MAX_STEPS) {
+            scrollBy(layoutInfo.viewportSize.height * 0.4f)
+        }
+    }
+    val item = found() ?: return scrollToItem(was.first, was.second)
+    val floor = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    when {
+        item.offset < 0 -> scrollBy(item.offset.toFloat())
+        item.offset + item.size > floor -> scrollBy((item.offset + item.size - floor).toFloat())
+    }
+}
+
+private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.bring(key: String) {
+    if (layoutInfo.totalItemsCount == 0) return
+    fun found() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val was = firstVisibleItemIndex to firstVisibleItemScrollOffset
+    if (found() == null) {
+        scrollToItem(0)
+        var steps = 0
+        while (found() == null && canScrollForward && steps++ < MAX_STEPS) {
+            scrollBy(layoutInfo.viewportSize.height * 0.4f)
+        }
+    }
+    val item = found() ?: return scrollToItem(was.first, was.second)
+    val floor = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    when {
+        item.offset.y < 0 -> scrollBy(item.offset.y.toFloat())
+        item.offset.y + item.size.height > floor ->
+            scrollBy((item.offset.y + item.size.height - floor).toFloat())
+    }
+}
+
+/** Far enough for any library, and an end where the item is not in it. */
+private const val MAX_STEPS = 120

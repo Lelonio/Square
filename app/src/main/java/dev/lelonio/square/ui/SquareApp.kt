@@ -580,6 +580,9 @@ fun SquareApp(
     val homeShelves by viewModel.homeShelves.collectAsStateWithLifecycle()
     val homeShelvesLoading by viewModel.homeShelvesLoading.collectAsStateWithLifecycle()
     val remote = elsewhere?.takeIf { elsewhereActive }
+    val pagesFromCover by (context.applicationContext as dev.lelonio.square.SquareApplication)
+        .preferences.pagesFromCover.collectAsStateWithLifecycle()
+    androidx.compose.runtime.SideEffect { PageMorph.enabled = pagesFromCover }
     val showConnectedDevice by (context.applicationContext as dev.lelonio.square.SquareApplication)
         .preferences.showConnectedDevice.collectAsStateWithLifecycle()
     val remoteLabel = stringResource(R.string.playing_on, remote?.deviceName.orEmpty())
@@ -1840,7 +1843,14 @@ fun SquareApp(
                         // and moves the same as any other tab change.
                         enterTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) {
+                            // A page opened from a cover grows out of it, which
+                            // the page does itself; see PageMorph.
+                            if (targetState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.opening(targetState.id)
+                            ) {
+                                androidx.compose.animation.EnterTransition.None
+                            } else if (step != null) {
+                                PageMorph.plain()
                                 tabEnter(step)
                             } else if (targetState.destination.route in TAB_ROUTES) {
                                 fadeIn(tween(180))
@@ -1850,15 +1860,35 @@ fun SquareApp(
                         },
                         exitTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) tabExit() else fadeOut(tween(180))
+                            if (targetState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.opening(targetState.id)
+                            ) {
+                                androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null) {
+                                tabExit()
+                            } else {
+                                fadeOut(tween(180))
+                            }
                         },
                         popEnterTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) tabEnter(step) else fadeIn(tween(200))
+                            if (initialState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.closing(initialState.id)
+                            ) {
+                                androidx.compose.animation.EnterTransition.None
+                            } else if (step != null) {
+                                tabEnter(step)
+                            } else {
+                                fadeIn(tween(200))
+                            }
                         },
                         popExitTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) {
+                            if (initialState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.closing(initialState.id)
+                            ) {
+                                androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null) {
                                 tabExit()
                             } else {
                                 slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(200))
@@ -2287,6 +2317,7 @@ fun SquareApp(
                             // depth says which side that is.
                             val pageDepth by viewModel.pageDepth
                                 .collectAsStateWithLifecycle()
+                            with(PageMorph) { Page {
                             androidx.compose.animation.AnimatedContent(
                                 targetState = playlist to pageDepth,
                                 contentKey = { (page, depth) -> page.uri to depth },
@@ -2455,6 +2486,7 @@ fun SquareApp(
                                 )
                             }
                             }
+                            } }
                         }
 
                     }
@@ -2532,7 +2564,8 @@ fun SquareApp(
                         { expand.value > 0.001f && expand.value < 0.999f }
                     }
                     val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
-                        { playerTravelling() || barFrozen() }
+                        // And while a page grows under it, for the same reason.
+                        { playerTravelling() || PageMorph.moving() || barFrozen() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,

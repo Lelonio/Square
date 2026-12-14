@@ -1,9 +1,11 @@
 package dev.lelonio.square.ui.library
 
+import dev.lelonio.square.ui.PageCard
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.ui.text.withLink
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -81,6 +83,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import dev.lelonio.square.ui.pageBarTitle
+import dev.lelonio.square.ui.pageTitle
+import dev.lelonio.square.ui.pageHero
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -594,6 +599,8 @@ fun PlaylistScreen(
         }
     }
     val collapseFraction = { (collapsed / collapseRange).coerceIn(0f, 1f) }
+    // For the way back out of the page; see PageMorph.
+    dev.lelonio.square.ui.LocalPageTarget.current?.folded = collapseFraction
 
     // How much of a drag the header itself uses up, closing on the way up and
     // opening on the way down. Written once and used twice: by the list's
@@ -1817,7 +1824,12 @@ private fun DetailHeader(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .pageTitle(
+                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        ink,
+                    ),
             )
 
             // Whose record it is, in the page's own accent — the one line the
@@ -1984,16 +1996,32 @@ private fun DetailHeader(
 
             // What the list is, in its own words. Only the sources that carry
             // one have it, and a page without it simply has one line less.
-            if (description.isNotEmpty()) {
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.62f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 14.dp, start = 8.dp, end = 8.dp),
-                )
+            // Often here a moment after the page is, and it then pushes
+            // everything above it up: opened out for it rather than put in.
+            val late = remember { description.isEmpty() }
+            val arrived = remember { Animatable(if (late) 0f else 1f) }
+            LaunchedEffect(description.isNotEmpty()) {
+                if (description.isNotEmpty()) arrived.animateTo(1f, tween(450, delayMillis = 100))
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (description.isNotEmpty()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.62f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(top = 14.dp, start = 8.dp, end = 8.dp)
+                            .graphicsLayer { alpha = arrived.value },
+                    )
+                }
             }
         }
 
@@ -2089,7 +2117,9 @@ private fun CollapsedBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .pageBarTitle(MaterialTheme.typography.titleMedium),
         )
     }
 }
@@ -2156,7 +2186,7 @@ private fun HeroArt(
         // thin, so the length has to come from starting it earlier and taking
         // it all the way to the edge.
         softenTo = if (imageAspect != null) 1f else 0.96f,
-        modifier = Modifier
+        modifier = Modifier.pageHero()
             .fillMaxWidth()
             .heroCollapse(heroPx, collapsedPx, collapse),
     )
@@ -2432,71 +2462,74 @@ private fun LatestReleaseCard(
     onToggleSaved: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .pressable(onOpen, shape = shape, pressedScale = 0.99f)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Artwork(
-            url = release.artworkUrl,
-            title = release.title,
-            modifier = Modifier.size(58.dp),
-            corner = 8.dp,
-            decodeSize = 58.dp,
-        )
-
-        Column(
+    PageCard { card ->
+        Row(
             Modifier
-                .weight(1f)
-                .padding(horizontal = 14.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .clip(shape)
+                .background(Color.White.copy(alpha = 0.08f))
+                .then(card)
+                .pressable(onOpen, shape = shape, pressedScale = 0.99f)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                releaseDateLabel(release.releaseDate),
-                style = MaterialTheme.typography.bodySmall,
-                color = InkDim,
-                maxLines = 1,
+            Artwork(
+                url = release.artworkUrl,
+                title = release.title,
+                modifier = Modifier.size(58.dp),
+                corner = 8.dp,
+                decodeSize = 58.dp,
             )
-            Text(
-                release.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            Text(
-                pluralStringResource(
-                    R.plurals.song_count,
-                    release.trackCount,
-                    release.trackCount,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = InkDim,
-                maxLines = 1,
-            )
-        }
 
-        // Absent until Spotify has said whether the record is already kept —
-        // the same rule as the star above.
-        if (saved != null) {
-            IconButton(onClick = onToggleSaved, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    if (saved) PhosphorIcons.Fill.Check else PhosphorIcons.Bold.Plus,
-                    contentDescription = stringResource(
-                        if (saved) R.string.remove_from_library else R.string.add_to_library,
-                    ),
-                    tint = if (saved) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(20.dp),
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp),
+            ) {
+                Text(
+                    releaseDateLabel(release.releaseDate),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
+                    maxLines = 1,
                 )
+                Text(
+                    release.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    pluralStringResource(
+                        R.plurals.song_count,
+                        release.trackCount,
+                        release.trackCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
+                    maxLines = 1,
+                )
+            }
+
+            // Absent until Spotify has said whether the record is already kept —
+            // the same rule as the star above.
+            if (saved != null) {
+                IconButton(onClick = onToggleSaved, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        if (saved) PhosphorIcons.Fill.Check else PhosphorIcons.Bold.Plus,
+                        contentDescription = stringResource(
+                            if (saved) R.string.remove_from_library else R.string.add_to_library,
+                        ),
+                        tint = if (saved) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -2757,36 +2790,39 @@ private fun AlbumStrip(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(items = albums, key = { it.uri }) { album ->
-                Column(
-                    Modifier
-                        .width(132.dp)
-                        .pressable({ onOpen(album) }),
-                ) {
-                    // A person is a portrait, round; a record is a sleeve.
-                    val round = album.uri.contains(":artist:")
-                    val corner = if (round) 66.dp else 14.dp
-                    Artwork(
-                        url = album.artworkUrl,
-                        title = album.title,
-                        modifier = Modifier
-                            .size(132.dp)
-                            .softShadow(RoundedCornerShape(corner), elevation = 14.dp),
-                        corner = corner,
-                        decodeSize = 132.dp,
-                    )
-                    Text(
-                        album.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    if (album.subtitle.isNotBlank()) {
-                        Text(
-                            album.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                PageCard { card ->
+                    Column(
+                        Modifier
+                            .width(132.dp)
+                            .then(card)
+                            .pressable({ onOpen(album) }),
+                    ) {
+                        // A person is a portrait, round; a record is a sleeve.
+                        val round = album.uri.contains(":artist:")
+                        val corner = if (round) 66.dp else 14.dp
+                        Artwork(
+                            url = album.artworkUrl,
+                            title = album.title,
+                            modifier = Modifier
+                                .size(132.dp)
+                                .softShadow(RoundedCornerShape(corner), elevation = 14.dp),
+                            corner = corner,
+                            decodeSize = 132.dp,
                         )
+                        Text(
+                            album.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        if (album.subtitle.isNotBlank()) {
+                            Text(
+                                album.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

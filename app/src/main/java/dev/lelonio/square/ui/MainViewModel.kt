@@ -79,6 +79,9 @@ import java.util.concurrent.ConcurrentHashMap
  * controller directly, so the notification, the lock screen and the app all read
  * one source of truth instead of two copies that can drift.
  */
+/** Longer than a page takes to grow over the list it was opened from. */
+private const val COUNT_OPENED_AFTER_MS = 750L
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     sealed interface UiState {
@@ -4664,7 +4667,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         // Reopening one counts as opening it, and that is exactly the playlist
         // the home page should keep at the front.
-        container.playlistOrder.record(playlist.uri)
+        // Once the page has grown over the list, which then sorts itself out of
+        // sight and is already in order when the page goes back.
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            container.playlistOrder.record(playlist.uri)
+        }
         container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
         dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
 
