@@ -958,9 +958,10 @@ fn build_offline_bundle(
         move || Box::new(crate::sink::AndroidSink::new(AudioFormat::S16, generation)),
     );
 
-    // No `Pump::Session`: history is reported over the session, and this one
-    // cannot carry anything. What was heard offline is kept by the app and
-    // sent when there is a connection again.
+    // The session for the history too, although it cannot carry anything:
+    // what is heard offline is kept in the outbox (see `events::outbox`) and
+    // sent when a session with a connection takes its place.
+    let _ = events_tx.send(Pump::Session(session.clone()));
     spawn_event_forwarder(rt, player.clone(), events_tx.clone(), generation);
     SPIRC_LOST.store(false, Ordering::SeqCst);
 
@@ -1675,9 +1676,11 @@ struct Playing {
 impl History {
     fn new(session: Session, state_dir: String) -> Self {
         let session_id = session.session_id();
-        let events = EventService::new(session);
-        // Whatever the last run was in the middle of when it went away.
+        let events = EventService::new(session, &state_dir);
+        // Whatever the last run was in the middle of when it went away, and
+        // what could not be sent while there was no connection.
         events::pending::flush(&state_dir, &events);
+        events.flush_outbox();
         History {
             events,
             state_dir,
@@ -1700,7 +1703,9 @@ impl History {
     /// point: the network went away, the music did not.
     fn rebind(&mut self, session: Session) {
         let session_id = session.session_id();
-        self.events = EventService::new(session);
+        self.events = EventService::new(session, &self.state_dir);
+        // A session again: what was heard without one goes now.
+        self.events.flush_outbox();
         self.session_id = if session_id.is_empty() {
             events::random_id()
         } else {
@@ -2126,6 +2131,27 @@ pub fn load_queue(
     if with_bundle(|e| e.spirc.is_none())? || player_only() {
         log::info!("no usable connect device; loading through the player");
         return local_load(&uris, index, start_playing, position_ms);
+    }
+
+    // A song on the phone starts from the phone, at once, and Connect is
+    // told the same thing straight after.
+    //
+    // Through Connect alone the load is resolved on Spotify's side before the
+    // player is asked: on a connection that is there but carries almost
+    // nothing, a downloaded song waited on the network for seconds it did not
+    // need. So the player is given it first. Connect's own load follows as
+    // always and, when it reaches the player, finds that song already playing:
+    // the player carries on where it is (see `hold_position`) and Connect owns
+    // the queue, the commands and the account's view of it from then on.
+    //
+    // Paused too: the app often loads paused and plays a moment later, and
+    // that play reaches the player directly (see `play`).
+    if crate::downloads::has(&wanted) {
+        if let Ok(parsed) = SpotifyUri::from_uri(&wanted) {
+            log::info!("{wanted} is on the phone; starting it before Connect has it");
+            librespot_playback::player::hold_position(&parsed, position_ms);
+            let _ = with_bundle(|e| e.player.load(parsed, start_playing, position_ms));
+        }
     }
 
     let options = LoadRequestOptions {

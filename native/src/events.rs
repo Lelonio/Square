@@ -25,6 +25,11 @@
 //! added to the vendored copy of librespot-core; see native/vendor/README.md.
 //! An event that fails is a missing history entry, never a failed playback, so
 //! nothing here is allowed to break anything.
+//!
+//! Nor is it lost: one that cannot be sent (offline, or a connection that
+//! carries nothing) is kept on disk in [`outbox`] and sent once a session is
+//! there again, so music heard from the downloads on a train still reaches
+//! the account's history.
 
 use librespot_core::session::Session;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -106,14 +111,22 @@ pub struct Listen<'a> {
 pub struct EventService {
     session: Session,
     transitions: AtomicU64,
+    /// Where events that could not be sent wait; see [`outbox`].
+    state_dir: String,
 }
 
 impl EventService {
-    pub fn new(session: Session) -> Self {
+    pub fn new(session: Session, state_dir: &str) -> Self {
         EventService {
             session,
             transitions: AtomicU64::new(0),
+            state_dir: state_dir.to_string(),
         }
+    }
+
+    /// Sends what is waiting in the outbox, in the order it was heard.
+    pub fn flush_outbox(&self) {
+        outbox::flush(self.session.clone(), self.state_dir.clone());
     }
 
     /// A context was started — a playlist, an album, a single track.
@@ -217,40 +230,191 @@ impl EventService {
     /// neither POST nor header fields, so both were added to the vendored copy.
     fn post(&self, event: Event) {
         let body = event.body;
-        let fields = vec![
-            ("Accept-Language".to_string(), b"en".to_vec()),
-            (
-                "X-ClientTimeStamp".to_string(),
-                now_ms().to_string().into_bytes(),
-            ),
-        ];
-
-        let request = match self.session.mercury().post(EVENT_URI, body.clone(), fields) {
-            Ok(request) => request,
-            Err(e) => {
-                log::warn!("event not sent: {e}");
-                return;
-            }
-        };
+        // Offline there is nothing to send it over: kept for later.
+        if crate::engine::is_offline() {
+            outbox::keep(&self.state_dir, &body);
+            return;
+        }
 
         // Waited for on the engine's runtime rather than on the caller's
         // thread: this is called from the player's event pump, and blocking
         // there would hold up every other event behind a network round trip.
-        // The event's kind, never its body. The body carries the track, the
-        // context and the time — the user's listening, in a log any app holding
-        // READ_LOGS can read.
-        let kind = kind_of(&body);
         let Ok(handle) = crate::engine::runtime_handle() else {
+            outbox::keep(&self.state_dir, &body);
+            return;
+        };
+        let session = self.session.clone();
+        let state_dir = self.state_dir.clone();
+        handle.spawn(async move {
+            match send(&session, &body).await {
+                // Through: whatever waited from before can follow it.
+                Sent::Accepted => outbox::flush(session, state_dir),
+                // Refused for what it is: sending it again would be refused again.
+                Sent::Refused => {}
+                Sent::Failed => outbox::keep(&state_dir, &body),
+            }
+        });
+    }
+}
+
+/// How long an event may take to go through before it is kept for later.
+///
+/// A connection that carries nothing keeps the request open for minutes; this
+/// is how long a working one could possibly need.
+const SEND_LIMIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+enum Sent {
+    Accepted,
+    Refused,
+    Failed,
+}
+
+/// One event to Spotify, and what came of it.
+///
+/// The event's kind is logged, never its body. The body carries the track,
+/// the context and the time — the user's listening, in a log any app holding
+/// READ_LOGS can read.
+async fn send(session: &Session, body: &[u8]) -> Sent {
+    let kind = kind_of(body);
+    let fields = vec![
+        ("Accept-Language".to_string(), b"en".to_vec()),
+        (
+            "X-ClientTimeStamp".to_string(),
+            now_ms().to_string().into_bytes(),
+        ),
+    ];
+    let request = match session.mercury().post(EVENT_URI, body.to_vec(), fields) {
+        Ok(request) => request,
+        Err(e) => {
+            log::warn!("event {kind} not sent: {e}");
+            return Sent::Failed;
+        }
+    };
+    match tokio::time::timeout(SEND_LIMIT, request).await {
+        Ok(Ok(response)) if response.status_code == 200 => {
+            log::debug!("event {kind} accepted");
+            Sent::Accepted
+        }
+        // A server error is the server's moment, not the event's fault.
+        Ok(Ok(response)) if response.status_code >= 500 => {
+            log::warn!("event {kind} failed: {}", response.status_code);
+            Sent::Failed
+        }
+        Ok(Ok(response)) => {
+            log::warn!("event {kind} refused: {}", response.status_code);
+            Sent::Refused
+        }
+        Ok(Err(e)) => {
+            log::warn!("event {kind} failed: {e}");
+            Sent::Failed
+        }
+        Err(_) => {
+            log::warn!("event {kind} timed out");
+            Sent::Failed
+        }
+    }
+}
+
+/// Events that could not be sent, kept on disk until they can.
+///
+/// One per line, the body in hex: a body is text fields separated by tabs, and
+/// a field may hold anything a track's context can. Appended as they fail and
+/// taken whole when sent, under one lock, so a failure arriving mid-flush is
+/// neither lost nor sent twice.
+pub mod outbox {
+    use super::{send, Sent};
+    use librespot_core::session::Session;
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    const FILE_NAME: &str = "unsent-events";
+    /// About six thousand events, which is weeks of listening; past that the
+    /// oldest stay and the newest are let go, rather than the disk filling.
+    const LIMIT_BYTES: u64 = 2 * 1024 * 1024;
+
+    static LOCK: Mutex<()> = Mutex::new(());
+    static FLUSHING: AtomicBool = AtomicBool::new(false);
+
+    fn path(dir: &str) -> PathBuf {
+        Path::new(dir).join(FILE_NAME)
+    }
+
+    /// Kept for later.
+    pub fn keep(dir: &str, body: &[u8]) {
+        let _guard = LOCK.lock();
+        let file = path(dir);
+        if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > LIMIT_BYTES {
+            log::warn!("event outbox full, an event is let go");
+            return;
+        }
+        let line: String = body.iter().map(|b| format!("{b:02x}")).collect();
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+            .and_then(|mut out| writeln!(out, "{line}"));
+        match written {
+            Ok(()) => log::info!("event {} kept to send later", super::kind_of(body)),
+            Err(e) => log::warn!("event could not be kept: {e}"),
+        }
+    }
+
+    /// Everything waiting, taken out of the file.
+    fn take(dir: &str) -> Vec<Vec<u8>> {
+        let _guard = LOCK.lock();
+        let file = path(dir);
+        let Ok(raw) = std::fs::read_to_string(&file) else {
+            return Vec::new();
+        };
+        let _ = std::fs::remove_file(&file);
+        raw.lines().filter_map(decode).collect()
+    }
+
+    fn decode(line: &str) -> Option<Vec<u8>> {
+        let line = line.trim();
+        if line.is_empty() || line.len() % 2 != 0 {
+            return None;
+        }
+        (0..line.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&line[i..i + 2], 16).ok())
+            .collect()
+    }
+
+    /// Sends what is waiting, one at a time, in order; stops at the first
+    /// that does not go through and keeps it and the rest for next time.
+    pub fn flush(session: Session, dir: String) {
+        if crate::engine::is_offline() || !path(&dir).exists() {
+            return;
+        }
+        if FLUSHING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Ok(handle) = crate::engine::runtime_handle() else {
+            FLUSHING.store(false, Ordering::SeqCst);
             return;
         };
         handle.spawn(async move {
-            match request.await {
-                Ok(response) if response.status_code == 200 => {
-                    log::debug!("event {kind} accepted")
+            let waiting = take(&dir);
+            let total = waiting.len();
+            let mut sent = 0;
+            let mut left = waiting.into_iter();
+            while let Some(body) = left.next() {
+                match send(&session, &body).await {
+                    Sent::Accepted | Sent::Refused => sent += 1,
+                    Sent::Failed => {
+                        keep(&dir, &body);
+                        left.for_each(|body| keep(&dir, &body));
+                        break;
+                    }
                 }
-                Ok(response) => log::warn!("event {kind} refused: {}", response.status_code),
-                Err(e) => log::warn!("event {kind} failed: {e}"),
             }
+            if total > 0 {
+                log::info!("sent {sent} of {total} events kept from earlier");
+            }
+            FLUSHING.store(false, Ordering::SeqCst);
         });
     }
 }

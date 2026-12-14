@@ -429,6 +429,18 @@ pub fn any() -> bool {
     })
 }
 
+/// Whether a track can be played from the phone: downloaded, or heard and
+/// kept. The same answer the player's own loader will find.
+pub fn has(uri: &str) -> bool {
+    let Ok(parsed) = SpotifyUri::from_uri(uri) else {
+        return false;
+    };
+    let Ok(id) = SpotifyId::try_from(&parsed) else {
+        return false;
+    };
+    lookup_track(&id).is_some()
+}
+
 /// The lookup handed to `PlayerConfig` when the engine is built.
 pub fn lookup() -> DownloadLookup {
     Arc::new(lookup_track)

@@ -540,6 +540,59 @@ impl TailLimiter {
     }
 }
 
+/// LOCAL PATCH: a song started ahead of the Connect load that will follow it.
+///
+/// Square starts a downloaded song in the player at once and lets Connect's
+/// load of the same song arrive whenever the network allows. That second load
+/// would seek back to where the first one began; while this is set, it finds
+/// the song where it is and leaves it there. The first load of the song arms
+/// it, the second takes it; a load of anything else drops it.
+struct Hold {
+    uri: String,
+    armed: bool,
+    since: std::time::Instant,
+}
+
+static HOLD: std::sync::Mutex<Option<Hold>> = std::sync::Mutex::new(None);
+
+/// How long the Connect load may take to follow before the hold is let go.
+const HOLD_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// LOCAL PATCH: the next load of `uri` is started ahead of Connect; see [`Hold`].
+pub fn hold_position(uri: &SpotifyUri, _position_ms: u32) {
+    if let (Ok(mut hold), Ok(uri)) = (HOLD.lock(), uri.to_uri()) {
+        *hold = Some(Hold {
+            uri,
+            armed: false,
+            since: std::time::Instant::now(),
+        });
+    }
+}
+
+/// Whether this load is Connect catching up with a song already playing.
+fn catching_up(uri: &SpotifyUri) -> bool {
+    let Ok(mut hold) = HOLD.lock() else {
+        return false;
+    };
+    let uri = uri.to_uri().unwrap_or_default();
+    match hold.as_mut() {
+        Some(h) if h.uri == uri && h.since.elapsed() < HOLD_FOR => {
+            if h.armed {
+                *hold = None;
+                true
+            } else {
+                h.armed = true;
+                false
+            }
+        }
+        Some(_) => {
+            *hold = None;
+            false
+        }
+        None => false,
+    }
+}
+
 static PLAYER_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 enum PlayerCommand {
@@ -3522,6 +3575,10 @@ impl PlayerInternal {
         // load from the start, which is what moving on to the next song is:
         // a load at a position is a seek or a resume, and keeps it.
         let mut position_ms = position_ms;
+        let keep_position = catching_up(&track_id);
+        if keep_position {
+            info!("<{track_id}> already playing ahead of Connect, carrying on");
+        }
         // Whatever song was being brought back to its tempo is gone.
         self.tempo = None;
         if let Some(plan) = self.mix_plan.as_ref() {
@@ -3625,7 +3682,7 @@ impl PlayerInternal {
         {
             if *current_track_id == track_id {
                 // we can use the current decoder. Ensure it's at the correct position.
-                if position_ms != *stream_position_ms {
+                if !keep_position && position_ms != *stream_position_ms {
                     // This may be blocking.
                     *stream_position_ms = decoder.seek(position_ms)?;
                 }
