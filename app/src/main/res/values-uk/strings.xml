@@ -96,10 +96,30 @@
 <string name="sort_descending">За спаданням</string>
 <string name="layout_grid">Сітка</string>
 <string name="layout_list">Список</string>
-<string name="playlist_count">%1$d плейлистів</string>
-<string name="item_count">%1$d елементів</string>
-<string name="artist_count">%1$d виконавців</string>
-<string name="album_count">%1$d альбомів</string>
+<plurals name="playlist_count">
+<item quantity="one">%1$d плейлист</item>
+<item quantity="few">%1$d плейлисти</item>
+<item quantity="many">%1$d плейлистів</item>
+<item quantity="other">%1$d плейлиста</item>
+</plurals>
+<plurals name="item_count">
+<item quantity="one">%1$d елемент</item>
+<item quantity="few">%1$d елементи</item>
+<item quantity="many">%1$d елементів</item>
+<item quantity="other">%1$d елемента</item>
+</plurals>
+<plurals name="artist_count">
+<item quantity="one">%1$d виконавець</item>
+<item quantity="few">%1$d виконавці</item>
+<item quantity="many">%1$d виконавців</item>
+<item quantity="other">%1$d виконавця</item>
+</plurals>
+<plurals name="album_count">
+<item quantity="one">%1$d альбом</item>
+<item quantity="few">%1$d альбоми</item>
+<item quantity="many">%1$d альбомів</item>
+<item quantity="other">%1$d альбома</item>
+</plurals>
 <!--  Playlist, album, artist  -->
 <string name="playlist_order">Порядок у плейлисті</string>
 <string name="recently_added">Нещодавно додані</string>
@@ -108,7 +128,12 @@
 <string name="no_tracks">Пісень немає</string>
 <string name="no_results_for">Нічого не знайдено за запитом «%1$s»</string>
 <string name="more_tracks_coming">Завантажуються інші пісні</string>
-<string name="track_count_and_length"> · %1$d пісень · %2$s</string>
+<plurals name="track_count_and_length">
+<item quantity="one"> · %1$d пісня · %2$s</item>
+<item quantity="few"> · %1$d пісні · %2$s</item>
+<item quantity="many"> · %1$d пісень · %2$s</item>
+<item quantity="other"> · %1$d пісні · %2$s</item>
+</plurals>
 <string name="hours_minutes">%1$d год %2$d хв</string>
 <string name="minutes_only">%1$d хв</string>
 <string name="artist_needs_app">Щоб відкрити сторінку виконавця, потрібен власний додаток Spotify: налаштуйте його в розділі пошуку.</string>
@@ -170,7 +195,7 @@
 <string name="guide">Посібник</string>
 <string name="see_setup_again">Пройти налаштування знову</string>
 <string name="permissions_asked">Запитані дозволи</string>
-<string name="permissions_note">Додаток, підключений до оновлення, потрібно підключити знову, щоб надати дозволи, додані відтоді: до цього пов\'язані з ними розділи залишатимуться порожніми.</string>
+<string name="permissions_note">Додаток, який було підключено ще до оновлення, потрібно підключити знову, щоб надати дозволи, додані відтоді: доти пов\'язані з ними розділи залишатимуться порожніми.</string>
 <string name="developed_by">Розробник</string>
 <string name="support_development">Підтримати розробку</string>
 <string name="help_feedback">Допомога та відгуки</string>
@@ -199,7 +224,12 @@
 <string name="related_playlists">Схожі плейлисти</string>
 <string name="singles_and_eps">Сингли та EP</string>
 <string name="appears_on">Участь у записах</string>
-<string name="followers_count">%1$s підписників</string>
+<plurals name="followers_count">
+<item quantity="one">%1$s підписник</item>
+<item quantity="few">%1$s підписники</item>
+<item quantity="many">%1$s підписників</item>
+<item quantity="other">%1$s підписника</item>
+</plurals>
 <string name="follow">Підписатися</string>
 <string name="following">Ви підписані</string>
 <string name="artists_you_follow">Ваші підписки</string>
@@ -267,7 +297,7 @@
 <string name="check_for_updates">Перевірити оновлення</string>
 <string name="update_checking">Перевірка…</string>
 <string name="update_none">Встановлена остання версія</string>
-<string name="update_available">Доступна %1$s</string>
+<string name="update_available">Доступна версія %1$s</string>
 <string name="update_now">Оновити</string>
 <string name="update_downloading">Завантаження…</string>
 <string name="update_channel">Оновлення додатка</string>
@@ -317,7 +347,12 @@
 <string name="download_with">Завантажити через YTDLnis</string>
 <string name="crossfade">Кросфейд</string>
 <string name="crossfade_off">Вимк.</string>
-<string name="crossfade_seconds">%1$d секунд</string>
+<plurals name="crossfade_seconds">
+<item quantity="one">%1$d секунда</item>
+<item quantity="few">%1$d секунди</item>
+<item quantity="many">%1$d секунд</item>
+<item quantity="other">%1$d секунди</item>
+</plurals>
 <string name="crossfade_note">Одна пісня розчиняється в наступній. Лише коли пісня закінчується сама, а не коли ви перемикаєте.</string>
 <string name="page_playback">Відтворення</string>
 <string name="page_app">Додаток</string>
@@ -389,7 +424,7 @@
 <string name="glass_balanced">Збалансоване</string>
 <string name="glass_balanced_note">Матовість і заломлення тієї сили, під яку додаток і малювався.</string>
 <string name="glass_quality">Якість</string>
-<string name="glass_quality_note">Глибша матовість, сильніше заломлення і розкладення кольору по краях. Перше, що поглинає кадри на завантаженому телефоні.</string>
+<string name="glass_quality_note">Глибша матовість, сильніше заломлення і дисперсія кольору по краях. Перше, що поглинає кадри на завантаженому телефоні.</string>
 <string name="glass_unsupported">На цьому телефоні немає апаратного розмиття, тому всі поверхні використовують тоновану плівку.</string>
 <string name="glass_advanced">Налаштувати самому</string>
 <string name="glass_vibrancy">Колір</string>
@@ -407,7 +442,7 @@
 <string name="glass_tint_none">Немає</string>
 <string name="glass_tint_clear">Прибрати</string>
 <string name="glass_tint_strength">Сила відтінку</string>
-<string name="glass_dispersion">Розкладення кольору</string>
+<string name="glass_dispersion">Дисперсія кольору</string>
 <string name="glass_dispersion_note">Світло, що розпадається на кольори по краях, як у товстому склі.</string>
 <string name="glass_ios27">Скло iOS 27</string>
 <string name="glass_frost">Мороз</string>
@@ -452,7 +487,12 @@
 <string name="download_storage_used">Завантаження займають %1$s</string>
 <string name="remove_all_downloads">Видалити всі завантаження</string>
 <string name="remove_all_downloads_confirm">Усе завантажене буде видалено. Плейлисти залишаться незайманими.</string>
-<string name="download_artist_confirm">Завантажити %1$d пісень виконавця %2$s? Це приблизно %3$s.</string>
+<plurals name="download_artist_confirm">
+<item quantity="one">Завантажити %1$d пісню виконавця %2$s? Це приблизно %3$s.</item>
+<item quantity="few">Завантажити %1$d пісні виконавця %2$s? Це приблизно %3$s.</item>
+<item quantity="many">Завантажити %1$d пісень виконавця %2$s? Це приблизно %3$s.</item>
+<item quantity="other">Завантажити %1$d пісні виконавця %2$s? Це приблизно %3$s.</item>
+</plurals>
 <string name="download_failed_count">Не вдалося завантажити: %1$d</string>
 <string name="download_retry_failed">Спробувати знову</string>
 <string name="download_refetch_extras">Завантажити обкладинки та тексти знову</string>
@@ -493,7 +533,12 @@
 <item quantity="many">%s слухачів на місяць</item>
 <item quantity="other">%s слухачі на місяць</item>
 </plurals>
-<string name="songs_and_length">%1$d пісень, %2$s</string>
+<plurals name="songs_and_length">
+<item quantity="one">%1$d пісня, %2$s</item>
+<item quantity="few">%1$d пісні, %2$s</item>
+<item quantity="many">%1$d пісень, %2$s</item>
+<item quantity="other">%1$d пісні, %2$s</item>
+</plurals>
 <string name="more_notes">ЩЕ</string>
 <string name="updated_ago">Оновлено: %1$s</string>
 <string name="ago_just_now">щойно</string>
@@ -521,9 +566,14 @@
 <string name="mood_mixes">Настроєві міксти</string>
 <string name="skip_fade">Затухання при зміні пісні</string>
 <string name="skip_fade_note">Пісня, яку ви пропускаєте або замінюєте, затухає, поки вибрана вами наростає. На джерелі Spotify обидві перекриваються; на YouTube Music одна слідує за іншою.</string>
-<string name="subscribers_count">%s підписників</string>
+<plurals name="subscribers_count">
+<item quantity="one">%s підписник</item>
+<item quantity="few">%s підписники</item>
+<item quantity="many">%s підписників</item>
+<item quantity="other">%s підписника</item>
+</plurals>
 <string name="exit_full_screen">Вийти з повноекранного режиму</string>
-<string name="rotate_video">Повернути у повноекранний режим</string>
+<string name="rotate_video">Розгорнути на весь екран</string>
 <string name="video_age_restricted">Офіційне відео має вікові обмеження й потребує входу до YouTube: показується власне відео пісні.</string>
 <string name="video_unavailable">Офіційне відео недоступне: показується власне відео пісні.</string>
 <string name="added_to_queue">Додано до черги: %s</string>
@@ -534,7 +584,7 @@
 <string name="web_sdk_title">Spotify Web Playback · прототип</string>
 <string name="web_sdk_open">Відкрити тест відтворення</string>
 <string name="web_sdk_explainer">Тест офіційного плеєра Spotify з акаунтом Premium. Зареєструйте власний додаток розробника з увімкненим Web Playback SDK, потім введіть його Client ID.</string>
-<string name="web_sdk_redirect">На дашборді відкрийте свій додаток, позначте Web Playback SDK і додайте цей redirect URI:</string>
+<string name="web_sdk_redirect">У панелі розробника відкрийте свій додаток, позначте Web Playback SDK і додайте цей redirect URI:</string>
 <string name="web_sdk_login">Увійти до Spotify</string>
 <string name="web_sdk_reauthorize">Авторизувати знову</string>
 <string name="web_sdk_check">Перевірити сумісність</string>
@@ -554,7 +604,7 @@
 <string name="web_sdk_rate_limit">Досягнуто ліміту запитів Spotify. Зачекайте перед повторною спробою.</string>
 <string name="web_sdk_invalid_track">Введіть посилання на трек Spotify або URI у форматі spotify:track:.</string>
 <string name="web_sdk_focus">Інший додаток наразі керує звуком. Спробуйте ще раз.</string>
-<string name="web_sdk_play_error">З\'єднання плеєра або відтворення не вдалося. Зупиніть тест і підключіться знову.</string>
+<string name="web_sdk_play_error">Не вдалося підключити плеєр або почати відтворення. Зупиніть тест і підключіться знову.</string>
 <string name="web_sdk_failed">Плеєр недоступний</string>
 <string name="web_sdk_recovery_title">Увімкнути відтворення Spotify</string>
 <string name="web_sdk_recovery_explainer">Spotify не відтворює пісні цього акаунта у звичайному плеєрі Square. Square може використовувати офіційний веб-плеєр Spotify, авторизований через ваш додаток розробника.</string>
@@ -587,8 +637,18 @@
 <string name="new_from_followed_artists">Нове від ваших виконавців</string>
 <string name="connected_device_label">Показати підключений пристрій</string>
 <string name="recap_title">Ваш місяць у музиці</string>
-<string name="recap_plays">%1$d відтворень</string>
-<string name="recap_minutes">%1$d хвилин у Square</string>
+<plurals name="recap_plays">
+<item quantity="one">%1$d відтворення</item>
+<item quantity="few">%1$d відтворення</item>
+<item quantity="many">%1$d відтворень</item>
+<item quantity="other">%1$d відтворення</item>
+</plurals>
+<plurals name="recap_minutes">
+<item quantity="one">%1$d хвилина у Square</item>
+<item quantity="few">%1$d хвилини у Square</item>
+<item quantity="many">%1$d хвилин у Square</item>
+<item quantity="other">%1$d хвилини у Square</item>
+</plurals>
 <string name="recap_details">Переглянути улюблені</string>
 <string name="recap_hide">Сховати деталі</string>
 <string name="recap_previous">Попередній місяць</string>
@@ -655,7 +715,7 @@
 <string name="lyrics_uploaded_by">завантажено</string>
 <string name="lyrics_made_by">зроблено</string>
 <string name="spicy_lyrics_title">Spicy Lyrics</string>
-<string name="spicy_lyrics_note">Необов\'язково. З власним ключем Spicy Lyrics також запитується для текстів, часто синхронізованих до складу. Отримайте ключ на сторінці Square в Spicy Lyrics.</string>
+<string name="spicy_lyrics_note">Необов\'язково. З власним ключем Spicy Lyrics також запитується для текстів, часто із синхронізацією по складах. Отримайте ключ на сторінці Square в Spicy Lyrics.</string>
 <string name="spicy_lyrics_key">Ключ Spicy Lyrics</string>
 <string name="spicy_lyrics_get_key">Отримати ключ</string>
 <string name="spicy_lyrics_remove">Видалити ключ</string>
@@ -667,7 +727,7 @@
 <string name="youtube_account_fallback_name">Акаунт Google</string>
 <string name="youtube_sign_in_failed">Не вдалося увійти в YouTube Music. Спробуйте ще раз, і якщо проблема повторюється, збережіть звіт у Налаштуваннях → Про додаток.</string>
 <string name="spotify_dj" translatable="false">DJ</string>
-<string name="spotify_dj_title">Spotify DJ із його голосом</string>
+<string name="spotify_dj_title">Spotify DJ із голосом</string>
 <string name="spotify_dj_starting">DJ готується…</string>
 <string name="spotify_dj_failed">DJ наразі недоступний. Спробуйте пізніше.</string>
 <string name="spotify_dj_talking">говорить</string>
@@ -698,7 +758,7 @@
 <string name="eq_treble_reducer">Зменшення високих частот</string>
 <string name="eq_vocal">Вокал</string>
 <string name="eq_spoken">Мовлення</string>
-<string name="eq_loudness">Гучність</string>
+<string name="eq_loudness">Тонкомпенсація</string>
 <string name="eq_rock">Рок</string>
 <string name="eq_pop">Поп</string>
 <string name="eq_hip_hop">Хіп-хоп</string>
@@ -712,7 +772,12 @@
 <string name="episode_played">Відтворено</string>
 <string name="podcasts">Подкасти</string>
 <string name="new_episodes">Нові епізоди ваших подкастів</string>
-<string name="podcast_count">%1$d подкастів</string>
+<plurals name="podcast_count">
+<item quantity="one">%1$d подкаст</item>
+<item quantity="few">%1$d подкасти</item>
+<item quantity="many">%1$d подкастів</item>
+<item quantity="other">%1$d подкаста</item>
+</plurals>
 <string name="lyrics_delay">Затримка тексту</string>
 <string name="theme_pure_black">Чорний</string>
 <string name="theme_pure_black_note">У темній темі сторінки на справжньому чорному: на OLED-екрані ці пікселі вимкнені.</string>
@@ -730,7 +795,7 @@
 <string name="engine_soloist">Soloist</string>
 <string name="engine_note">librespot не потребує налаштування, використовує менше ресурсів і саме через нього відбуваються завантаження. Soloist — власний плеєр Spotify: аудіо без втрат та поточний захист Spotify. Потрібен Premium, власний ключ і одноразовий вхід.</string>
 <string name="soloist_step_key">1. Ключ Soloist</string>
-<string name="soloist_key_note">Створіть ключ Soloist на дашборді розробника Spotify, увійшовши з акаунтом Premium, і вставте його сюди. Він залишається на цьому телефоні.</string>
+<string name="soloist_key_note">Створіть ключ Soloist у панелі розробника Spotify, увійшовши з акаунтом Premium, і вставте його сюди. Він залишається на цьому телефоні.</string>
 <string name="soloist_key">Ключ Soloist</string>
 <string name="soloist_get_key">Отримати ключ</string>
 <string name="soloist_step_download">2. Завантажити Soloist</string>
@@ -738,7 +803,12 @@
 <string name="soloist_download">Завантажити Soloist</string>
 <string name="soloist_check_update">Перевірити нову збірку</string>
 <string name="soloist_downloaded">Завантажено</string>
-<string name="soloist_expires">Завантажено, працює ще %1$d днів</string>
+<plurals name="soloist_expires">
+<item quantity="one">Завантажено, працює ще %1$d день</item>
+<item quantity="few">Завантажено, працює ще %1$d дні</item>
+<item quantity="many">Завантажено, працює ще %1$d днів</item>
+<item quantity="other">Завантажено, працює ще %1$d дня</item>
+</plurals>
 <string name="soloist_downloading">Завантаження…</string>
 <string name="soloist_download_failed">Помилка завантаження: %1$s</string>
 <string name="soloist_step_account">3. Увійти</string>
