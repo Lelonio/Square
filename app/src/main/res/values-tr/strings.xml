@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's text, in Turkish.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
-
     <!-- Shared -->
     <string name="back">Geri</string>
     <string name="close">Kapat</string>
@@ -72,7 +73,6 @@
     <string name="log_in_with_spotify">Spotify ile giriş yap</string>
     <string name="connect">Bağla</string>
     <string name="client_id">İstemci kimliği</string>
-
     <!-- Home -->
     <string name="good_morning">Günaydın</string>
     <string name="good_afternoon">İyi günler</string>
@@ -90,7 +90,6 @@
     <string name="all_time_favourites">Her zaman favorilerin</string>
     <string name="cannot_connect">Spotify\'a ulaşılamadı.</string>
     <string name="rootlist_unavailable">çalma listeleri alınamadı</string>
-
     <!-- Library -->
     <string name="recently_opened">Son açılanlar</string>
     <string name="spotify_order">Spotify\'ın sırası</string>
@@ -102,7 +101,6 @@
     <string name="item_count">%1$d öğe</string>
     <string name="artist_count">%1$d sanatçı</string>
     <string name="album_count">%1$d albüm</string>
-
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Çalma listesi sırası</string>
     <string name="recently_added">Son eklenenler</string>
@@ -116,7 +114,6 @@
     <string name="minutes_only">%1$d dk</string>
     <string name="artist_needs_app">Bir sanatçıyı açmak için kendi Spotify uygulaman gerekir; Ara bölümünden ayarla.</string>
     <string name="liked_songs_failed">Beğenilen şarkılar okunamadı; birazdan tekrar dene.</string>
-
     <!-- Track menu -->
     <string name="add_to_queue">Sıraya ekle</string>
     <string name="add_to_playlist">Çalma listesine ekle</string>
@@ -140,7 +137,6 @@
     <string name="unlike_failed">Beğenilen Şarkılar\'dan çıkarılamadı.</string>
     <string name="permission_needed">Square\'in verilmemiş bir izne ihtiyacı var. Hesabı ayarlardan yeniden bağlayın.</string>
     <string name="remove_failed">%1$s değiştirilemedi. Birazdan tekrar dene.</string>
-
     <!-- Player -->
     <string name="play_on">Şurada çal</string>
     <string name="no_devices">Kullanılabilir cihaz yok</string>
@@ -169,11 +165,9 @@
     <string name="shuffle_play">Karıştır</string>
     <string name="unnamed">Adsız</string>
     <string name="preset_original">Orijinal</string>
-
     <!-- Search -->
     <string name="search_placeholder">Şarkı, sanatçı, albüm, çalma listesi</string>
     <string name="search_prompt">Dinleyecek bir şey ara</string>
-
     <!-- Settings -->
     <string name="account">Hesap</string>
     <string name="not_connected">Bağlı değil</string>
@@ -241,12 +235,10 @@
     <string name="youtube_expired_body">YouTube Music bu girişi artık kabul etmiyor. Sayfalar yine açılır; kendi ana sayfanız ve kitaplığınız için yeniden giriş yapın.</string>
     <string name="later">Sonra</string>
     <string name="needs_your_app">Kendi Spotify uygulaman gerekiyor: Ara bölümünden ayarla.</string>
-
     <!-- Web API setup -->
     <string name="turn_on_search">ARAMAYI AÇ</string>
     <string name="web_api_explainer">Arama, uygulama başına istek sınırı olan Spotify web API\'sinden geçer. Geliştirici panelinde bir uygulama kaydet ve istemci kimliğini buraya yapıştır: böylece sınır yalnızca sana ait olur.</string>
     <string name="redirect_uri_note">Tam olarak bu Redirect URI uygulamaya eklenmelidir:</string>
-
     <!-- Onboarding -->
     <string name="onboarding_start">Dinlemeye başla</string>
     <string name="onboarding_welcome_1">Spotify müziğin; sözler, canvas ve ses efektleriyle.</string>
@@ -277,7 +269,6 @@
     <string name="onboarding_done_1">Ana sayfada çalma listelerin var, büyüteç ise tüm katalogda arar.</string>
     <string name="onboarding_done_2">Oynatıcıda şarkı değiştirmek için kaydır; sözleri, sırayı ve efektleri kapağın altındaki çubuktan aç.</string>
     <string name="onboarding_done_3">Bu rehberi, ana sayfada fotoğrafına dokunup Ayarlar\'dan yeniden görebilirsin.</string>
-
     <!-- Auth -->
     <string name="browser_return">Uygulamaya dönebilirsin.</string>
     <string name="language">Dil</string>
@@ -402,7 +393,6 @@
     <string name="pin">Yukarı sabitle</string>
     <string name="unpin">Sabitlemeyi kaldır</string>
     <string name="radio">Radyo</string>
-
     <string name="glass">Cam</string>
     <string name="glass_performance">En hızlı</string>
     <string name="glass_performance_note">Renkli bir film; arkasından hiçbir şey örneklenmez. Bir dikdörtgen çizmek kadar maliyetli.</string>
@@ -435,7 +425,6 @@
     <string name="glass_where_mini_player">Çalma çubuğunda cam</string>
     <string name="glass_where_player">Oynatıcıda cam</string>
     <string name="glass_reset">Profile dön</string>
-
     <string name="bar_folds">Çubuk katlanır</string>
     <string name="bar_folds_note">Alt çubuk kaydırdıkça bir hapa küçülür. Uygulamanın en pahalı animasyonu: kapalıyken eski telefonlarda daha akıcı.</string>
     <string name="delete_playlist_title">Bu çalma listesi silinsin mi?</string>
@@ -500,12 +489,6 @@
     <string name="new_songs">Yeni şarkılar</string>
     <string name="new_this_week">Bu hafta yeni</string>
     <string name="new_release_tag">Yeni çıkan</string>
-    <plurals name="song_count">
-        <item quantity="other">%1$d şarkı</item>
-    </plurals>
-    <plurals name="monthly_listeners">
-        <item quantity="other">%s aylık dinleyici</item>
-    </plurals>
     <string name="songs_and_length">%1$d şarkı, %2$s</string>
     <string name="more_notes">DAHA</string>
     <string name="updated_ago">Güncellendi: %1$s</string>
@@ -536,6 +519,7 @@
     <string name="added_to_queue">Sıraya eklendi: %s</string>
     <string name="videos">Videolar</string>
     <string name="web_playback_on">Spotify bu hesaba şarkı anahtarlarını vermiyor: şarkılar web oynatıcıdaki gibi çalınıyor. Bu şekilde Spotify Connect ve indirmeler kullanılamaz.</string>
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="playlist_description">Açıklama (isteğe bağlı)</string>
     <string name="choose_cover">Kapak seç</string>
     <string name="change_cover">Kapağı değiştir</string>
@@ -552,7 +536,6 @@
     <string name="suggested_songs_note">Bu çalma listesindekilere göre</string>
     <string name="refresh_suggestions">Yenile</string>
     <string name="add_to_this_playlist">Bu çalma listesine ekle</string>
-
     <string name="followed_releases_empty">Takip ettiğin sanatçıların son on iki ayda yeni yayını yok.</string>
     <string name="followed_releases_no_artists">Yeni albüm ve teklilerini burada görmek için sanatçıları takip et.</string>
     <string name="followed_releases_partial">Bazı sanatçılar güncellenemedi. Tekrar deneyebilirsin.</string>
@@ -560,7 +543,6 @@
     <string name="followed_releases_connect">Takip ettiğin sanatçıların yayınlarını görmek için Ayarlar üzerinden Spotify bağlantısı kur.</string>
     <string name="new_from_followed_artists">Sanatçılarından yeni yayınlar</string>
     <string name="connected_device_label">Bağlı cihazı göster</string>
-
     <string name="recap_title">Müzikle geçen ayın</string>
     <string name="recap_plays">%1$d dinleme</string>
     <string name="recap_minutes">Square içinde %1$d dakika</string>

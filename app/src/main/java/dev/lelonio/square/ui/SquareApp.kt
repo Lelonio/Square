@@ -2,6 +2,7 @@ package dev.lelonio.square.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
@@ -227,10 +228,67 @@ object Routes {
 }
 
 /** How the player settles when it is not being dragged. */
-private val expandSpec = spring<Float>(
-    dampingRatio = 0.86f,
-    stiffness = Spring.StiffnessMediumLow,
-)
+private val expandSpec = dev.lelonio.square.ui.player.PlayerMotion
+
+/**
+ * Opens the player once it is there to be seen.
+ *
+ * The sheet composes the player as soon as it is anything but shut, and that
+ * first frame takes long enough for the travel to be well under way before
+ * anything is drawn. So it is put just ajar, given the frame to compose in, and only
+ * then set moving.
+ */
+private suspend fun Animatable<Float, AnimationVector1D>.openPlayer() {
+    if (value <= AJAR) {
+        if (value != AJAR) snapTo(AJAR)
+        androidx.compose.runtime.withFrameNanos {}
+        androidx.compose.runtime.withFrameNanos {}
+        // Shut or taken hold of in the meantime: leave it to whoever did.
+        if (value != AJAR || isRunning) return
+    }
+    animateTo(1f, expandSpec)
+}
+
+/** Just open enough for the player to be composed, not enough to be seen. */
+private const val AJAR = 0.0015f
+
+/** How long a finger rests on the pill before the player is made ready. */
+private const val READY_AFTER_MS = 20L
+
+/**
+ * Has the player composed by the time a tap on the pill is over.
+ *
+ * Composing it takes several frames, and begun only on the tap they all came
+ * between the tap and the first movement. Begun while the finger is still down
+ * they are spent by the time it lifts. A finger that moves off straight away is
+ * swiping between songs and costs nothing; one that does anything but tap
+ * leaves the player shut again.
+ */
+private fun Modifier.readyPlayerOnPress(
+    expand: Animatable<Float, AnimationVector1D>,
+    scope: kotlinx.coroutines.CoroutineScope,
+): Modifier = pointerInput(expand) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val movedOrLifted = withTimeoutOrNull(READY_AFTER_MS) {
+            do {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+            } while (
+                change != null && change.pressed &&
+                (change.position - down.position).getDistance() < viewConfiguration.touchSlop
+            )
+        }
+        if (movedOrLifted == null && expand.value <= 0f && !expand.isRunning) {
+            scope.launch { expand.snapTo(AJAR) }
+        }
+        while (currentEvent.changes.any { it.pressed }) awaitPointerEvent()
+        scope.launch {
+            // Long enough for a tap to have set the player moving.
+            repeat(4) { androidx.compose.runtime.withFrameNanos {} }
+            if (expand.value == AJAR && !expand.isRunning) expand.snapTo(0f)
+        }
+    }
+}
 
 private val BottomBarHeight = 62.dp
 
@@ -522,6 +580,9 @@ fun SquareApp(
     val homeShelves by viewModel.homeShelves.collectAsStateWithLifecycle()
     val homeShelvesLoading by viewModel.homeShelvesLoading.collectAsStateWithLifecycle()
     val remote = elsewhere?.takeIf { elsewhereActive }
+    val pagesFromCover by (context.applicationContext as dev.lelonio.square.SquareApplication)
+        .preferences.pagesFromCover.collectAsStateWithLifecycle()
+    androidx.compose.runtime.SideEffect { PageMorph.enabled = pagesFromCover }
     val showConnectedDevice by (context.applicationContext as dev.lelonio.square.SquareApplication)
         .preferences.showConnectedDevice.collectAsStateWithLifecycle()
     val remoteLabel = stringResource(R.string.playing_on, remote?.deviceName.orEmpty())
@@ -920,6 +981,17 @@ fun SquareApp(
         else -> pageColorFor(ambientAccent)
     }
 
+    // What the player opens on before its picture has come on: its colour,
+    // shaded as the finished ground is, and darker paused.
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.player.PlayerMorph.tone =
+            androidx.compose.ui.graphics.lerp(
+                playerTone,
+                Color.Black,
+                if (playback.isPlaying) 0.05f else 0.35f,
+            )
+    }
+
     // The player's ink, which is always the light one.
     //
     // It used to be read off the field, and the glass took the opposite film
@@ -964,6 +1036,8 @@ fun SquareApp(
     // under the title and the transport bent a colour that was not on screen,
     // and sat on the ambient without ever picking anything up from it.
     val playerBackdrop = rememberLayerBackdrop()
+    // A picture of it for the player's panes while the player travels.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(playerBackdrop, key = ambientArt, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "player")
 
     // Everything the modals cover: the screens, the bars *and* the player. The
     // sheets used to sample `pageBackdrop`, which stops at the navigation host,
@@ -1034,6 +1108,12 @@ fun SquareApp(
     // How far the player is open, 0 to 1. A value rather than a destination:
     // see NowPlayingSheet for why the player stopped being a route.
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
+    // The player between shut and open is the heaviest thing on screen: on a
+    // mid-range phone the screen is held at 60 Hz for it; see FrameRate.
+    LaunchedEffect(expand) {
+        androidx.compose.runtime.snapshotFlow { expand.value > 0.003f && expand.value < 0.997f }
+            .collect { dev.lelonio.square.ui.perf.FrameRate.hold("player", it) }
+    }
 
     // Open and standing still. Derived rather than read straight, so what
     // depends on it recomposes twice a journey instead of on every frame of
@@ -1064,7 +1144,7 @@ fun SquareApp(
             }
             onPlay(tracks, 0, dev.lelonio.square.data.Catalog.DJ_URI, false, DJ_LABEL, 0L)
             // Straight into the player, where the DJ is about to talk.
-            expand.animateTo(1f, expandSpec)
+            expand.openPlayer()
             djStarting = false
         }
     }
@@ -1104,7 +1184,7 @@ fun SquareApp(
             // with it the animation, about two frames in. That is why the player
             // "opened" and was never seen.
             scope.launch {
-                expand.animateTo(1f, expandSpec)
+                expand.openPlayer()
             }
         }
     }
@@ -1710,6 +1790,22 @@ fun SquareApp(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // Kept as one picture while the player opens or shuts
+                        // over it, on a phone whose GPU cannot draw the page
+                        // afresh under the player on every frame: nothing on it
+                        // moves meanwhile, and a buffer of its own is drawn
+                        // again only when something in it does. See FrameRate.
+                        .graphicsLayer {
+                            compositingStrategy = if (
+                                dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                expand.value > 0.001f && expand.value < 0.999f
+                            ) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        }
                         .then(
                             if (barsVisible) Modifier.layerBackdrop(pageBackdrop)
                             else Modifier,
@@ -1771,7 +1867,14 @@ fun SquareApp(
                         // and moves the same as any other tab change.
                         enterTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) {
+                            // A page opened from a cover grows out of it, which
+                            // the page does itself; see PageMorph.
+                            if (targetState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.opening(targetState.id)
+                            ) {
+                                androidx.compose.animation.EnterTransition.None
+                            } else if (step != null) {
+                                PageMorph.plain()
                                 tabEnter(step)
                             } else if (targetState.destination.route in TAB_ROUTES) {
                                 fadeIn(tween(180))
@@ -1781,15 +1884,35 @@ fun SquareApp(
                         },
                         exitTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) tabExit() else fadeOut(tween(180))
+                            if (targetState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.opening(targetState.id)
+                            ) {
+                                androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null) {
+                                tabExit()
+                            } else {
+                                fadeOut(tween(180))
+                            }
                         },
                         popEnterTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) tabEnter(step) else fadeIn(tween(200))
+                            if (initialState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.closing(initialState.id)
+                            ) {
+                                androidx.compose.animation.EnterTransition.None
+                            } else if (step != null) {
+                                tabEnter(step)
+                            } else {
+                                fadeIn(tween(200))
+                            }
                         },
                         popExitTransition = {
                             val step = tabStep(initialState.destination.route, targetState.destination.route)
-                            if (step != null) {
+                            if (initialState.destination.route == Routes.PLAYLIST &&
+                                PageMorph.closing(initialState.id)
+                            ) {
+                                androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null) {
                                 tabExit()
                             } else {
                                 slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(200))
@@ -2173,7 +2296,7 @@ fun SquareApp(
                             )
                         }
 
-                        composable(Routes.PLAYLIST) {
+                        composable(Routes.PLAYLIST) { navEntry ->
                             // While this screen is up, a page opened from it is
                             // opened *over* it; once it is gone, whatever it was
                             // showing is not "the page you were on" any more.
@@ -2218,11 +2341,31 @@ fun SquareApp(
                             // depth says which side that is.
                             val pageDepth by viewModel.pageDepth
                                 .collectAsStateWithLifecycle()
+                            with(PageMorph) { Page(key = navEntry.id) {
                             androidx.compose.animation.AnimatedContent(
                                 targetState = playlist to pageDepth,
                                 contentKey = { (page, depth) -> page.uri to depth },
                                 transitionSpec = {
                                     val deeper = targetState.second > initialState.second
+                                    // A record opened from an artist's page grows
+                                    // out of its cover there and goes back into
+                                    // it, as one opened from Home does; see
+                                    // PageMorph.
+                                    val openKey = "page:${targetState.first.uri}:${targetState.second}"
+                                    val shutKey = "page:${initialState.first.uri}:${initialState.second}"
+                                    if (deeper && PageMorph.opening(openKey)) {
+                                        return@AnimatedContent androidx.compose.animation.EnterTransition.None
+                                            .togetherWith(androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished)
+                                    }
+                                    // Only a step back: the page also changes in
+                                    // place as it first fills in, which is no
+                                    // going back from anything.
+                                    if (targetState.second < initialState.second && PageMorph.closing(shutKey)) {
+                                        return@AnimatedContent (
+                                            androidx.compose.animation.EnterTransition.None
+                                                .togetherWith(androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished)
+                                            ).apply { targetContentZIndex = -1f }
+                                    }
                                     val from = { width: Int ->
                                         if (deeper) width / 4 else -width / 4
                                     }
@@ -2235,7 +2378,7 @@ fun SquareApp(
                                     )
                                 },
                                 label = "detailPage",
-                            ) { (page, _) ->
+                            ) { (page, pageAt) -> with(PageMorph) { Page(key = "page:${page.uri}:$pageAt") {
                             // Re-seeded from the open playlist, album or artist.
                             // The rest of the app is themed after whatever is
                             // playing, which is right for the home page and
@@ -2385,7 +2528,8 @@ fun SquareApp(
                                     },
                                 )
                             }
-                            }
+                            } } }
+                            } }
                         }
 
                     }
@@ -2463,7 +2607,8 @@ fun SquareApp(
                         { expand.value > 0.001f && expand.value < 0.999f }
                     }
                     val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
-                        { playerTravelling() || barFrozen() }
+                        // And while a page grows under it, for the same reason.
+                        { playerTravelling() || PageMorph.moving() || barFrozen() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
@@ -2510,6 +2655,16 @@ fun SquareApp(
                             defaults.surfaceOpacity,
                         ),
                     )
+                    // What the player grows out of the pill; see MorphPane.
+                    androidx.compose.runtime.SideEffect {
+                        dev.lelonio.square.ui.player.PlayerMorph.glass =
+                            if (glassConfig.miniPlayerEnabled) {
+                                chromeConfig
+                            } else {
+                                glassConfig.copy(style = flat)
+                            }
+                        dev.lelonio.square.ui.player.PlayerMorph.behind = pageBackdrop
+                    }
                     val barConfig = if (glassConfig.navBarEnabled) {
                         chromeConfig
                     } else {
@@ -2567,6 +2722,7 @@ fun SquareApp(
                                 modifier = accessoryModifier
                                     .fillMaxWidth()
                                     .then(pillGlass)
+                                    .readyPlayerOnPress(expand, scope)
                                     // Up to open the player, as it always was.
                                     // The pill's own drag detector locks to the
                                     // horizontal after the touch slop, so a
@@ -2603,7 +2759,7 @@ fun SquareApp(
                                 inline = dev.lelonio.square.ui.glass.floatingtabbar.LocalFloatingTabBarInline.current,
                                 collapseProgress = dev.lelonio.square.ui.glass.floatingtabbar.LocalFloatingTabBarCollapseProgress.current?.invoke(),
                                 onClick = {
-                                    scope.launch { expand.animateTo(1f, expandSpec) }
+                                    scope.launch { expand.openPlayer() }
                                 },
                                 onTogglePlay = {
                                     if (remote != null) {
@@ -3207,11 +3363,55 @@ fun SquareApp(
                     }
                 }
 
+                // The player pulled down by hand, from its cover: the drag moves
+                // the same value the pill's pull up does; see DismissibleScreen.
+                val sheetTravelPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    (
+                        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp -
+                            MiniPlayerHeight
+                        ).toPx()
+                }
+                val sheetDrag = remember(expand, sheetTravelPx) {
+                    dev.lelonio.square.ui.player.SheetDrag(
+                        by = { delta ->
+                            scope.launch {
+                                // Never quite shut while held: at nothing the
+                                // sheet is taken away, and the finger with it.
+                                expand.snapTo(
+                                    (expand.value - delta / sheetTravelPx).coerceIn(0.002f, 1f),
+                                )
+                            }
+                        },
+                        release = { velocity ->
+                            scope.launch {
+                                val target = when {
+                                    velocity > 800f -> 0f
+                                    velocity < -800f -> 1f
+                                    expand.value < 0.8f -> 0f
+                                    else -> 1f
+                                }
+                                // On at the speed the finger had, up to a
+                                // limit: a flick must not fling it off its mark.
+                                expand.animateTo(
+                                    target,
+                                    expandSpec,
+                                    initialVelocity =
+                                        (-velocity / sheetTravelPx).coerceIn(-4f, 4f),
+                                )
+                            }
+                        },
+                    )
+                }
+
                 if (playback.hasItem && chrome > 0.01f) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {
                     NowPlayingSheet(
                         progress = expand,
                         background = {
+                          if (dev.lelonio.square.ui.perf.FrameRate.diag == "bgsolid") {
+                              Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop).background(Color(0xFF402020)))
+                              return@NowPlayingSheet
+                          }
                           Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
                             // The player's own room, out of the record it is
                             // playing: see AmbientArtworkBackground. The tone
@@ -3281,6 +3481,7 @@ fun SquareApp(
                           // one that buys the most. Off leaves the film every
                           // pane falls back to, not a hole.
                           androidx.compose.runtime.CompositionLocalProvider(
+                              dev.lelonio.square.ui.player.LocalSheetDrag provides sheetDrag,
                               dev.lelonio.square.ui.player.LocalGlassEnabled provides
                                   (glassConfig.playerEnabled &&
                                       dev.lelonio.square.ui.player.LocalGlassEnabled.current),

@@ -994,6 +994,7 @@ object SoloistEngine {
                 val upcoming = entries(event.optJSONArray("upcoming"))
                 _state.update { it.copy(previous = previous, upcoming = upcoming) }
                 Log.i(TAG, "queue: ${previous.size} before, ${upcoming.size} next (${upcoming.take(3).joinToString { it.source + " " + it.song.name }})")
+                dropStaleHandQueue(previous, upcoming)
                 // A broadcast is cut at ten either way; the whole of it is asked
                 // for once it has changed.
                 if (previous.size >= 10 || upcoming.size >= 10) askQueue()
@@ -1031,6 +1032,42 @@ object SoloistEngine {
     }
 
     private var queueAsked = 0L
+
+    /** Until when a list handed over from librespot may still bring a stale queue; see [dropHandQueueSoon]. */
+    @Volatile
+    private var handQueueStaleUntil = 0L
+
+    /**
+     * A list coming over from librespot is about to start here.
+     *
+     * The songs queued by hand are in that list already, those not yet heard
+     * after the song it starts at. Soloist's own queue still holds them, too,
+     * and also the ones librespot played: a queued song played from a
+     * download was handed over before Soloist ever reached it, so Soloist
+     * never let go of it. Started again here, Soloist went to that song
+     * first, which was handed back to librespot, and the skip off it came
+     * back to Soloist and the same song: a loop. So once the list is here,
+     * Soloist's hand queue is emptied.
+     */
+    fun dropHandQueueSoon() {
+        handQueueStaleUntil = System.currentTimeMillis() + 15_000
+    }
+
+    private fun dropStaleHandQueue(previous: List<QueueEntry>, upcoming: List<QueueEntry>) {
+        if (System.currentTimeMillis() > handQueueStaleUntil) return
+        if (!_state.value.active) return
+        // A broadcast cut at ten: the whole queue follows, and is what is sent back.
+        if (upcoming.size == 10) return
+        val stale = upcoming.filter { it.source == "queue" && !isOwn(it) }
+        if (stale.isEmpty()) return
+        handQueueStaleUntil = 0
+        val kept = upcoming - stale.toSet()
+        stale.forEach { queuedByHand.remove(it.song.uri) }
+        Log.i(TAG, "hand queue taken out after a list came over: ${stale.size} songs")
+        thread(name = "soloist-hand-queue") {
+            if (setQueue(previous.reversed(), kept)) expectQueue(kept)
+        }
+    }
 
     /** The whole queue, not the ten a broadcast carries. At most once a second. */
     fun askQueue() {

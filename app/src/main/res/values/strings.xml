@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's text, in English.
-
-    English is the base rather than Italian even though Italian is what it was
-    written in: a locale nobody translated falls back to this file, and English
-    is the one a stranger is likeliest to read. The Italian originals live in
-    values-it.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
@@ -751,6 +748,8 @@
     <string name="lyrics_delay">Lyrics delay</string>
     <string name="theme_pure_black">Pure black</string>
     <string name="theme_pure_black_note">In the dark theme, pages on true black: on an OLED screen those pixels are off.</string>
+    <string name="pages_from_cover">Open pages from their cover</string>
+    <string name="pages_from_cover_note">Off, a page slides in as before: less to draw on an older phone.</string>
     <string name="lyrics_folder_title">Lyrics files</string>
     <string name="lyrics_folder_choose">Choose your music folder</string>
     <string name="lyrics_folder_forget">Forget the folder</string>

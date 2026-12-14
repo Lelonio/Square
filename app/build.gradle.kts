@@ -52,6 +52,9 @@ android {
     namespace = "dev.lelonio.square"
     compileSdk = 37
     ndkVersion = ndkVersionForCargo
+    // Pack startup-prof.txt classes into the primary classes.dex so cold start
+    // touches fewer DEX pages (Android DEX layout optimizations).
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
 
     defaultConfig {
         applicationId = "dev.lelonio.square"
@@ -59,8 +62,8 @@ android {
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
         targetSdk = 35
-        versionCode = 81
-        versionName = "2.13.0"
+        versionCode = 83
+        versionName = "2.13.1"
         buildConfigField("boolean", "VERBOSE_LOG", "false")
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 

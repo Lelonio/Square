@@ -1173,6 +1173,7 @@ class PlaybackService : MediaLibraryService() {
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         scope.launch {
             try {
+                if (wanted == PlayerKind.SOLOIST) dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
                 swapPlayer(wanted, restore = false, keepSounding = overlap)
                 player.setMediaItems(items, index, position)
                 player.prepare()

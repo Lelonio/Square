@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.ArrowsOut
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.Check
 import com.adamglin.phosphoricons.regular.TextAa
@@ -745,6 +746,32 @@ fun SettingsScreen(
                         )
                     }
                     PlainToggle(checked = pureBlack, onChange = store::setPureBlack)
+                }
+                // Off, a record's page slides in as it used to: less to draw,
+                // for a phone that struggles with it.
+                val motion = remember(context) {
+                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                }
+                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setPagesFromCover(!fromCover) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.pages_from_cover_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
                 }
             }
         }

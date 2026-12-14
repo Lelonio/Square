@@ -45,6 +45,37 @@ class SquareApplication : Application(), ImageLoaderFactory {
                 object : android.content.BroadcastReceiver() {
                     override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                         if (intent.hasExtra("frost")) glass.setFrost(intent.getBooleanExtra("frost", true))
+                        if (intent.hasExtra("lite")) {
+                            dev.lelonio.square.ui.perf.FrameRate.liteEnabled = intent.getBooleanExtra("lite", false)
+                        }
+                        if (intent.hasExtra("diag")) {
+                            dev.lelonio.square.ui.perf.FrameRate.diag = intent.getStringExtra("diag").orEmpty()
+                        }
+                        if (intent.hasExtra("cache")) {
+                            dev.lelonio.square.ui.perf.FrameRate.cacheLayers = intent.getBooleanExtra("cache", true)
+                        }
+                        if (intent.hasExtra("tscale")) {
+                            dev.lelonio.square.ui.perf.FrameRate.travelScale = intent.getFloatExtra("tscale", 0.5f)
+                        }
+                        if (intent.hasExtra("pics")) {
+                            dev.lelonio.square.ui.perf.FrameRate.pagePicturesEnabled = intent.getBooleanExtra("pics", true)
+                        }
+                        if (intent.hasExtra("keep")) {
+                            dev.lelonio.square.ui.perf.FrameRate.keepPlayer = intent.getBooleanExtra("keep", true)
+                        }
+                        if (intent.hasExtra("aurora")) {
+                            dev.lelonio.square.ui.perf.FrameRate.auroraMoving = intent.getBooleanExtra("aurora", true)
+                        }
+                        if (intent.hasExtra("cachedpane")) {
+                            dev.lelonio.square.ui.perf.FrameRate.cachedMorphPane = intent.getBooleanExtra("cachedpane", true)
+                        }
+                        if (intent.hasExtra("freeze")) {
+                            dev.lelonio.square.ui.perf.FrameRate.freezeAll = intent.getBooleanExtra("freeze", false)
+                        }
+                        // Whether heavy animations hold the screen at 60 Hz; see FrameRate.
+                        if (intent.hasExtra("hold60")) {
+                            dev.lelonio.square.ui.perf.FrameRate.enabled = intent.getBooleanExtra("hold60", true)
+                        }
                         if (intent.hasExtra("ios27")) glass.setIos27(intent.getBooleanExtra("ios27", true))
                         // TRANSPARENT, BLUR, LIQUID, or "own" for the saved one.
                         if (intent.hasExtra("style")) {

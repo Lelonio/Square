@@ -145,7 +145,15 @@ fun LiquidSlider(
             snapshotFlow { latestValue() }
                 .collectLatest { value ->
                     if (dampedDragAnimation.targetValue != value) {
-                        dampedDragAnimation.updateValue(value)
+                        // Playback's own steps snap; a jump (a seek, a new
+                        // song) still springs. See snapValue.
+                        val span = valueRange.endInclusive - valueRange.start
+                        val step = kotlin.math.abs(value - dampedDragAnimation.targetValue)
+                        if (dampedDragAnimation.pressProgress <= 0f && step <= span * 0.02f) {
+                            dampedDragAnimation.snapValue(value)
+                        } else {
+                            dampedDragAnimation.updateValue(value)
+                        }
                     }
                 }
         }

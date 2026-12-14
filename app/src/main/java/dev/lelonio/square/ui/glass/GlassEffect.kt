@@ -494,6 +494,27 @@ fun Modifier.liquidGlass(
      */
     group: (() -> GlassGroupFrame)? = null,
 ): Modifier {
+    // The plain film while the player or a page moves, on a mid-range phone;
+    // see FrameRate.glassLite.
+    @Suppress("NAME_SHADOWING")
+    val inPage = dev.lelonio.square.ui.LocalPageTarget.current != null
+    val diagOff = when (dev.lelonio.square.ui.perf.FrameRate.diag) {
+        "nobars" -> !inPage
+        "nopageglass" -> inPage
+        else -> false
+    }
+    val config = if (diagOff || dev.lelonio.square.ui.perf.FrameRate.glassLite && dev.lelonio.square.ui.perf.FrameRate.liteEnabled) {
+        config.copy(style = GlassStyle.TRANSPARENT)
+    } else {
+        config
+    }
+    // Dev builds, from adb: every pane holds what it has captured, moving or
+    // not, to tell what the capture costs from what the material does.
+    val freezeAll = dev.lelonio.square.ui.perf.FrameRate.freezeAll
+    @Suppress("NAME_SHADOWING")
+    val frozen: () -> Boolean = if (freezeAll) ({ true }) else frozen
+    @Suppress("NAME_SHADOWING")
+    val heldWhileMoving: () -> Boolean = if (freezeAll) ({ true }) else heldWhileMoving
     val density = LocalDensity.current
     // Upstream's material draws its edge, its lighting and its anti-aliasing
     // in the shader, at the layer's own resolution: recorded at a fraction
@@ -501,7 +522,14 @@ fun Modifier.liquidGlass(
     // at full resolution, as upstream draws it.
     val upstreamCapable = LiquidGlassRenderer.enabled &&
         config.style != GlassStyle.BLUR && applyEdgeEffects
-    val resolutionScale = if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)
+    // Made smaller while a page travels: a reflection in motion shows no
+    // detail, and each of its passes costs a quarter as much.
+    val travelScale = if (dev.lelonio.square.ui.perf.FrameRate.pageTravel) {
+        dev.lelonio.square.ui.perf.FrameRate.travelScale
+    } else {
+        1f
+    }
+    val resolutionScale = (if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)) * travelScale
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
+-->
 <resources>
+    <!-- Shared -->
     <string name="back">Zurück</string>
     <string name="close">Schließen</string>
     <string name="skip">Überspringen</string>
@@ -67,7 +73,7 @@
     <string name="log_in_with_spotify">Mit Spotify anmelden</string>
     <string name="connect">Verbinden</string>
     <string name="client_id">Client ID</string>
-
+    <!-- Home -->
     <string name="good_morning">Guten Morgen</string>
     <string name="good_afternoon">Guten Tag</string>
     <string name="good_evening">Guten Abend</string>
@@ -84,7 +90,7 @@
     <string name="all_time_favourites">Deine Dauerbrenner</string>
     <string name="cannot_connect">Spotify ist nicht erreichbar.</string>
     <string name="rootlist_unavailable">Playlists nicht verfügbar</string>
-
+    <!-- Library -->
     <string name="recently_opened">Zuletzt geöffnet</string>
     <string name="spotify_order">Reihenfolge von Spotify</string>
     <string name="change_layout">Ansicht wechseln</string>
@@ -95,7 +101,7 @@
     <string name="item_count">%1$d Einträge</string>
     <string name="artist_count">%1$d Künstler</string>
     <string name="album_count">%1$d Alben</string>
-
+    <!-- Playlist, album, artist -->
     <string name="playlist_order">Reihenfolge der Playlist</string>
     <string name="recently_added">Zuletzt hinzugefügt</string>
     <string name="top_tracks">Top-Titel</string>
@@ -108,7 +114,7 @@
     <string name="minutes_only">%1$d Min.</string>
     <string name="artist_needs_app">Für einen Künstler braucht es deine eigene Spotify-Anwendung: richte sie unter Suchen ein.</string>
     <string name="liked_songs_failed">Deine Lieblingssongs konnten nicht gelesen werden: versuch es gleich noch einmal.</string>
-
+    <!-- Track menu -->
     <string name="add_to_queue">Zur Warteschlange</string>
     <string name="add_to_playlist">Zu einer Playlist hinzufügen</string>
     <string name="go_to_artist">Zum Künstler</string>
@@ -131,7 +137,7 @@
     <string name="unlike_failed">Konnte nicht aus den Lieblingssongs entfernt werden.</string>
     <string name="permission_needed">Square fehlt eine Berechtigung. Verbinde das Konto in den Einstellungen neu.</string>
     <string name="remove_failed">%1$s konnte nicht geändert werden. Versuch es gleich noch einmal.</string>
-
+    <!-- Player -->
     <string name="play_on">Abspielen auf</string>
     <string name="no_devices">Keine Geräte verfügbar</string>
     <string name="queue_empty">Die Warteschlange ist leer</string>
@@ -159,10 +165,10 @@
     <string name="shuffle_play">Zufallswiedergabe</string>
     <string name="unnamed">Ohne Namen</string>
     <string name="preset_original">Original</string>
-
+    <!-- Search -->
     <string name="search_placeholder">Titel, Künstler, Alben, Playlists</string>
     <string name="search_prompt">Suche etwas zum Hören</string>
-
+    <!-- Settings -->
     <string name="account">Konto</string>
     <string name="not_connected">Nicht verbunden</string>
     <string name="log_in_to_resume">Melde dich an, um weiterzuhören</string>
@@ -229,11 +235,11 @@
     <string name="youtube_expired_body">YouTube Music akzeptiert diese Anmeldung nicht mehr. Seiten öffnen sich trotzdem; melde dich erneut an für deine Startseite und Bibliothek.</string>
     <string name="later">Später</string>
     <string name="needs_your_app">Dafür braucht es deine eigene Spotify-Anwendung: richte sie unter Suchen ein.</string>
-
+    <!-- Web API setup -->
     <string name="turn_on_search">SUCHE AKTIVIEREN</string>
     <string name="web_api_explainer">Die Suche läuft über Spotifys Web-API, die pro Anwendung ein Anfragelimit hat. Registriere eine App im Entwickler-Dashboard und füge hier ihre Client ID ein: dann gehört das Limit dir allein.</string>
     <string name="redirect_uri_note">In der App muss genau diese Redirect URI eingetragen werden:</string>
-
+    <!-- Onboarding -->
     <string name="onboarding_start">Los geht\'s</string>
     <string name="onboarding_welcome_1">Deine Spotify-Musik, mit Songtexten, Canvas und Audioeffekten.</string>
     <string name="onboarding_welcome_2">Ein Spotify-Premium-Konto ist nötig.</string>
@@ -263,7 +269,7 @@
     <string name="onboarding_done_1">Auf der Startseite stehen deine Playlists, mit der Lupe durchsuchst du den ganzen Katalog.</string>
     <string name="onboarding_done_2">Im Player wischst du für den nächsten Titel und öffnest Songtext, Warteschlange und Effekte über die Leiste unter dem Cover.</string>
     <string name="onboarding_done_3">Diese Anleitung findest du wieder in den Einstellungen — tippe auf der Startseite auf dein Bild.</string>
-
+    <!-- Auth -->
     <string name="browser_return">Du kannst zur App zurückgehen.</string>
     <string name="language">Sprache</string>
     <string name="system_language">Sprache des Telefons</string>
@@ -387,7 +393,6 @@
     <string name="pin">Oben anheften</string>
     <string name="unpin">Lösen</string>
     <string name="radio">Radio</string>
-
     <string name="glass">Glas</string>
     <string name="glass_performance">Am schnellsten</string>
     <string name="glass_performance_note">Ein getönter Film, ohne etwas dahinter abzutasten. Kostet etwa so viel wie ein gezeichnetes Rechteck.</string>
@@ -420,7 +425,6 @@
     <string name="glass_where_mini_player">Glas in der Wiedergabeleiste</string>
     <string name="glass_where_player">Glas im Player</string>
     <string name="glass_reset">Zurück zum Profil</string>
-
     <string name="bar_folds">Leiste klappt ein</string>
     <string name="bar_folds_note">Die untere Leiste schrumpft beim Scrollen zu einer Pille. Die teuerste Animation der App: ausgeschaltet läuft es auf älteren Telefonen runder.</string>
     <string name="delete_playlist_title">Diese Playlist löschen?</string>
@@ -523,6 +527,7 @@
     <string name="added_to_queue">Zur Warteschlange hinzugefügt: %s</string>
     <string name="videos">Videos</string>
     <string name="web_playback_on">Spotify verweigert diesem Konto die Schlüssel für die Songs: Sie werden wie im Webplayer abgespielt. Spotify Connect und Downloads sind so nicht verfügbar.</string>
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="playlist_description">Beschreibung (optional)</string>
     <string name="choose_cover">Cover wählen</string>
     <string name="change_cover">Cover ändern</string>
@@ -539,7 +544,6 @@
     <string name="suggested_songs_note">Basierend auf dem, was in dieser Playlist ist</string>
     <string name="refresh_suggestions">Aktualisieren</string>
     <string name="add_to_this_playlist">Zu dieser Playlist hinzufügen</string>
-
     <string name="followed_releases_empty">Keine Veröffentlichungen in den letzten zwölf Monaten von Künstlern, denen du folgst.</string>
     <string name="followed_releases_no_artists">Folge Künstlern, um hier ihre neuen Alben und Singles zu sehen.</string>
     <string name="followed_releases_partial">Einige Künstler konnten nicht aktualisiert werden. Versuche es erneut.</string>
@@ -547,7 +551,6 @@
     <string name="followed_releases_connect">Verbinde Spotify in den Einstellungen, um Veröffentlichungen deiner gefolgten Künstler zu sehen.</string>
     <string name="new_from_followed_artists">Neues von deinen Künstlern</string>
     <string name="connected_device_label">Verbundenes Gerät anzeigen</string>
-
     <string name="recap_title">Dein Musikmonat</string>
     <string name="recap_plays">%1$d Wiedergaben</string>
     <string name="recap_minutes">%1$d Minuten in Square</string>
@@ -676,6 +679,8 @@
     <string name="lyrics_delay">Songtext-Verzögerung</string>
     <string name="theme_pure_black">Reines Schwarz</string>
     <string name="theme_pure_black_note">Im dunklen Design Seiten auf echtem Schwarz: Auf einem OLED-Bildschirm sind diese Pixel aus.</string>
+    <string name="pages_from_cover">Seiten aus dem Cover öffnen</string>
+    <string name="pages_from_cover_note">Aus: Die Seite schiebt sich wie früher herein, das schont ältere Handys.</string>
     <string name="lyrics_folder_title">Songtext-Dateien</string>
     <string name="lyrics_folder_choose">Musikordner wählen</string>
     <string name="lyrics_folder_forget">Ordner vergessen</string>
