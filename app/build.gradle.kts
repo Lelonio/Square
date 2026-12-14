@@ -52,6 +52,9 @@ android {
     namespace = "dev.lelonio.square"
     compileSdk = 37
     ndkVersion = ndkVersionForCargo
+    // Pack startup-prof.txt classes into the primary classes.dex so cold start
+    // touches fewer DEX pages (Android DEX layout optimizations).
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
 
     defaultConfig {
         applicationId = "dev.lelonio.square"
