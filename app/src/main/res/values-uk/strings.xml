@@ -96,30 +96,10 @@
 <string name="sort_descending">За спаданням</string>
 <string name="layout_grid">Сітка</string>
 <string name="layout_list">Список</string>
-<plurals name="playlist_count">
-<item quantity="one">%1$d плейлист</item>
-<item quantity="few">%1$d плейлисти</item>
-<item quantity="many">%1$d плейлистів</item>
-<item quantity="other">%1$d плейлиста</item>
-</plurals>
-<plurals name="item_count">
-<item quantity="one">%1$d елемент</item>
-<item quantity="few">%1$d елементи</item>
-<item quantity="many">%1$d елементів</item>
-<item quantity="other">%1$d елемента</item>
-</plurals>
-<plurals name="artist_count">
-<item quantity="one">%1$d виконавець</item>
-<item quantity="few">%1$d виконавці</item>
-<item quantity="many">%1$d виконавців</item>
-<item quantity="other">%1$d виконавця</item>
-</plurals>
-<plurals name="album_count">
-<item quantity="one">%1$d альбом</item>
-<item quantity="few">%1$d альбоми</item>
-<item quantity="many">%1$d альбомів</item>
-<item quantity="other">%1$d альбома</item>
-</plurals>
+<string name="playlist_count">Плейлистів: %1$d</string>
+<string name="item_count">Елементів: %1$d</string>
+<string name="artist_count">Виконавців: %1$d</string>
+<string name="album_count">Альбомів: %1$d</string>
 <!--  Playlist, album, artist  -->
 <string name="playlist_order">Порядок у плейлисті</string>
 <string name="recently_added">Нещодавно додані</string>
@@ -128,12 +108,7 @@
 <string name="no_tracks">Пісень немає</string>
 <string name="no_results_for">Нічого не знайдено за запитом «%1$s»</string>
 <string name="more_tracks_coming">Завантажуються інші пісні</string>
-<plurals name="track_count_and_length">
-<item quantity="one"> · %1$d пісня · %2$s</item>
-<item quantity="few"> · %1$d пісні · %2$s</item>
-<item quantity="many"> · %1$d пісень · %2$s</item>
-<item quantity="other"> · %1$d пісні · %2$s</item>
-</plurals>
+<string name="track_count_and_length"> · Пісень: %1$d · %2$s</string>
 <string name="hours_minutes">%1$d год %2$d хв</string>
 <string name="minutes_only">%1$d хв</string>
 <string name="artist_needs_app">Щоб відкрити сторінку виконавця, потрібен власний додаток Spotify: налаштуйте його в розділі пошуку.</string>
@@ -224,12 +199,7 @@
 <string name="related_playlists">Схожі плейлисти</string>
 <string name="singles_and_eps">Сингли та EP</string>
 <string name="appears_on">Участь у записах</string>
-<plurals name="followers_count">
-<item quantity="one">%1$s підписник</item>
-<item quantity="few">%1$s підписники</item>
-<item quantity="many">%1$s підписників</item>
-<item quantity="other">%1$s підписника</item>
-</plurals>
+<string name="followers_count">Підписників: %1$s</string>
 <string name="follow">Підписатися</string>
 <string name="following">Ви підписані</string>
 <string name="artists_you_follow">Ваші підписки</string>
@@ -347,12 +317,7 @@
 <string name="download_with">Завантажити через YTDLnis</string>
 <string name="crossfade">Кросфейд</string>
 <string name="crossfade_off">Вимк.</string>
-<plurals name="crossfade_seconds">
-<item quantity="one">%1$d секунда</item>
-<item quantity="few">%1$d секунди</item>
-<item quantity="many">%1$d секунд</item>
-<item quantity="other">%1$d секунди</item>
-</plurals>
+<string name="crossfade_seconds">%1$d с</string>
 <string name="crossfade_note">Одна пісня розчиняється в наступній. Лише коли пісня закінчується сама, а не коли ви перемикаєте.</string>
 <string name="page_playback">Відтворення</string>
 <string name="page_app">Додаток</string>
@@ -487,12 +452,7 @@
 <string name="download_storage_used">Завантаження займають %1$s</string>
 <string name="remove_all_downloads">Видалити всі завантаження</string>
 <string name="remove_all_downloads_confirm">Усе завантажене буде видалено. Плейлисти залишаться незайманими.</string>
-<plurals name="download_artist_confirm">
-<item quantity="one">Завантажити %1$d пісню виконавця %2$s? Це приблизно %3$s.</item>
-<item quantity="few">Завантажити %1$d пісні виконавця %2$s? Це приблизно %3$s.</item>
-<item quantity="many">Завантажити %1$d пісень виконавця %2$s? Це приблизно %3$s.</item>
-<item quantity="other">Завантажити %1$d пісні виконавця %2$s? Це приблизно %3$s.</item>
-</plurals>
+<string name="download_artist_confirm">Завантажити пісні виконавця %2$s (%1$d шт.)? Це приблизно %3$s.</string>
 <string name="download_failed_count">Не вдалося завантажити: %1$d</string>
 <string name="download_retry_failed">Спробувати знову</string>
 <string name="download_refetch_extras">Завантажити обкладинки та тексти знову</string>
@@ -533,12 +493,7 @@
 <item quantity="many">%s слухачів на місяць</item>
 <item quantity="other">%s слухачі на місяць</item>
 </plurals>
-<plurals name="songs_and_length">
-<item quantity="one">%1$d пісня, %2$s</item>
-<item quantity="few">%1$d пісні, %2$s</item>
-<item quantity="many">%1$d пісень, %2$s</item>
-<item quantity="other">%1$d пісні, %2$s</item>
-</plurals>
+<string name="songs_and_length">Пісень: %1$d, %2$s</string>
 <string name="more_notes">ЩЕ</string>
 <string name="updated_ago">Оновлено: %1$s</string>
 <string name="ago_just_now">щойно</string>
@@ -566,12 +521,7 @@
 <string name="mood_mixes">Настроєві міксти</string>
 <string name="skip_fade">Затухання при зміні пісні</string>
 <string name="skip_fade_note">Пісня, яку ви пропускаєте або замінюєте, затухає, поки вибрана вами наростає. На джерелі Spotify обидві перекриваються; на YouTube Music одна слідує за іншою.</string>
-<plurals name="subscribers_count">
-<item quantity="one">%s підписник</item>
-<item quantity="few">%s підписники</item>
-<item quantity="many">%s підписників</item>
-<item quantity="other">%s підписника</item>
-</plurals>
+<string name="subscribers_count">Підписників: %s</string>
 <string name="exit_full_screen">Вийти з повноекранного режиму</string>
 <string name="rotate_video">Розгорнути на весь екран</string>
 <string name="video_age_restricted">Офіційне відео має вікові обмеження й потребує входу до YouTube: показується власне відео пісні.</string>
@@ -637,18 +587,8 @@
 <string name="new_from_followed_artists">Нове від ваших виконавців</string>
 <string name="connected_device_label">Показати підключений пристрій</string>
 <string name="recap_title">Ваш місяць у музиці</string>
-<plurals name="recap_plays">
-<item quantity="one">%1$d відтворення</item>
-<item quantity="few">%1$d відтворення</item>
-<item quantity="many">%1$d відтворень</item>
-<item quantity="other">%1$d відтворення</item>
-</plurals>
-<plurals name="recap_minutes">
-<item quantity="one">%1$d хвилина у Square</item>
-<item quantity="few">%1$d хвилини у Square</item>
-<item quantity="many">%1$d хвилин у Square</item>
-<item quantity="other">%1$d хвилини у Square</item>
-</plurals>
+<string name="recap_plays">Відтворень: %1$d</string>
+<string name="recap_minutes">Хвилин у Square: %1$d</string>
 <string name="recap_details">Переглянути улюблені</string>
 <string name="recap_hide">Сховати деталі</string>
 <string name="recap_previous">Попередній місяць</string>
@@ -772,12 +712,7 @@
 <string name="episode_played">Відтворено</string>
 <string name="podcasts">Подкасти</string>
 <string name="new_episodes">Нові епізоди ваших подкастів</string>
-<plurals name="podcast_count">
-<item quantity="one">%1$d подкаст</item>
-<item quantity="few">%1$d подкасти</item>
-<item quantity="many">%1$d подкастів</item>
-<item quantity="other">%1$d подкаста</item>
-</plurals>
+<string name="podcast_count">Подкастів: %1$d</string>
 <string name="lyrics_delay">Затримка тексту</string>
 <string name="theme_pure_black">Чорний</string>
 <string name="theme_pure_black_note">У темній темі сторінки на справжньому чорному: на OLED-екрані ці пікселі вимкнені.</string>
@@ -803,12 +738,7 @@
 <string name="soloist_download">Завантажити Soloist</string>
 <string name="soloist_check_update">Перевірити нову збірку</string>
 <string name="soloist_downloaded">Завантажено</string>
-<plurals name="soloist_expires">
-<item quantity="one">Завантажено, працює ще %1$d день</item>
-<item quantity="few">Завантажено, працює ще %1$d дні</item>
-<item quantity="many">Завантажено, працює ще %1$d днів</item>
-<item quantity="other">Завантажено, працює ще %1$d дня</item>
-</plurals>
+<string name="soloist_expires">Завантажено, залишилось днів: %1$d</string>
 <string name="soloist_downloading">Завантаження…</string>
 <string name="soloist_download_failed">Помилка завантаження: %1$s</string>
 <string name="soloist_step_account">3. Увійти</string>
