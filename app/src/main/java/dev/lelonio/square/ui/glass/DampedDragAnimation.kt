@@ -122,6 +122,20 @@ class DampedDragAnimation(
         }
     }
 
+    /**
+     * Moves the value without a spring, for the small steps a playing song's
+     * position takes. Sprung, each step set off an animation, and its speed
+     * set off another, that had not settled before the next report came: the
+     * slider laid itself out and drew its glass thumb again on every frame for
+     * as long as the music played, and with it every pane of glass on the
+     * player. Measured on a Snapdragon 7s Gen 3: about 60 frames a second at
+     * 17 ms of GPU each, against 4 a second once the steps snap.
+     */
+    fun snapValue(value: Float) {
+        val targetValue = value.coerceIn(valueRange)
+        animationScope.launch { valueAnimation.snapTo(targetValue) }
+    }
+
     fun animateToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {

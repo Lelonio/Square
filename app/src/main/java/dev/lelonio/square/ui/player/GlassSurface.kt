@@ -138,8 +138,16 @@ fun GlassSurface(
 
     // Held rather than dropped while the player travels; see LocalGlassEnabled.
     val moving = !LocalGlassEnabled.current
+    if (moving && dev.lelonio.square.ui.perf.FrameRate.diag == "panesflat") {
+        Box(modifier.background(FallbackFilm, shape)) { content() }
+        return
+    }
 
-    val group = if (blend && !moving) dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current else null
+    // Kept in its group on the way too where the panes look at a picture of
+    // what is behind them (see FreezeBackdrop): the group's glass is then made
+    // once and kept, and the panes do not change material as they arrive.
+    val stillGroup = dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
+    val group = if (blend && (!moving || stillGroup)) dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current else null
     if (group != null) {
         val member = remember(group) { dev.lelonio.square.ui.glass.GlassGroupMember(null) }
         DisposableEffect(group, member) {

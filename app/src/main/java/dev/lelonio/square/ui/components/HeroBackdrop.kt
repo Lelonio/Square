@@ -189,7 +189,7 @@ fun HeroBackdrop(
         val large = spotifyLargeUrl(artworkUrl)
         val sharper = large != artworkUrl && !dev.lelonio.square.playback.OfflineMode.active.value
         val sharp = if (sharper) loadArt(context, large, COVER_PX) else null
-        val cover = sharp ?: loadArt(context, artworkUrl, COVER_PX)
+        val cover = (sharp ?: loadArt(context, artworkUrl, COVER_PX))?.let { onGpu(it) }
         val loaded = if (sharp != null) large else artworkUrl
         val coverAt = android.os.SystemClock.elapsedRealtime()
         value = if (cover == null) {
@@ -565,6 +565,25 @@ private suspend fun loadArt(
         .build()
     val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
     return (result as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()
+}
+
+/**
+ * The cover, already on the GPU.
+ *
+ * Decoded as an ordinary bitmap, a 1600-pixel cover was sent to the GPU by the
+ * render thread the first time it was drawn: a frame of 180 ms on a
+ * mid-range phone, in the middle of the page opening. A hardware copy is
+ * sent here instead, on the loader's thread. Only for the cover itself,
+ * which is only ever drawn; the copies read back pixel by pixel stay as they
+ * are.
+ */
+private suspend fun onGpu(cover: ImageBitmap): ImageBitmap {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return cover
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        runCatching {
+            cover.asAndroidBitmap().copy(android.graphics.Bitmap.Config.HARDWARE, false)?.asImageBitmap()
+        }.getOrNull()
+    } ?: cover
 }
 
 /**

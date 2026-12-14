@@ -490,11 +490,21 @@ fun PlaylistScreen(
     // that colour to be a page, and the reference uses it the same way whether
     // the phone is set to light or dark. The app's own chrome still follows the
     // system; this is the record's, and it owns its ground.
-    val pageColor = if (state.tintHex != null) {
+    val pageTarget = if (state.tintHex != null) {
         pageColorForHex(state.tintHex, lift = false)
     } else {
         footToneFor(heroFoot ?: accent, mix = 0.5f, lift = false)
     }
+    // A colour that comes late (the catalogue's, after the picture's) is
+    // faded to rather than cut to. Started again for each page: a new page is
+    // its own colour at once, not the last one's turning.
+    val pageFade = remember(state.uri) { androidx.compose.animation.Animatable(pageTarget) }
+    LaunchedEffect(pageFade, pageTarget) {
+        if (pageFade.targetValue != pageTarget) {
+            pageFade.animateTo(pageTarget, androidx.compose.animation.core.tween(PAGE_TINT_FADE_MS))
+        }
+    }
+    val pageColor = pageFade.value
 
     // And the ink this page needs, which its own ground decides — not the
     // system's setting. A brown page wants light letters in both settings, and
@@ -2790,6 +2800,7 @@ private fun AlbumStrip(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(items = albums, key = { it.uri }) { album ->
+                dev.lelonio.square.ui.perf.PrefetchPageTint(album.uri, album.title)
                 PageCard { card ->
                     Column(
                         Modifier
@@ -3943,3 +3954,6 @@ private val ROW_ART = 44.dp
  * With 10dp either side this is 68dp, a little under the 72dp it was.
  */
 private val COVER_ART = 46.dp
+
+/** How long a page takes to turn to a colour that arrived late. */
+private const val PAGE_TINT_FADE_MS = 400

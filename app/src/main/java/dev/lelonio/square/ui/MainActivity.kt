@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // So that a page can tell a finger drawing it back; see BackGesture.
         BackGesture.watch(this)
+        // Lets heavy animations hold the screen at 60 Hz on mid-range phones.
+        dev.lelonio.square.ui.perf.FrameRate.attach(this)
         // Transparent bars; SquareTheme sets the icon colour, because it is the
         // only place that knows whether the app is currently light or dark.
         enableEdgeToEdge(

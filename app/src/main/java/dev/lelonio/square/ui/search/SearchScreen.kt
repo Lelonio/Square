@@ -237,6 +237,7 @@ fun SearchScreen(
                             onQueue = null,
                             onRemove = { onRemoveHistory(entry.uri) },
                         ) {
+                            dev.lelonio.square.ui.perf.PrefetchPageTint(entry.uri, entry.title)
                             ResultRow(
                                 title = entry.title,
                                 subtitle = entry.subtitle,
@@ -448,6 +449,7 @@ private fun LazyListScope.section(
         contentType = { "result" },
     ) { index ->
         val item = shown[index]
+        dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
         ResultRow(
             title = item.title,
             subtitle = item.subtitle,

@@ -819,6 +819,7 @@ private fun GridTile(
     /** Where it is held to drag it, while the pins are being reordered. */
     dragHandle: Modifier? = null,
 ) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
     val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "tile lift")
     // A tap on the name opens the page out of the cover too; see PageMorph.
     val area = remember { dev.lelonio.square.ui.PageArea() }
@@ -886,6 +887,7 @@ private fun ListRow(
     /** Where it is held to drag it, while the pins are being reordered. */
     dragHandle: Modifier? = null,
 ) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
     val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
     // The page grows out of the whole row; see PageMorph.
     val area = remember { dev.lelonio.square.ui.PageArea() }

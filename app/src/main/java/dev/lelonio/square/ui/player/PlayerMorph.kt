@@ -281,6 +281,10 @@ internal fun MorphPane() {
     }
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val locals = PlayerMorph.locals ?: return
+    if (dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cachedMorphPane) {
+        CachedMorphPane(config, behind, locals)
+        return
+    }
     // As the pill is drawn, not as the player around this is: the player is
     // dark whatever the phone is set to, and a pill on a light page turned
     // dark the moment it was touched.
@@ -314,6 +318,79 @@ internal fun MorphPane() {
                 .graphicsLayer { alpha = if (PlayerMorph.ground() < 1f) 1f else 0f }
                 .liquidGlass(config = config, shape = shape, highlightAlpha = 0.3f)
                 .clip(shape)
+                .then(PlayerMorph.light ?: Modifier),
+        )
+    }
+    }
+}
+
+/**
+ * [MorphPane] for a phone whose GPU cannot make the glass afresh on every frame.
+ *
+ * Laid out over the whole window, where it stays, and cut down to the opening
+ * by the clip of a layer around it. The page under the player does not move
+ * while the player opens, so the glass has the same size, the same place and
+ * the same thing behind it on every frame: the capture is held, the effect
+ * chain is set once, and the renderer keeps the finished, filtered picture and
+ * draws it again through a clip that grows. What changes per frame is a clip
+ * and a stroke, where the glass laid out at the size of the opening re-ran the
+ * blur and the lens over a growing area on every frame, the costliest thing on
+ * screen at the moment it mattered most.
+ *
+ * What is given up is the bending of light at the opening's own edges for the
+ * first third of the way, the part of it before the ground covers the glass:
+ * the inside of a pane of this glass is the page behind it, blurred where it
+ * stands, which this shows as it is. The lit edge stays, drawn as a line.
+ */
+@Composable
+private fun CachedMorphPane(config: GlassEffectConfig, behind: Backdrop, locals: CompositionLocalContext) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rim = with(density) { 1.dp.toPx() }
+    CompositionLocalProvider(locals) {
+    CompositionLocalProvider(
+        LocalAppBackdrop provides behind,
+        // Still: nothing under the player moves while it opens.
+        LocalGlassFrozen provides { true },
+        LocalGlassHeldWhileMoving provides { true },
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // Not drawn once the ground has covered it.
+                    alpha = if (PlayerMorph.ground() < 1f) 1f else 0f
+                    val pill = PlayerMorph.pill
+                    if (pill != null) {
+                        val f = PlayerMorph.progress().coerceIn(0f, 1f)
+                        shape = MorphShape(
+                            rect = Rect(
+                                lerp(pill.left, 0f, f),
+                                lerp(pill.top, 0f, f),
+                                lerp(pill.right, size.width, f),
+                                lerp(pill.bottom, size.height, f),
+                            ),
+                            radius = lerp(pill.height / 2f, PlayerMorph.corner(this), f),
+                        )
+                        clip = true
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    val pill = PlayerMorph.pill ?: return@drawWithContent
+                    val f = PlayerMorph.progress().coerceIn(0f, 1f)
+                    val radius = lerp(pill.height / 2f, PlayerMorph.corner(this), f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = (0.3f * config.highlightOpacity / 0.55f).coerceIn(0f, 1f)),
+                        topLeft = Offset(lerp(pill.left, 0f, f) + rim / 2f, lerp(pill.top, 0f, f) + rim / 2f),
+                        size = Size(
+                            lerp(pill.width, size.width, f) - rim,
+                            lerp(pill.height, size.height, f) - rim,
+                        ),
+                        cornerRadius = CornerRadius(radius),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(rim),
+                    )
+                }
+                .liquidGlass(config = config, applyEdgeEffects = false)
                 .then(PlayerMorph.light ?: Modifier),
         )
     }
@@ -458,12 +535,18 @@ internal fun Modifier.morphWords(): Modifier {
     DisposableEffect(layer) {
         onDispose { if (PlayerMorph.words === layer) PlayerMorph.words = null }
     }
+    // Whether the row is still the pill's to draw, read as a yes or a no. Read
+    // as the progress itself it drew the pill again on every frame of the
+    // player's travel, and the pill is on the page: every pane of glass there,
+    // the bar, its tabs, the chips, made itself again on every frame of it,
+    // most of the GPU's time while the player opened.
+    val own = remember { derivedStateOf { PlayerMorph.progress() <= PILL_UNTIL } }
     return onGloballyPositioned {
         PlayerMorph.words = layer
         PlayerMorph.wordsAt = it.positionInRoot()
     }.drawWithContent {
         layer.record { this@drawWithContent.drawContent() }
-        if (PlayerMorph.progress() <= PILL_UNTIL) drawLayer(layer)
+        if (own.value) drawLayer(layer)
     }
 }
 

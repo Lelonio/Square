@@ -550,6 +550,21 @@ fun PlayerScreen(
     // the cover stays until this turns true and the clip fades in over it.
     // Reset per track: the next one starts from nothing again.
     var canvasReady by remember(canvas?.url) { mutableStateOf(false) }
+    // The clip's view is made once the player has opened, not on the first
+    // frame of its opening: inflating it, with its decoder, was 20 ms of a
+    // frame that already had the whole player to compose. The cover stands
+    // until then, as it does until the clip's first frame anyway.
+    val opened by remember {
+        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
+    }
+    var clipAllowed by remember { mutableStateOf(false) }
+    if (opened) clipAllowed = true
+    // Let go again once shut: the player can stay made while it is (see
+    // NowPlayingSheet), and the clip must not play on where nobody sees it.
+    val shut by remember {
+        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
+    }
+    if (shut) clipAllowed = false
 
     // The Canvas gets a layer of its own so the glass over it refracts the clip
     // rather than the app's blurred artwork. It is combined with the app
@@ -565,6 +580,11 @@ fun PlayerScreen(
     // brown over a screen lit blue. This layer changes only as the light
     // fades, not with every frame of the video.
     val lightBackdrop = rememberLayerBackdrop()
+    // Pictures of both for the panes while the player travels; see FreezeBackdrop.
+    // Not the Canvas's: the cover is in it, and flies in on the way. The panes
+    // darken as it comes over them; a picture of it, at rest or empty, showed
+    // them lighter the whole way and then jumping to their colour at the end.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(lightBackdrop, key = state.artworkUrl, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "light")
     val groundBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop)
     val glassBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop, canvasBackdrop)
 
@@ -1071,6 +1091,8 @@ fun PlayerScreen(
                     // there is nothing to draw in between. Standing in the
                     // artwork for those few hundred milliseconds is invisible;
                     // a black rectangle sliding down the screen is not.
+                    clip.isVideo && LocalGlassEnabled.current && !clipAllowed -> Unit
+
                     clip.isVideo && LocalGlassEnabled.current -> CanvasSurface(
                         url = clip.url,
                         // Still behind a panel. Out of focus and dimmed, the
@@ -1079,7 +1101,7 @@ fun PlayerScreen(
                         // the whole screen blurred again and every pane of
                         // glass redrawn over it, which is what made the lyrics
                         // stutter. A still frame is blurred once.
-                        isPlaying = state.isPlaying && !panelOpen && !light,
+                        isPlaying = state.isPlaying && !panelOpen && !light && dev.lelonio.square.ui.perf.FrameRate.diag != "nocanvas",
                         onFirstFrame = { canvasReady = true },
                         // Only while this clip is still the one playing.
                         //

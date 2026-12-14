@@ -1049,6 +1049,7 @@ private fun WrappedHero(background: dev.lelonio.square.data.SpotifyWrapped.Anima
  */
 @Composable
 private fun FeedCard(item: SearchItem, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
     val shape = RoundedCornerShape(28.dp)
     PageCard { card ->
         Box(
@@ -1165,6 +1166,7 @@ private fun ArtistCell(artist: SearchItem, modifier: Modifier = Modifier, onClic
 /** Round, because that is how every music app has drawn an artist for a decade. */
 @Composable
 private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(artist.uri, artist.title)
     PageCard { card ->
         Column(
             Modifier
@@ -1196,6 +1198,7 @@ private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
 
 @Composable
 private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
     // A portrait among covers: the one shape difference a shelf of people
     // needs, and the reason an artist row reads as people at a glance.
     val corner = if (playlist.isArtist) 76.dp else 20.dp
@@ -1349,6 +1352,7 @@ private fun TrackRow(tracks: List<CatalogTrack>, onPlay: (Int) -> Unit) {
 /** An album or a playlist in a carousel: square art, name, who it is by. */
 @Composable
 private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
     PageCard { card ->
         Column(
             Modifier

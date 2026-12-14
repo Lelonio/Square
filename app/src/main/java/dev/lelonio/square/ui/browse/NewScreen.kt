@@ -289,6 +289,7 @@ private fun HeroPager(
 
 @Composable
 private fun HeroCard(item: SearchItem, width: Dp, fromFollowed: Boolean, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.width(width)) {
         Text(

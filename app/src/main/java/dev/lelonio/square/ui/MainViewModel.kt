@@ -44,6 +44,7 @@ import dev.lelonio.square.playback.BuiltInPresets
 import dev.lelonio.square.playback.EffectPreset
 import dev.lelonio.square.playback.PlaybackService
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
@@ -890,6 +891,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _devices = MutableStateFlow(DevicesState())
     val devices: StateFlow<DevicesState> = _devices.asStateFlow()
     private var devicesJob: Job? = null
+
+    init {
+        dev.lelonio.square.ui.perf.PagePrefetch.ask = { uri, name -> prefetchPageTint(uri, name) }
+    }
 
     init {
         followKeptYouTube()
@@ -4710,6 +4715,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             name = playlist.name,
             artworkUrl = dev.lelonio.square.data.PlaylistCovers.coverFor(playlist.uri) ?: playlist.artworkUrl,
             kind = kind,
+            // Its own colour from the first frame, where it is already known.
+            tintHex = pageTints[playlist.uri]?.first,
+            inkHex = pageTints[playlist.uri]?.second,
         )
 
         val rememberedArtist = if (kind == DetailKind.ARTIST) artistPageCache[playlist.uri] else null
@@ -6505,6 +6513,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * guessing. Everything about it is optional: no network, no match, no
      * pictures, and the page keeps the header it already has.
      */
+    /**
+     * The catalogue's colour and ink for pages, by URI, from wherever they were
+     * found: a page opened before, or a tile that was on screen; see
+     * prefetchPageTint. A page opens on them before anything else is known.
+     */
+    private val pageTints = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, String?>>()
+
+    /** Pages whose colour has been asked for ahead, answered or not. */
+    private val tintsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Two at a time: a shelf coming on screen is a dozen records at once. */
+    private val tintGate = kotlinx.coroutines.sync.Semaphore(2)
+
+    /**
+     * Asks Apple's catalogue for the colour of a record's or an artist's page
+     * while its tile is on screen; see PrefetchPageTint. The same question the
+     * page asks once it is open (see dressPage), and answered from the same
+     * place, so asking it again there costs nothing.
+     */
+    private fun prefetchPageTint(uri: String, name: String) {
+        if (dev.lelonio.square.playback.OfflineMode.active.value) return
+        if (pageTints.containsKey(uri) || !tintsAsked.add(uri)) return
+        val kind = kindOf(uri)
+        if (kind != DetailKind.ALBUM && kind != DetailKind.ARTIST) return
+        viewModelScope.launch {
+            tintGate.withPermit {
+                val found = runCatching {
+                    if (kind == DetailKind.ARTIST) {
+                        dev.lelonio.square.data.AppleCatalog.artist(name)?.let { it.bgColor to it.textHex }
+                    } else {
+                        // Its artist as the page finds it: off its first song.
+                        if (!awaitEngine()) return@withPermit
+                        val artist = Catalog.tracks(Catalog.contextTrackUris(uri).take(1))
+                            .firstOrNull()?.artist ?: return@withPermit
+                        dev.lelonio.square.data.AppleCatalog.album(name, artist)?.let { it.bgColor to it.textHex }
+                    }
+                }.getOrNull()
+                if (found?.first != null) pageTints[uri] = found
+            }
+        }
+    }
+
     private suspend fun dressPage(uri: String, opened: String, kind: DetailKind) {
         // Offline this still runs. AppleCatalog answers from what it wrote down
         // and reaches for nothing, so a record whose songs are on the phone
@@ -6547,6 +6597,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 done()
                 return
             }
+            if (found.bgColor != null) pageTints[uri] = found.bgColor to found.textHex
             if (_playlist.value.uri != uri) return
             _playlist.value = _playlist.value.copy(
                 heroUrl = found.heroUrl,
@@ -6585,6 +6636,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             done()
             return
         }
+        if (found.bgColor != null) pageTints[uri] = found.bgColor to found.textHex
         if (_playlist.value.uri != uri) return
         _playlist.value = _playlist.value.copy(
             heroUrl = found.heroUrl,

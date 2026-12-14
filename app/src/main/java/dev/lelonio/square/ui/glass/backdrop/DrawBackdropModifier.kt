@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -65,6 +66,9 @@ private val DefaultOnDrawBackdrop: DrawScope.(DrawScope.() -> Unit) -> Unit = { 
  * this window and one of them is released at the end of it.
  */
 private const val HandoverMillis = 180f
+
+/** The fade out of a picture of the backdrop; see FreezeBackdrop. */
+private const val StillHandoverMillis = 320f
 
 /**
  * How stale a held capture is allowed to get before it is taken again.
@@ -480,6 +484,12 @@ private class DrawBackdropNode(
     /** True on the previous frame; see the hand-over in [drawBackdropLayer]. */
     private var wasHolding = false
 
+    /** Whether the capture in hand was taken while a backdrop showed a picture. */
+    private var recordedFromStill = false
+
+    /** FrameRate.stillsGeneration when this last recorded; see needsRecord. */
+    private var recordedStillsGeneration = 0
+
     /** Whether the capture in hand was taken while frozen; see needsRecord. */
     private var recordedWhileFrozen = false
 
@@ -518,7 +528,7 @@ private class DrawBackdropNode(
                 androidx.compose.runtime.withFrameNanos { }
                 if (handoverLayer !== handover || handoverStartedAt != startedAt) return@launch
                 val elapsed = (System.nanoTime() - startedAt) / 1_000_000f
-                val fade = (elapsed / HandoverMillis).fastCoerceIn(0f, 1f)
+                val fade = (elapsed / handoverMillis).fastCoerceIn(0f, 1f)
                 handover.alpha = 1f - fade
                 invalidateDraw()
                 if (fade >= 1f) return@launch
@@ -529,8 +539,21 @@ private class DrawBackdropNode(
     /** When this surface last recorded, for the refresh while held. */
     private var lastRecordedAt = 0L
 
+    /** How long the fade under way lasts. */
+    private var handoverMillis = HandoverMillis
+
     /** The capture being faded out of, and when that fade began. */
     private var handoverLayer: GraphicsLayer? = null
+
+    /**
+     * This surface as it looked when a page began to travel, effect and all;
+     * see FrameRate.pagePictures. Drawn in place of the live capture while it
+     * is held: the live one is the screen behind it, which changes on every
+     * frame of the travel, and had the renderer make its blur again each time.
+     */
+    private var picture: androidx.compose.ui.graphics.ImageBitmap? = null
+    private var pictureAsked = false
+    private var pictureLeftAt = 0L
     private var handoverStartedAt = 0L
 
     private fun DrawScope.drawBucketedLayer(bucket: Int): Boolean {
@@ -582,7 +605,7 @@ private class DrawBackdropNode(
         if (bucket != null) {
             return@drawBackdropLayer drawBucketedLayer(bucket)
         }
-        val layer = graphicsLayer
+        var layer = graphicsLayer
         if (layer != null) {
             val padding = padding
             val scale = backdropScale
@@ -637,7 +660,10 @@ private class DrawBackdropNode(
             // recordings across a fold instead of one per frame, and leaves
             // nothing at the end big enough to see.
             val now = System.nanoTime()
-            val heldLongEnough = (now - lastRecordedAt) / 1_000_000f >= (effectScope.holdRefreshMillis ?: HoldRefreshMillis)
+            val stills = dev.lelonio.square.ui.perf.FrameRate.stills > 0
+            val pictures = dev.lelonio.square.ui.perf.FrameRate.pagePictures
+            val heldLongEnough = !dev.lelonio.square.ui.perf.FrameRate.freezeAll && !stills && !pictures &&
+                (now - lastRecordedAt) / 1_000_000f >= (effectScope.holdRefreshMillis ?: HoldRefreshMillis)
             val frozenNow = frozen()
             val holding = frozenNow &&
                 hasRecording &&
@@ -659,7 +685,11 @@ private class DrawBackdropNode(
             // first: a pane drawn once on the first frame of the player's
             // travel and never again is not holding anything, and kept that
             // frame's reflection for good.
+            // A backdrop came to show a picture, or stopped: take it once.
+            val stillsChanged = recordedStillsGeneration != dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
             val needsRecord = when {
+                holding && stillsChanged -> true
+                !holding && recordedFromStill && dev.lelonio.square.ui.perf.FrameRate.stills == 0 -> true
                 holding -> false
                 refreshAfterHold -> true
                 recordedWhileFrozen && !frozenNow -> true
@@ -683,8 +713,27 @@ private class DrawBackdropNode(
             // over it. Only after a hold — an ordinary re-record during a scroll
             // is a small change from the frame before it, and crossing them
             // would only cost an extra layer for nothing.
-            val endingHold = refreshAfterHold && effectScope.handsOver
+            // Leaving a picture of the backdrop (see FreezeBackdrop) is always
+            // faded, group or not, and more slowly: the picture is the
+            // backdrop as it was a moment ago and the live one can differ
+            // enough to be seen changing. The old capture is kept whole, its
+            // effect with it, and a new layer takes the live one.
+            val leavingStill = !holding && recordedFromStill &&
+                dev.lelonio.square.ui.perf.FrameRate.stills == 0
+            if (leavingStill) {
+                val old = layer
+                val fresh = requireGraphicsContext().createGraphicsLayer()
+                fresh.renderEffect = old.renderEffect
+                graphicsLayer = fresh
+                handoverLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
+                handoverLayer = old
+                handoverStartedAt = System.nanoTime()
+                handoverMillis = StillHandoverMillis
+                layer = fresh
+            }
+            val endingHold = !leavingStill && refreshAfterHold && effectScope.handsOver
             if (endingHold) {
+                handoverMillis = HandoverMillis
                 val keeper = handoverLayer
                     ?: requireGraphicsContext().createGraphicsLayer().also { handoverLayer = it }
                 // A copy of what is on screen right now, to fade out from.
@@ -704,6 +753,8 @@ private class DrawBackdropNode(
                     block = recordBackdropBlock
                 )
                 recordedBackdropVersion = version
+                recordedStillsGeneration = dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
+                recordedFromStill = dev.lelonio.square.ui.perf.FrameRate.stills > 0
                 recordedWhileFrozen = frozenNow
                 recordedBackdropOffset = offset
                 recordedBackdropSize = recordSize
@@ -717,9 +768,40 @@ private class DrawBackdropNode(
             val handover = handoverLayer
             val fade = if (handover != null && handoverStartedAt != 0L) {
                 val elapsed = (System.nanoTime() - handoverStartedAt) / 1_000_000f
-                (elapsed / HandoverMillis).fastCoerceIn(0f, 1f)
+                (elapsed / handoverMillis).fastCoerceIn(0f, 1f)
             } else {
                 1f
+            }
+
+            // A page travelling: the surface as it is now, taken once.
+            if (holding && pictures && !needsRecord) {
+                if (picture == null && !pictureAsked) {
+                    pictureAsked = true
+                    val source = layer
+                    coroutineScope.launch {
+                        val taken = runCatching { source.toImageBitmap() }.getOrNull()
+                        if (dev.lelonio.square.ui.perf.FrameRate.pagePictures && taken != null) {
+                            picture = taken
+                            invalidateDraw()
+                        }
+                    }
+                }
+            } else if (picture != null && pictureLeftAt == 0L) {
+                // Back to the live one, faded; see StillHandoverMillis.
+                pictureLeftAt = System.nanoTime()
+            } else if (picture == null) {
+                pictureAsked = false
+            }
+            val still = picture
+            val stillAlpha = when {
+                still == null -> 0f
+                pictureLeftAt == 0L -> 1f
+                else -> 1f - ((System.nanoTime() - pictureLeftAt) / 1_000_000f / StillHandoverMillis).fastCoerceIn(0f, 1f)
+            }
+            if (still != null && stillAlpha <= 0f) {
+                picture = null
+                pictureAsked = false
+                pictureLeftAt = 0L
             }
 
             fun DrawScope.paint(target: GraphicsLayer) {
@@ -734,7 +816,22 @@ private class DrawBackdropNode(
                 }
             }
 
-            if (fade < 1f && handover != null) {
+            if (still != null && stillAlpha > 0f) {
+                fun DrawScope.paintStill() {
+                    translate(layer.topLeft.x.toFloat(), layer.topLeft.y.toFloat()) {
+                        drawImage(still, alpha = stillAlpha)
+                    }
+                }
+                if (stillAlpha < 1f) {
+                    paint(layer)
+                    scheduleFadeStep()
+                }
+                if (scale != 1f) {
+                    scale(1f / scale, pivot = Offset.Zero) { paintStill() }
+                } else {
+                    paintStill()
+                }
+            } else if (fade < 1f && handover != null) {
                 handover.topLeft = layer.topLeft
                 handover.alpha = 1f - fade
                 paint(handover)

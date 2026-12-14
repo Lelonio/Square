@@ -1,5 +1,7 @@
 package dev.lelonio.square.ui.player
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import dev.lelonio.square.ui.glass.LocalGlassFrozen
 import android.os.Build
 import android.view.RoundedCorner
@@ -138,10 +140,22 @@ fun NowPlayingSheet(
         // screen with a video surface and a stack of glass in it. What grows out
         // of the pill is only an outline clipping one layer, with the player
         // carried up inside it on another, both on the render thread.
-        if (expandedVisible) {
+        // Kept made while shut, on a phone where making the whole player on
+        // the first frame of its opening held that frame for a fifth of a
+        // second: the touch seemed not to have been heard. Shut, its layer is
+        // at nothing and not drawn at all.
+        val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+            dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+        if (expandedVisible || keep) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Kept made while shut, it is also kept out of reach: put
+                    // far off the screen, where no touch can find it. Read
+                    // while placing, so it costs a placing and no more.
+                    .offset {
+                        if (progress.value <= 0.001f) IntOffset(0, 100_000) else IntOffset.Zero
+                    }
                     .graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)
                         val pill = PlayerMorph.pill
@@ -150,6 +164,7 @@ fun NowPlayingSheet(
                         // Too faint to see while it is only being made ready:
                         // the pill is still the one on show.
                         alpha = when {
+                            f <= 0.001f -> 0f
                             pill == null -> f
                             f <= PILL_UNTIL -> HARDLY
                             else -> 1f
@@ -218,6 +233,19 @@ fun NowPlayingSheet(
                             }
                             .graphicsLayer {
                                 if (PlayerMorph.pill == null) return@graphicsLayer
+                                // One picture for the way, on a phone that cannot
+                                // draw the player's room afresh on every frame:
+                                // it does not change while it travels, and only
+                                // its place and its strength do. See FrameRate.
+                                compositingStrategy = if (
+                                    dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                    dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                    progress.value < 0.999f
+                                ) {
+                                    CompositingStrategy.Offscreen
+                                } else {
+                                    CompositingStrategy.Auto
+                                }
                                 // Never quite nothing: a layer at nothing is
                                 // not drawn, and the glass would see nothing.
                                 alpha = PlayerMorph.ground().coerceAtLeast(HARDLY)

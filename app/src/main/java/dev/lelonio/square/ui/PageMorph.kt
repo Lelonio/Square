@@ -140,6 +140,9 @@ object PageMorph {
     private var held: Origin? = null
     private var heldFor: String? = null
 
+    /** Where each page still open came from, for going back to it. */
+    private val origins = HashMap<String, Origin?>()
+
     /** Whether the page's next movement is this one rather than a plain one. */
     private var active by mutableStateOf(false)
     private var leaving = false
@@ -182,10 +185,11 @@ object PageMorph {
 
     /** A page is being opened: true where it has a cover to grow from. */
     fun opening(entry: String): Boolean {
-        if (heldFor != entry) {
+        if (heldFor != entry || leaving) {
             heldFor = entry
             held = pressed?.takeIf { enabled && SystemClock.uptimeMillis() - it.at < FRESH_MS }
             pressed = null
+            origins[entry] = held
         }
         leaving = false
         active = held != null
@@ -194,7 +198,15 @@ object PageMorph {
 
     /** A page is being gone back from: true where it can shrink into its cover. */
     fun closing(entry: String): Boolean {
+        // Nothing of this one's: whatever is under way is left alone.
+        if (heldFor != entry && !origins.containsKey(entry)) return false
         leaving = true
+        // A page opened from inside another has been opened since: back from
+        // the outer one goes to where that one came from.
+        if (heldFor != entry && origins.containsKey(entry)) {
+            heldFor = entry
+            held = origins[entry]
+        }
         active = held != null && heldFor == entry
         if (active) returningTo = held?.key
         return active
@@ -226,11 +238,21 @@ object PageMorph {
 
     /** The page, held in the window that grows from what was tapped. */
     @Composable
-    fun AnimatedVisibilityScope.Page(content: @Composable () -> Unit) {
+    fun AnimatedVisibilityScope.Page(
+        /**
+         * What this page is, as [opening] and [closing] were told: a page shown
+         * inside another (one record opened from an artist's page) moves only
+         * when the movement is its own, and the one around it stays put.
+         */
+        key: String? = null,
+        content: @Composable () -> Unit,
+    ) {
+        val owns: () -> Boolean = remember(key) { { key == null || heldFor == key } }
+        val on: () -> Boolean = remember(owns) { { active && owns() } }
         val clock = transition.animateFloat(
             transitionSpec = {
                 when {
-                    !active -> snap()
+                    !on() -> snap()
                     targetState == EnterExitState.Visible -> tween(OPEN_MS, OPEN_WAIT_MS, OpenEase)
                     // Back runs evenly here and is shaped below: a finger
                     // drawing it along has to find it where the finger is.
@@ -245,18 +267,39 @@ object PageMorph {
         // leaves its transition unfinished with the page fully there, and the
         // page went on frozen, without its title, or with its name left
         // standing on the screen.
-        running = {
-            (transition.currentState != transition.targetState || transition.isRunning) &&
-                (clock.value < THERE || progress.value < 1f - HOME * 2f)
+        val mine: () -> Boolean = remember(owns, progress) {
+            {
+                owns() &&
+                    (transition.currentState != transition.targetState || transition.isRunning) &&
+                    (clock.value < THERE || progress.value < 1f - HOME * 2f)
+            }
+        }
+        if (owns()) running = mine
+        // A page growing is held at 60 Hz on a mid-range phone; see FrameRate.
+        LaunchedEffect(progress) {
+            androidx.compose.runtime.snapshotFlow { mine() }
+                .collect {
+                    dev.lelonio.square.ui.perf.FrameRate.hold("page", it)
+                    dev.lelonio.square.ui.perf.FrameRate.pageTravel = it &&
+                        dev.lelonio.square.ui.perf.DeviceTier.midRange
+                    dev.lelonio.square.ui.perf.FrameRate.pagePictures = it &&
+                        dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                        dev.lelonio.square.ui.perf.FrameRate.pagePicturesEnabled
+                }
         }
         // Gone, the page has nothing more under way, and nothing may go on
         // standing aside or holding still for it.
         DisposableEffect(Unit) {
-            val counted = active
+            val counted = on()
             if (counted) BackGesture.pages++
             onDispose {
+                dev.lelonio.square.ui.perf.FrameRate.hold("page", false)
+                if (running === mine) {
+                    dev.lelonio.square.ui.perf.FrameRate.pagePictures = false
+                    dev.lelonio.square.ui.perf.FrameRate.pageTravel = false
+                }
                 if (counted) BackGesture.pages--
-                running = { false }
+                if (running === mine) running = { false }
                 landing = null
             }
         }
@@ -264,7 +307,7 @@ object PageMorph {
         // own large one is still loading.
         val picture by remember {
             derivedStateOf {
-                if (active && running()) {
+                if (on() && mine()) {
                     (held?.picture as? BitmapDrawable)?.bitmap?.asImageBitmap()
                 } else {
                     null
@@ -296,7 +339,12 @@ object PageMorph {
                 // Under a list's faded head, what is nearly there fades with
                 // it, or it lay bright over the header until the last frame.
                 .graphicsLayer {
-                    compositingStrategy = if (active && running() && progress.value < FADE_FROM) {
+                    // Only where there is such a head to fade under: drawn
+                    // apart, the whole screen is a layer of its own on every
+                    // frame of the travel.
+                    compositingStrategy = if (on() && mine() && progress.value < FADE_FROM &&
+                        held?.let { now(it) }?.let { fadeOver(it.bounds) } != null
+                    ) {
                         CompositingStrategy.Offscreen
                     } else {
                         CompositingStrategy.Auto
@@ -306,7 +354,7 @@ object PageMorph {
                     drawContent()
                     val origin = held
                     val p = progress.value
-                    if (!active || origin == null || !running() || p >= FADE_FROM) return@drawWithContent
+                    if (!on() || origin == null || !mine() || p >= FADE_FROM) return@drawWithContent
                     val there = now(origin) ?: return@drawWithContent
                     val (top, depth) = fadeOver(there.bounds) ?: return@drawWithContent
                     val start = top - at[0].y
@@ -323,7 +371,7 @@ object PageMorph {
                     val origin = held
                     // Past either end with the spring.
                     val p = progress.value
-                    if (!active || origin == null || !running()) {
+                    if (!on() || origin == null || !mine()) {
                         drawContent()
                         return@drawWithContent
                     }
@@ -344,7 +392,7 @@ object PageMorph {
                     .graphicsLayer {
                         val origin = held
                         val p = progress.value
-                        if (!active || origin == null || !running() || size.width <= 0f) {
+                        if (!on() || origin == null || !mine() || size.width <= 0f) {
                             shape = RectangleShape
                             clip = false
                             return@graphicsLayer
@@ -392,9 +440,9 @@ object PageMorph {
 
         // The page's own title is away while the row's name is on its way to it,
         // and its picture while the row's cover is.
-        target.hidden = { active && held?.row != null && running() }
+        target.hidden = { on() && held?.row != null && mine() }
         target.heroAlpha = {
-            if (active && held?.row != null && running()) {
+            if (on() && held?.row != null && mine()) {
                 eased((progress.value - HERO_FROM) / (1f - HERO_FROM))
             } else {
                 1f
@@ -445,7 +493,7 @@ object PageMorph {
             // A row's thumbnail flies there, and the page's own picture waits
             // until it has all but arrived, so there is never one of each.
             val strength = if (row == null && leaving) {
-                1f - eased((p - COVER_BACK_FROM) / (1f - COVER_BACK_FROM))
+                1f - eased((p - COVER_BACK_FROM) / (COVER_BACK_UNTIL - COVER_BACK_FROM))
             } else if (row == null) {
                 1f - eased(p / COVER_GONE_BY)
             } else {
@@ -911,8 +959,17 @@ private const val CLOSE_WAIT_MS = 90
 
 private const val FADE_BY = 0.55f
 
-/** Going back, the tile's cover is whole again from here on. */
-private const val COVER_BACK_FROM = 0.85f
+/**
+ * Going back, the tile's cover comes on over the page between these two, and
+ * is whole again from [COVER_BACK_FROM] on.
+ *
+ * It came on from the first moment of the gesture, at 0.85: a page held at the
+ * edge, barely smaller, had the square sleeve laid whole over its picture's
+ * fade and its title. Now the page goes back as itself while it is still
+ * large, and the sleeve takes over once it is near the tile's size.
+ */
+private const val COVER_BACK_FROM = 0.35f
+private const val COVER_BACK_UNTIL = 0.65f
 
 /** How far along the way a tapped tile has given way to the page. */
 private const val COVER_GONE_BY = 0.6f

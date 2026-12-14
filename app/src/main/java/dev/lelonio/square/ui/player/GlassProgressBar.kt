@@ -85,6 +85,10 @@ fun GlassProgressBar(
         latestOnScrub(scrubbing?.let { (it * durationMs).toLong() })
     }
 
+    if (dev.lelonio.square.ui.perf.FrameRate.diag == "noslider") {
+        androidx.compose.foundation.layout.Spacer(modifier.fillMaxWidth().height(BAR_ROOM))
+        return
+    }
     if (backdrop != null) {
         // Where the finger left the thumb, held until playback gets there. Let
         // go straight away and the thumb slid back to the old position, then
