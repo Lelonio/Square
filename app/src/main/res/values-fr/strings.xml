@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app\'s text, in French.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
-
     <!-- Shared -->
     <string name="back">Retour</string>
     <string name="close">Fermer</string>
@@ -73,7 +74,6 @@
     <string name="log_in_with_spotify">Se connecter avec Spotify</string>
     <string name="connect">Se connecter</string>
     <string name="client_id">ID client</string>
-
     <!-- Home -->
     <string name="good_morning">Bonjour</string>
     <string name="good_afternoon">Bon après-midi</string>
@@ -91,7 +91,6 @@
     <string name="all_time_favourites">Vos favoris de tous les temps</string>
     <string name="cannot_connect">Impossible de joindre Spotify.</string>
     <string name="rootlist_unavailable">listes de lecture indisponibles</string>
-
     <!-- Library -->
     <string name="recently_opened">Récemment ouvert</string>
     <string name="spotify_order">Ordre de Spotify</string>
@@ -103,7 +102,6 @@
     <string name="item_count">%1$d éléments</string>
     <string name="artist_count">%1$d artistes</string>
     <string name="album_count">%1$d albums</string>
-
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordre de la liste de lecture</string>
     <string name="recently_added">Récemment ajouté</string>
@@ -117,7 +115,6 @@
     <string name="minutes_only">%1$dmin</string>
     <string name="artist_needs_app">L\'ouverture d\'un artiste nécessite votre propre application Spotify ; configurez-la dans Recherche.</string>
     <string name="liked_songs_failed">Impossible de lire les titres likés ; réessayez dans un instant.</string>
-
     <!-- Track menu -->
     <string name="add_to_queue">Ajouter à la file d\'attente</string>
     <string name="add_to_playlist">Ajouter à une liste de lecture</string>
@@ -141,7 +138,6 @@
     <string name="unlike_failed">Suppression des titres likés impossible.</string>
     <string name="permission_needed">Square a besoin d\'une permission qui ne lui a pas été accordée. Reconnectez le compte dans les Paramètres.</string>
     <string name="remove_failed">Impossible de modifier %1$s. Réessayez dans un instant.</string>
-
     <!-- Player -->
     <string name="play_on">Lire sur</string>
     <string name="no_devices">Aucun appareil disponible</string>
@@ -170,11 +166,9 @@
     <string name="shuffle_play">Lecture aléatoire</string>
     <string name="unnamed">Sans nom</string>
     <string name="preset_original">Original</string>
-
     <!-- Search -->
     <string name="search_placeholder">Morceaux, artistes, albums, listes de lecture</string>
     <string name="search_prompt">Rechercher quelque chose à écouter</string>
-
     <!-- Settings -->
     <string name="account">Compte</string>
     <string name="not_connected">Non connecté</string>
@@ -242,12 +236,10 @@
     <string name="youtube_expired_body">YouTube Music n\'accepte plus cette connexion. Les pages s\'ouvrent quand même ; reconnectez-vous pour retrouver votre accueil et votre bibliothèque.</string>
     <string name="later">Plus tard</string>
     <string name="needs_your_app">Vous avez besoin de votre propre application Spotify : configurez-la dans Recherche.</string>
-
     <!-- Web API setup -->
     <string name="turn_on_search">ACTIVER LA RECHERCHE</string>
     <string name="web_api_explainer">La recherche passe par l\'API Web de Spotify, qui comporte une limite de requêtes par application. Enregistrez une application dans le tableau de bord développeur et collez son ID client ici : la limite vous sera alors propre.</string>
     <string name="redirect_uri_note">Cette URI de redirection exacte doit être ajoutée à l\'application :</string>
-
     <!-- Onboarding -->
     <string name="onboarding_start">Commencer l\'écoute</string>
     <string name="onboarding_welcome_1">Votre musique Spotify, avec les paroles, les animations Canvas et les effets audio.</string>
@@ -278,7 +270,6 @@
     <string name="onboarding_done_1">L\'accueil regroupe vos listes de lecture, et la loupe permet de rechercher dans tout le catalogue.</string>
     <string name="onboarding_done_2">Dans le lecteur, balayez pour changer de morceau et ouvrez les paroles, la file d\'attente et les effets depuis la barre située sous la pochette.</string>
     <string name="onboarding_done_3">Vous pouvez revoir ce guide depuis les Paramètres, en appuyant sur votre photo sur la page d\'accueil.</string>
-    
     <!-- Auth -->
     <string name="browser_return">Vous pouvez retourner dans l\'application.</string>
     <string name="language">Langue</string>
@@ -403,7 +394,6 @@
     <string name="pin">Épingler en haut</string>
     <string name="unpin">Désépingler</string>
     <string name="radio">Radio</string>
-
     <string name="glass">Verre</string>
     <string name="glass_performance">Le plus rapide</string>
     <string name="glass_performance_note">Un film teinté, sans rien d\'échantillonné en arrière-plan. Coûte environ autant que l\'affichage d\'un simple rectangle.</string>
@@ -438,7 +428,6 @@
     <string name="glass_where_mini_player">Verre sur le mini-lecteur</string>
     <string name="glass_where_player">Verre dans le lecteur</string>
     <string name="glass_reset">Revenir au profil</string>
-
     <string name="bar_folds">La barre se rétracte</string>
     <string name="bar_folds_note">La barre du bas se réduit en pilule lors du défilement. L\'animation la plus gourmande de l\'application : la désactiver rend la navigation plus fluide sur les anciens téléphones.</string>
     <string name="delete_playlist_title">Supprimer cette liste de lecture ?</string>
@@ -546,9 +535,7 @@
     <string name="video_unavailable">La vidéo officielle ne peut pas être lue : affichage de la vidéo propre au morceau.</string>
     <string name="added_to_queue">Ajouté à la file d\'attente : %s</string>
     <string name="videos">Vidéos</string>
-    <string name="device_this_app" translatable="false">%1$s (Square)</string>
     <string name="web_playback_on">Spotify refuse à ce compte les clés nécessaires à ses morceaux : lecture effectuée via le lecteur Web. Spotify Connect et les téléchargements ne sont pas disponibles de cette manière.</string>
-
     <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Lecture Web Spotify · prototype</string>
     <string name="web_sdk_open">Ouvrir le test de lecture</string>
@@ -598,7 +585,6 @@
     <string name="suggested_songs_note">En fonction du contenu de cette liste de lecture</string>
     <string name="refresh_suggestions">Actualiser</string>
     <string name="add_to_this_playlist">Ajouter à cette liste de lecture</string>
-
     <string name="followed_releases_empty">Aucune sortie au cours des douze derniers mois pour les artistes que vous suivez.</string>
     <string name="followed_releases_no_artists">Suivez des artistes pour voir leurs nouveaux albums et singles ici.</string>
     <string name="followed_releases_partial">Certains artistes n\'ont pas pu être mis à jour. Vous pouvez réessayer.</string>
@@ -606,7 +592,6 @@
     <string name="followed_releases_connect">Connectez Spotify dans les Paramètres pour voir les sorties des artistes que vous suivez.</string>
     <string name="new_from_followed_artists">Nouveautés de vos artistes</string>
     <string name="connected_device_label">Afficher l\'appareil connecté</string>
-
     <string name="recap_title">Votre mois en musique</string>
     <string name="recap_plays">%1$d lectures</string>
     <string name="recap_minutes">%1$d minutes sur Square</string>
@@ -688,7 +673,6 @@
     <string name="lyrics_preferred_note">Seules les paroles de la source choisie sont affichées : si elle n\'en a pas pour le morceau, aucune parole n\'est affichée. Le mode automatique choisit la meilleure disponible.</string>
     <string name="youtube_account_fallback_name">Compte Google</string>
     <string name="youtube_sign_in_failed">Impossible de se connecter à YouTube Music. Réessayez et, si le problème persiste, enregistrez un rapport dans Paramètres → À propos.</string>
-    <string name="spotify_dj" translatable="false">DJ</string>
     <string name="spotify_dj_title">DJ Spotify, avec sa voix</string>
     <string name="spotify_dj_starting">Le DJ se prépare…</string>
     <string name="spotify_dj_failed">Le DJ n\'est pas disponible pour le moment. Réessayez plus tard.</string>
