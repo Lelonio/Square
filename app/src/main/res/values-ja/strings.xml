@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    アプリ内に表示する日本語テキスト。
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
-
     <!-- Shared -->
     <string name="back">戻る</string>
     <string name="close">閉じる</string>
@@ -73,7 +74,6 @@
     <string name="log_in_with_spotify">Spotifyでログイン</string>
     <string name="connect">接続</string>
     <string name="client_id">クライアントID</string>
-
     <!-- Home -->
     <string name="good_morning">おはようございます</string>
     <string name="good_afternoon">こんにちは</string>
@@ -91,7 +91,6 @@
     <string name="all_time_favourites">あなたの定番曲</string>
     <string name="cannot_connect">Spotifyに接続できませんでした。</string>
     <string name="rootlist_unavailable">プレイリストを利用できません</string>
-
     <!-- Library -->
     <string name="recently_opened">最近開いた項目</string>
     <string name="spotify_order">Spotifyの並び順</string>
@@ -103,7 +102,6 @@
     <string name="item_count">%1$d件</string>
     <string name="artist_count">アーティスト %1$d組</string>
     <string name="album_count">アルバム %1$d枚</string>
-
     <!-- Playlist, album, artist -->
     <string name="playlist_order">プレイリスト順</string>
     <string name="recently_added">最近追加した順</string>
@@ -117,7 +115,6 @@
     <string name="minutes_only">%1$d分</string>
     <string name="artist_needs_app">アーティストを開くには、ご自身のSpotify開発者アプリが必要です。検索から設定できます。</string>
     <string name="liked_songs_failed">「お気に入りの曲」を読み込めませんでした。しばらくしてから再試行してください。</string>
-
     <!-- Track menu -->
     <string name="add_to_queue">キューに追加</string>
     <string name="add_to_playlist">プレイリストに追加</string>
@@ -141,7 +138,6 @@
     <string name="unlike_failed">「お気に入りの曲」から削除できませんでした。</string>
     <string name="permission_needed">Squareに必要な権限が許可されていません。設定からSpotifyアカウントを再接続してください。</string>
     <string name="remove_failed">%1$sを変更できませんでした。しばらくしてから再試行してください。</string>
-
     <!-- Player -->
     <string name="play_on">再生先</string>
     <string name="no_devices">利用できるデバイスがありません</string>
@@ -170,11 +166,9 @@
     <string name="shuffle_play">シャッフル</string>
     <string name="unnamed">名前なし</string>
     <string name="preset_original">オリジナル</string>
-
     <!-- Search -->
     <string name="search_placeholder">曲、アーティスト、アルバム、プレイリスト</string>
     <string name="search_prompt">聴きたい音楽を検索</string>
-
     <!-- Settings -->
     <string name="account">アカウント</string>
     <string name="not_connected">未接続</string>
@@ -242,12 +236,10 @@
     <string name="youtube_expired_body">YouTube Music はこのログインを受け付けなくなりました。ページはそのまま開けます。自分のホームとライブラリにはもう一度ログインしてください。</string>
     <string name="later">あとで</string>
     <string name="needs_your_app">ご自身のSpotify開発者アプリが必要です。検索から設定してください。</string>
-
     <!-- Web API setup -->
     <string name="turn_on_search">検索を有効にする</string>
     <string name="web_api_explainer">検索にはSpotifyのWeb APIを使用します。アプリごとにリクエスト数の上限があるため、Developer Dashboardで開発者アプリを登録し、ここにクライアントIDを入力してください。専用の上限が適用されます。</string>
     <string name="redirect_uri_note">次のRedirect URIをSpotify開発者アプリにそのまま追加してください：</string>
-
     <!-- Onboarding -->
     <string name="onboarding_start">音楽を聴き始める</string>
     <string name="onboarding_welcome_1">Spotifyの音楽を、歌詞やCanvas、オーディオエフェクトと一緒に楽しめます。</string>
@@ -278,7 +270,6 @@
     <string name="onboarding_done_1">ホームにはプレイリストが表示され、検索ではカタログ全体を検索できます。</string>
     <string name="onboarding_done_2">プレーヤーではスワイプして曲を切り替えられます。カバー画像の下のバーから歌詞、キュー、エフェクトを開けます。</string>
     <string name="onboarding_done_3">ホーム画面でプロフィール画像をタップして設定を開くと、いつでもこのガイドを見直せます。</string>
-
     <!-- Auth -->
     <string name="browser_return">アプリに戻ってください。</string>
     <string name="language">言語</string>
@@ -403,7 +394,6 @@
     <string name="pin">上部にピン留め</string>
     <string name="unpin">ピン留めを解除</string>
     <string name="radio">ラジオ</string>
-
     <string name="glass">ガラス</string>
     <string name="glass_performance">最速</string>
     <string name="glass_performance_note">背後の映像を取り込まない、色付きフィルムのような表示です。四角形を描くのと同程度の負荷で動作します。</string>
@@ -436,7 +426,6 @@
     <string name="glass_where_mini_player">ミニプレーヤーに適用</string>
     <string name="glass_where_player">プレーヤーに適用</string>
     <string name="glass_reset">選択中のプリセットに戻す</string>
-
     <string name="bar_folds">スクロール時にバーを縮小</string>
     <string name="bar_folds_note">スクロールすると下部バーがピル状に縮みます。アプリで最も負荷の高いアニメーションです。オフにすると古い端末で滑らかになります。</string>
     <string name="delete_playlist_title">このプレイリストを削除しますか？</string>
@@ -542,9 +531,7 @@
     <string name="video_unavailable">公式動画を再生できません。この曲に紐づく動画を表示します。</string>
     <string name="added_to_queue">キューに追加しました：%s</string>
     <string name="videos">動画</string>
-    <string name="device_this_app" translatable="false">%1$s (Square)</string>
     <string name="web_playback_on">Spotifyがこのアカウントの通常の再生を許可しないため、Webプレーヤー方式で再生します。この方式ではSpotify Connectとダウンロードを利用できません。</string>
-
     <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Spotify Web Playback · プロトタイプ</string>
     <string name="web_sdk_open">再生テストを開く</string>
@@ -594,7 +581,6 @@
     <string name="suggested_songs_note">このプレイリストの曲をもとに表示</string>
     <string name="refresh_suggestions">更新</string>
     <string name="add_to_this_playlist">このプレイリストに追加</string>
-
     <string name="followed_releases_empty">フォロー中のアーティストから、過去12か月間にリリースされた作品はありません。</string>
     <string name="followed_releases_no_artists">アーティストをフォローすると、新しいアルバムやシングルがここに表示されます。</string>
     <string name="followed_releases_partial">一部のアーティストを更新できませんでした。再試行できます。</string>
@@ -602,7 +588,6 @@
     <string name="followed_releases_connect">フォロー中のアーティストの新着を見るには、設定からSpotify開発者アプリを接続してください。</string>
     <string name="new_from_followed_artists">フォロー中のアーティストの新着</string>
     <string name="connected_device_label">接続中のデバイスを表示</string>
-
     <string name="recap_title">月間音楽まとめ</string>
     <string name="recap_plays">%1$d回再生</string>
     <string name="recap_minutes">Squareで%1$d分再生</string>
@@ -792,4 +777,3 @@
     <string name="jam_scan">Jamのコードをスキャン</string>
     <string name="jam_of">%1$sのJam</string>
 </resources>
-

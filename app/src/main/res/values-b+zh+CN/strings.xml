@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
+-->
 <resources>
     <string name="app_name">Square</string>
-
+    <!-- Shared -->
     <string name="back">返回</string>
     <string name="close">关闭</string>
     <string name="skip">跳过</string>
@@ -69,7 +74,7 @@
     <string name="log_in_with_spotify">使用 Spotify 登录</string>
     <string name="connect">连接</string>
     <string name="client_id">客户端 ID</string>
-
+    <!-- Home -->
     <string name="good_morning">早上好</string>
     <string name="good_afternoon">下午好</string>
     <string name="good_evening">晚上好</string>
@@ -86,7 +91,7 @@
     <string name="all_time_favourites">你的永久收藏</string>
     <string name="cannot_connect">无法连接到 Spotify。</string>
     <string name="rootlist_unavailable">播放列表不可用</string>
-
+    <!-- Library -->
     <string name="recently_opened">最近打开</string>
     <string name="spotify_order">Spotify 的顺序</string>
     <string name="change_layout">更改布局</string>
@@ -97,7 +102,7 @@
     <string name="item_count">%1$d 个项目</string>
     <string name="artist_count">%1$d 位艺术家</string>
     <string name="album_count">%1$d 张专辑</string>
-
+    <!-- Playlist, album, artist -->
     <string name="playlist_order">播放列表顺序</string>
     <string name="recently_added">最近添加</string>
     <string name="top_tracks">热门歌曲</string>
@@ -110,7 +115,7 @@
     <string name="minutes_only">%1$d分钟</string>
     <string name="artist_needs_app">查看艺术家需要你自己的 Spotify 应用；请在「搜索」中设置。</string>
     <string name="liked_songs_failed">无法读取已喜欢歌曲；请稍后再试。</string>
-
+    <!-- Track menu -->
     <string name="add_to_queue">添加到队列</string>
     <string name="add_to_playlist">添加到播放列表</string>
     <string name="go_to_artist">前往艺术家</string>
@@ -133,7 +138,7 @@
     <string name="unlike_failed">无法从已喜欢歌曲移除。</string>
     <string name="permission_needed">Square 需要一个未授予的权限。在设置中重新连接账户。</string>
     <string name="remove_failed">%1$s 无法更改。请稍后再试。</string>
-
+    <!-- Player -->
     <string name="play_on">在</string>
     <string name="no_devices">没有可用设备</string>
     <string name="queue_empty">队列为空</string>
@@ -161,10 +166,10 @@
     <string name="shuffle_play">随机播放</string>
     <string name="unnamed">未命名</string>
     <string name="preset_original">原始</string>
-
+    <!-- Search -->
     <string name="search_placeholder">歌曲、艺术家、专辑、播放列表</string>
     <string name="search_prompt">搜索想听的内容</string>
-
+    <!-- Settings -->
     <string name="account">账户</string>
     <string name="not_connected">未连接</string>
     <string name="log_in_to_resume">登录以继续</string>
@@ -227,13 +232,15 @@
     <string name="web_api_expired_title">会话已过期</string>
     <string name="web_api_expired_body">再次登录你的 Spotify 应用，以恢复搜索和主页。</string>
     <string name="web_api_expired_action">再次登录</string>
+    <string name="youtube_expired_title">YouTube Music 会话已过期</string>
+    <string name="youtube_expired_body">YouTube Music 不再接受当前登录信息。即使不登录，仍然可以打开页面；重新登录后即可访问你的主页和资料库。</string>
     <string name="later">稍后</string>
     <string name="needs_your_app">你需要自己的 Spotify 应用：在搜索中设置。</string>
-
+    <!-- Web API setup -->
     <string name="turn_on_search">启用搜索</string>
     <string name="web_api_explainer">搜索通过 Spotify 的 Web API，该 API 每个应用有请求限制。在开发者控制面板注册应用并将其客户端 ID 粘贴到这里：然后限制仅属于你。</string>
     <string name="redirect_uri_note">此重定向 URI 必须添加到该应用：</string>
-
+    <!-- Onboarding -->
     <string name="onboarding_start">开始聆听</string>
     <string name="onboarding_welcome_1">你的 Spotify 音乐，附带歌词、画布和音频效果。</string>
     <string name="onboarding_welcome_2">需要 Spotify 高级账户。</string>
@@ -263,7 +270,7 @@
     <string name="onboarding_done_1">主页有你的播放列表，透镜搜索整个目录。</string>
     <string name="onboarding_done_2">在播放器中，滑动以更换歌曲并打开歌词、队列和效果，位于封面下方的栏中。</string>
     <string name="onboarding_done_3">你可以从设置中再次查看此指南，点击主页上的个人资料图片。</string>
-
+    <!-- Auth -->
     <string name="browser_return">你可以返回应用。</string>
     <string name="language">语言</string>
     <string name="system_language">手机语言</string>
@@ -387,7 +394,6 @@
     <string name="pin">置顶</string>
     <string name="unpin">取消置顶</string>
     <string name="radio">电台</string>
-
     <string name="glass">玻璃</string>
     <string name="glass_performance">最快</string>
     <string name="glass_performance_note">一种着色薄膜，不采样其后内容。耗电约等于绘制一个矩形。</string>
@@ -422,7 +428,6 @@
     <string name="glass_where_mini_player">播放栏玻璃</string>
     <string name="glass_where_player">播放器玻璃</string>
     <string name="glass_reset">返回配置文件</string>
-
     <string name="bar_folds">底部栏折叠</string>
     <string name="bar_folds_note">滚动时底部栏收缩为药丸形。应用中最昂贵的动画：关闭在旧手机上更流畅。</string>
     <string name="delete_playlist_title">删除此播放列表吗？</string>
@@ -488,11 +493,9 @@
     <string name="new_this_week">本周新歌</string>
     <string name="new_release_tag">新发行</string>
     <plurals name="song_count">
-        <item quantity="one">%1$d 首歌曲</item>
         <item quantity="other">%1$d 首歌曲</item>
     </plurals>
     <plurals name="monthly_listeners">
-        <item quantity="one">%s 位月度听众</item>
         <item quantity="other">%s 位月度听众</item>
     </plurals>
     <string name="songs_and_length">%1$d 首歌曲，%2$s</string>
@@ -530,9 +533,8 @@
     <string name="video_unavailable">官方视频无法播放：显示歌曲自身的视频。</string>
     <string name="added_to_queue">已添加到队列：%s</string>
     <string name="videos">视频</string>
-    <string name="device_this_app" translatable="false">%1$s (Square)</string>
     <string name="web_playback_on">Spotify 不向此账户提供通过网页播放器播放歌曲所需的密钥。因此，使用这种播放方式时，Spotify Connect 和下载功能不可用。</string>
-
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Spotify Web Playback · 原型</string>
     <string name="web_sdk_open">打开播放测试</string>
     <string name="web_sdk_explainer">使用高级账户测试官方 Spotify 播放器。在开发者应用中启用 Web Playback SDK 并注册，然后输入其客户端 ID。</string>
@@ -581,7 +583,6 @@
     <string name="suggested_songs_note">基于此播放列表中的内容</string>
     <string name="refresh_suggestions">刷新</string>
     <string name="add_to_this_playlist">添加到此播放列表</string>
-
     <string name="followed_releases_empty">过去十二个月内，你关注的艺术家没有新发行。</string>
     <string name="followed_releases_no_artists">关注艺术家以在此处查看他们的新专辑和单曲。</string>
     <string name="followed_releases_partial">部分艺术家无法更新。你可以重试。</string>
@@ -589,7 +590,6 @@
     <string name="followed_releases_connect">在设置中连接 Spotify，以查看你关注的艺术家的新发行。</string>
     <string name="new_from_followed_artists">你关注的艺术家的新歌</string>
     <string name="connected_device_label">显示连接的设备</string>
-
     <string name="recap_title">你的音乐月度总结</string>
     <string name="recap_plays">%1$d 次播放</string>
     <string name="recap_minutes">%1$d 分钟在 Square 中</string>
@@ -619,7 +619,6 @@
     <string name="reorder_done">完成</string>
     <string name="reorder_pinned">重新排序已固定项</string>
     <plurals name="queue_selected">
-        <item quantity="one">%1$d 已选中</item>
         <item quantity="other">%1$d 已选中</item>
     </plurals>
     <string name="new_release_followed_tag">来自你的艺术家</string>
@@ -671,7 +670,6 @@
     <string name="lyrics_preferred_note">仅显示所选来源的歌词：如果它对该歌曲没有歌词，则不显示歌词。自动会选择最佳可用的。</string>
     <string name="youtube_account_fallback_name">Google 账户</string>
     <string name="youtube_sign_in_failed">无法登录 YouTube Music。请重试，如果持续发生，请在设置 → 关于中保存报告。</string>
-    <string name="spotify_dj" translatable="false">DJ</string>
     <string name="spotify_dj_title">带有语音的 Spotify DJ</string>
     <string name="spotify_dj_starting">DJ 正在准备……</string>
     <string name="spotify_dj_failed">DJ 当前不可用。请稍后再试。</string>
@@ -725,8 +723,6 @@
     <string name="lyrics_folder_choose">选择你的音乐文件夹</string>
     <string name="lyrics_folder_forget">忘记文件夹</string>
     <string name="lyrics_folder_note">Square 显示与歌曲同名的 .lrc 文件，就像 song.mp3 和 song.lrc 一样。从 Android 13 开始，它需要查看你音乐所在的文件夹。写入歌曲标签的歌词无需此权限即可读取。</string>
-    <string name="youtube_expired_title">YouTube Music 会话已过期</string>
-    <string name="youtube_expired_body">YouTube Music 不再接受当前登录信息。即使不登录，仍然可以打开页面；重新登录后即可访问你的主页和资料库。</string>
     <string name="stream_quality">流媒体音质</string>
     <string name="stream_quality_lossless">无损</string>
     <string name="stream_quality_very_high">极高</string>
@@ -736,14 +732,13 @@
     <string name="engine_librespot">librespot</string>
     <string name="engine_soloist">Soloist</string>
     <string name="engine_note">librespot 无需设置，占用资源更少，下载也通过它进行。Soloist 是 Spotify 官方播放器，支持无损音频，并采用 Spotify 当前的内容保护机制。它需要 Spotify Premium 订阅、你自己的密钥，以及一次登录。</string>
-    <string name="soloist_setup">设置 Soloist</string>
     <string name="soloist_step_key">1. Soloist 密钥</string>
-    <string name="soloist_key">Soloist 密钥</string>
     <string name="soloist_key_note">使用你的 Spotify Premium 账户登录 Spotify 开发者后台，创建 Soloist 密钥并粘贴到这里。密钥只保存在本机。</string>
+    <string name="soloist_key">Soloist 密钥</string>
     <string name="soloist_get_key">获取密钥</string>
     <string name="soloist_step_download">2. 下载 Soloist</string>
-    <string name="soloist_download">下载 Soloist</string>
     <string name="soloist_download_note">Soloist 来自 Spotify，约 13 MB。每个构建版本的有效期约为 90 天，Square 会自动获取下一个版本。</string>
+    <string name="soloist_download">下载 Soloist</string>
     <string name="soloist_check_update">检查新版本</string>
     <string name="soloist_downloaded">已下载</string>
     <string name="soloist_expires">已下载，还可使用 %1$d 天</string>
@@ -754,8 +749,6 @@
     <string name="soloist_account_pair">在连接到同一 Wi-Fi 网络的手机或电脑上打开 Spotify 应用，点击设备按钮并选择 %1$s。只需操作一次。</string>
     <string name="soloist_account_done">已以 %1$s 的身份登录</string>
     <string name="soloist_error">Soloist 提示：%1$s</string>
-    <string name="soloist_failed">Soloist 无法持续运行，已改用 librespot 播放。Soloist 提示：%1$s</string>
-    <string name="soloist_retry">重试 Soloist</string>
     <string name="onboarding_engine_intro">Square 可用两种播放器之一来播放 Spotify。librespot 立即可用。Soloist 是 Spotify 官方的播放器，支持无损音频，需要几分钟设置。</string>
     <string name="onboarding_engine_librespot">现在即可使用，无需设置。下载始终使用该引擎。</string>
     <string name="onboarding_engine_soloist">Spotify 官方播放器，支持无损音频。需要高级账户、密钥和一次登录。</string>
@@ -763,7 +756,10 @@
     <string name="onboarding_engine_key_saved">密钥已保存</string>
     <string name="onboarding_engine_ready">Soloist 已就绪，将用于播放你的音乐。</string>
     <string name="onboarding_optional">可选</string>
+    <string name="soloist_failed">Soloist 无法持续运行，已改用 librespot 播放。Soloist 提示：%1$s</string>
+    <string name="soloist_retry">重试 Soloist</string>
     <string name="setup_done">完成</string>
+    <string name="soloist_setup">设置 Soloist</string>
     <string name="jam_title">Jam「一起听」</string>
     <string name="jam_start">发起 Jam</string>
     <string name="jam_start_note">在 Square 上一起听：每位参与者都可以向同一个播放队列添加歌曲。</string>

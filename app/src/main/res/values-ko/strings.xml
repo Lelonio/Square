@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
+-->
 <resources>
     <string name="app_name">Square</string>
+    <!-- Shared -->
     <string name="back">뒤로</string>
     <string name="close">닫기</string>
     <string name="skip">건너뛰기</string>
@@ -68,6 +74,7 @@
     <string name="log_in_with_spotify">Spotify로 로그인</string>
     <string name="connect">연결</string>
     <string name="client_id">클라이언트 ID</string>
+    <!-- Home -->
     <string name="good_morning">좋은 아침이에요</string>
     <string name="good_afternoon">좋은 오후예요</string>
     <string name="good_evening">좋은 저녁이에요</string>
@@ -84,6 +91,7 @@
     <string name="all_time_favourites">역대 최애곡</string>
     <string name="cannot_connect">Spotify에 연결할 수 없습니다.</string>
     <string name="rootlist_unavailable">플레이리스트를 사용할 수 없음</string>
+    <!-- Library -->
     <string name="recently_opened">최근에 연 항목</string>
     <string name="spotify_order">Spotify 순서</string>
     <string name="change_layout">레이아웃 변경</string>
@@ -94,6 +102,7 @@
     <string name="item_count">항목 %1$d개</string>
     <string name="artist_count">아티스트 %1$d명</string>
     <string name="album_count">앨범 %1$d개</string>
+    <!-- Playlist, album, artist -->
     <string name="playlist_order">플레이리스트 순서</string>
     <string name="recently_added">최근 추가됨</string>
     <string name="top_tracks">인기 곡</string>
@@ -106,6 +115,7 @@
     <string name="minutes_only">%1$d분</string>
     <string name="artist_needs_app">아티스트를 열려면 내 Spotify 애플리케이션이 필요합니다. 검색에서 설정하세요.</string>
     <string name="liked_songs_failed">좋아요 표시한 곡을 불러올 수 없습니다. 잠시 후 다시 시도하세요.</string>
+    <!-- Track menu -->
     <string name="add_to_queue">대기열에 추가</string>
     <string name="add_to_playlist">플레이리스트에 추가</string>
     <string name="go_to_artist">아티스트로 이동</string>
@@ -128,6 +138,7 @@
     <string name="unlike_failed">좋아요 표시한 곡에서 삭제할 수 없습니다.</string>
     <string name="permission_needed">Square에 필요한 권한이 없습니다. 설정에서 계정을 다시 연결하세요.</string>
     <string name="remove_failed">%1$s을(를) 변경할 수 없습니다. 잠시 후 다시 시도하세요.</string>
+    <!-- Player -->
     <string name="play_on">재생할 기기</string>
     <string name="no_devices">사용 가능한 기기 없음</string>
     <string name="queue_empty">대기열이 비어 있습니다</string>
@@ -155,8 +166,10 @@
     <string name="shuffle_play">셔플</string>
     <string name="unnamed">이름 없음</string>
     <string name="preset_original">원본</string>
+    <!-- Search -->
     <string name="search_placeholder">곡, 아티스트, 앨범, 플레이리스트</string>
     <string name="search_prompt">들을 음악을 검색하세요</string>
+    <!-- Settings -->
     <string name="account">계정</string>
     <string name="not_connected">연결되지 않음</string>
     <string name="log_in_to_resume">계속하려면 로그인하세요</string>
@@ -223,9 +236,11 @@
     <string name="youtube_expired_body">YouTube Music이 더 이상 이 로그인을 허용하지 않습니다. 페이지는 그대로 열립니다. 내 홈과 보관함을 보려면 다시 로그인하세요.</string>
     <string name="later">나중에</string>
     <string name="needs_your_app">내 Spotify 애플리케이션이 필요합니다. 검색에서 설정하세요.</string>
+    <!-- Web API setup -->
     <string name="turn_on_search">검색 켜기</string>
     <string name="web_api_explainer">검색은 Spotify 웹 API를 거치며, 애플리케이션마다 요청 한도가 있습니다. 개발자 대시보드에서 앱을 등록하고 클라이언트 ID를 여기에 붙여넣으면 한도를 혼자 사용할 수 있습니다.</string>
     <string name="redirect_uri_note">앱에 다음 Redirect URI를 정확히 그대로 추가해야 합니다:</string>
+    <!-- Onboarding -->
     <string name="onboarding_start">듣기 시작하기</string>
     <string name="onboarding_welcome_1">가사, Canvas, 오디오 효과와 함께 듣는 나의 Spotify 음악.</string>
     <string name="onboarding_welcome_2">Spotify Premium 계정이 필요합니다.</string>
@@ -255,6 +270,7 @@
     <string name="onboarding_done_1">홈에는 내 플레이리스트가 있고, 돋보기로 전체 카탈로그를 검색할 수 있습니다.</string>
     <string name="onboarding_done_2">플레이어에서 밀어서 곡을 바꾸고, 커버 아래 바에서 가사, 대기열, 효과를 열 수 있습니다.</string>
     <string name="onboarding_done_3">이 가이드는 홈 화면에서 프로필 사진을 눌러 설정에서 다시 볼 수 있습니다.</string>
+    <!-- Auth -->
     <string name="browser_return">앱으로 돌아가도 됩니다.</string>
     <string name="language">언어</string>
     <string name="system_language">휴대폰 언어</string>
@@ -474,6 +490,12 @@
     <string name="new_songs">신곡</string>
     <string name="new_this_week">이번 주 신곡</string>
     <string name="new_release_tag">신규 발매</string>
+    <plurals name="song_count">
+        <item quantity="other">%1$d곡</item>
+    </plurals>
+    <plurals name="monthly_listeners">
+        <item quantity="other">월간 리스너 %s명</item>
+    </plurals>
     <string name="songs_and_length">%1$d곡, %2$s</string>
     <string name="more_notes">더 보기</string>
     <string name="updated_ago">업데이트: %1$s</string>
@@ -510,6 +532,7 @@
     <string name="added_to_queue">대기열에 추가됨: %s</string>
     <string name="videos">동영상</string>
     <string name="web_playback_on">Spotify가 이 계정에 곡 재생에 필요한 키를 거부합니다. 웹 플레이어 방식으로 재생합니다. 이 방식에서는 Spotify Connect와 다운로드를 사용할 수 없습니다.</string>
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Spotify 웹 재생 · 프로토타입</string>
     <string name="web_sdk_open">재생 테스트 열기</string>
     <string name="web_sdk_explainer">Premium 계정으로 공식 Spotify 플레이어를 테스트합니다. Web Playback SDK를 활성화한 개발자 앱을 직접 등록한 뒤 클라이언트 ID를 입력하세요.</string>
@@ -593,6 +616,9 @@
     <string name="reorder_tracks">곡 순서 바꾸기</string>
     <string name="reorder_done">완료</string>
     <string name="reorder_pinned">고정한 항목 순서 바꾸기</string>
+    <plurals name="queue_selected">
+        <item quantity="other">%1$d개 선택됨</item>
+    </plurals>
     <string name="new_release_followed_tag">내 아티스트</string>
     <string name="recap_song_of_month">이달의 곡</string>
     <string name="recap_stat_plays">재생</string>
@@ -616,15 +642,6 @@
     <string name="youtube_quality_high">높음 (약 128kbps)</string>
     <string name="youtube_quality_low">낮음, 데이터 절약 (약 48kbps)</string>
     <string name="youtube_quality_note">다음 곡부터 적용됩니다. 다운로드는 항상 최고 음질로 유지됩니다.</string>
-    <plurals name="song_count">
-        <item quantity="other">%1$d곡</item>
-    </plurals>
-    <plurals name="monthly_listeners">
-        <item quantity="other">월간 리스너 %s명</item>
-    </plurals>
-    <plurals name="queue_selected">
-        <item quantity="other">%1$d개 선택됨</item>
-    </plurals>
     <string name="lyrics_options">가사</string>
     <string name="lyrics_source_title">소스</string>
     <string name="lyrics_style_title">스타일</string>
