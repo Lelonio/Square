@@ -15,5 +15,5 @@ files:
       two_letters_code:
         # The folders the app already has, by their own names.
         zh-CN: b+zh+CN
-        pt-PT: pt
+        pt-BR: pt
         es-ES: es
