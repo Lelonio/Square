@@ -32,6 +32,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+
+#ifndef AT_MINSIGSTKSZ
+#define AT_MINSIGSTKSZ 51
+#endif
 #include <sys/mman.h>
 #include <sys/sendfile.h>
 #include <sys/stat.h>
@@ -197,9 +201,10 @@ static void run_mapped(int mem, const char *loader, const char *name, char **arg
         AT_PLATFORM, (uint64_t)(uintptr_t)platform,
         AT_EXECFN, (uint64_t)(uintptr_t)execfn,
         AT_SYSINFO_EHDR, getauxval(AT_SYSINFO_EHDR),
-#ifdef AT_MINSIGSTKSZ
-        AT_MINSIGSTKSZ, getauxval(AT_MINSIGSTKSZ),
-#endif
+        // Kernels before 4.18 do not give it, and glibc 2.34 and later
+        // stops at start without it ("minsigstksz != 0"); arm64's own
+        // MINSIGSTKSZ stands in.
+        AT_MINSIGSTKSZ, getauxval(AT_MINSIGSTKSZ) ?: 5120,
         AT_NULL, 0,
     };
 
