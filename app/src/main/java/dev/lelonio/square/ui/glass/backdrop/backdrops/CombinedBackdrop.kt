@@ -50,10 +50,20 @@ fun rememberCombinedBackdrop(vararg backdrops: Backdrop): Backdrop {
 private class Combined2Backdrops(
     val backdrop1: Backdrop,
     val backdrop2: Backdrop
-) : Backdrop {
+) : Backdrop, VersionedBackdrop {
 
     override val isCoordinatesDependent: Boolean =
         backdrop1.isCoordinatesDependent || backdrop2.isCoordinatesDependent
+
+    override val combinedVersion: Int?
+        get() {
+            val v1 = backdropVersionOf(backdrop1) ?: return null
+            val v2 = backdropVersionOf(backdrop2) ?: return null
+            return 31 * v1 + v2
+        }
+
+    override fun primaryLayerBackdrop(): LayerBackdrop? =
+        primaryLayerOf(backdrop1) ?: primaryLayerOf(backdrop2)
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -70,12 +80,23 @@ private class Combined3Backdrops(
     val backdrop1: Backdrop,
     val backdrop2: Backdrop,
     val backdrop3: Backdrop
-) : Backdrop {
+) : Backdrop, VersionedBackdrop {
 
     override val isCoordinatesDependent: Boolean =
         backdrop1.isCoordinatesDependent ||
                 backdrop2.isCoordinatesDependent ||
                 backdrop3.isCoordinatesDependent
+
+    override val combinedVersion: Int?
+        get() {
+            val v1 = backdropVersionOf(backdrop1) ?: return null
+            val v2 = backdropVersionOf(backdrop2) ?: return null
+            val v3 = backdropVersionOf(backdrop3) ?: return null
+            return 31 * (31 * v1 + v2) + v3
+        }
+
+    override fun primaryLayerBackdrop(): LayerBackdrop? =
+        primaryLayerOf(backdrop1) ?: primaryLayerOf(backdrop2) ?: primaryLayerOf(backdrop3)
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -91,10 +112,27 @@ private class Combined3Backdrops(
 @Immutable
 private class CombinedBackdrops(
     vararg val backdrops: Backdrop
-) : Backdrop {
+) : Backdrop, VersionedBackdrop {
 
     override val isCoordinatesDependent: Boolean =
         backdrops.any { it.isCoordinatesDependent }
+
+    override val combinedVersion: Int?
+        get() {
+            var hash = 1
+            for (b in backdrops) {
+                val v = backdropVersionOf(b) ?: return null
+                hash = 31 * hash + v
+            }
+            return hash
+        }
+
+    override fun primaryLayerBackdrop(): LayerBackdrop? {
+        for (b in backdrops) {
+            primaryLayerOf(b)?.let { return it }
+        }
+        return null
+    }
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -105,4 +143,21 @@ private class CombinedBackdrops(
             with(backdrop) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
+}
+
+internal interface VersionedBackdrop {
+    val combinedVersion: Int?
+    fun primaryLayerBackdrop(): LayerBackdrop?
+}
+
+internal fun backdropVersionOf(backdrop: Backdrop): Int? = when (backdrop) {
+    is LayerBackdrop -> backdrop.contentVersion
+    is VersionedBackdrop -> backdrop.combinedVersion
+    else -> null
+}
+
+internal fun primaryLayerOf(backdrop: Backdrop): LayerBackdrop? = when (backdrop) {
+    is LayerBackdrop -> backdrop
+    is VersionedBackdrop -> backdrop.primaryLayerBackdrop()
+    else -> null
 }
