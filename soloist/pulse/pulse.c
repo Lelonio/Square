@@ -253,6 +253,8 @@ struct pa_context {
 };
 
 #define RING_MS 1500
+/* How fast the room offered grows after a flush; see target_bytes. */
+#define GROW_PER_SECOND 3
 /* The longest dissolve the app's settings offer, and a little over. */
 #define XFADE_CAP_MS 12000
 
@@ -641,9 +643,12 @@ static size_t target_bytes(const pa_stream *s) {
      * from the ring's own: Soloist starts a song once it has filled what it
      * is offered, and offered a long crossfade's worth at once it fetched and
      * decoded that much before the first note, seconds on a slow network. By
-     * the end of the song there is all the crossfade needs. */
+     * the end of the song there is all the crossfade needs. Three seconds for
+     * each second, the fastest Square plays: grown by one, a song sped up
+     * was heard faster than the room offered for it grew, and ran dry some
+     * ten seconds in. */
     if (s->grow_since) {
-        long grown = RING_MS + (long)((now_us() - s->grow_since) / 1000u);
+        long grown = RING_MS + (long)((now_us() - s->grow_since) * GROW_PER_SECOND / 1000u);
         if (grown < ahead) ahead = grown;
     }
     if (ahead < RING_MS) ahead = RING_MS;
