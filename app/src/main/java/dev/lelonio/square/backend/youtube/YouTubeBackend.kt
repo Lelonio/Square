@@ -748,7 +748,17 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                         ?.let { "$VIDEOS_PREFIX${it.removePrefix("VL")}" },
                 )
             }
-            val items = section.items.mapNotNull { item ->
+            // The page gives a shelf of records its newest ten or so, and the
+            // rest behind its "see all": Drake's albums stopped at 2021 (#324).
+            val whole = section.moreEndpoint
+                ?.takeIf { !it.browseId.startsWith("VL") && section.items.any { item -> item is AlbumItem } }
+                ?.let { endpoint ->
+                    runCatching { everyArtistItem(endpoint) }
+                        .onFailure { android.util.Log.w(TAG, "artist shelf ${section.title}", it) }
+                        .getOrNull()
+                }
+                ?.takeIf { it.size > section.items.size }
+            val items = (whole ?: section.items).mapNotNull { item ->
                 val playlist = toCatalogPlaylist(item) ?: return@mapNotNull null
                 SearchItem(
                     uri = playlist.uri,
@@ -772,6 +782,22 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             topSongsMoreUri = moreUriOf(top?.moreEndpoint?.browseId),
             shelves = shelves,
         )
+    }
+
+    /** Everything behind an artist shelf's "see all", its continuations followed. */
+    private suspend fun everyArtistItem(
+        endpoint: com.metrolist.innertube.models.BrowseEndpoint,
+    ): List<com.metrolist.innertube.models.YTItem> {
+        val first = YouTube.artistItems(endpoint).getOrThrow()
+        val all = first.items.toMutableList()
+        var token = first.continuation
+        var pages = 0
+        while (token != null && pages++ < ARTIST_SHELF_PAGES) {
+            val page = YouTube.artistItemsContinuation(token).getOrThrow()
+            all += page.items
+            token = page.continuation
+        }
+        return all.distinctBy { it.id }
     }
 
     /** A video as a video: its wide picture, and an address that plays the picture. */
@@ -1014,6 +1040,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         /** YouTube Music's own browse id for the account's playlist library. */
         private const val LOG_TAG = "SquareYouTube"
         private const val LIKED_PLAYLISTS_BROWSE_ID = "FEmusic_liked_playlists"
+        /** How many further pages of an artist's shelf are read: enough for any discography. */
+        private const val ARTIST_SHELF_PAGES = 10
         private const val SAVED_ALBUMS_BROWSE_ID = "FEmusic_liked_albums"
         private const val FOLLOWED_ARTISTS_BROWSE_ID = "FEmusic_library_corpus_track_artists"
         private const val NEW_RELEASES_BROWSE_ID = "FEmusic_new_releases"
