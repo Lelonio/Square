@@ -461,6 +461,7 @@
     <string name="remove_download">Remove download</string>
     <string name="cancel_download">Cancel download</string>
     <string name="playback_refused">Spotify isn\'t letting songs play right now. Try again in a few minutes. If it keeps happening, sign out and sign in again.</string>
+    <string name="playback_refused_account_soloist">Spotify doesn\'t let this account play songs through librespot. Choose Soloist in Settings → Playback: it plays them.</string>
     <string name="playback_refused_account">Spotify doesn\'t let this account play songs in apps like Square. It isn\'t something the app can fix; another Premium account may work.</string>
     <string name="downloaded">Downloaded</string>
     <string name="local_file">Local file</string>
@@ -473,8 +474,8 @@
     <string name="download_waiting_wifi_hint">Downloads will start on Wi‑Fi. To use mobile data too, turn off “%3$s” in %1$s → %2$s.</string>
     <string name="download_waiting_network">Waiting for a connection</string>
     <string name="download_waiting_engine">Waiting for Spotify</string>
-    <string name="download_refused_title">Spotify won't let this account download</string>
-    <string name="download_refused_account">Spotify doesn't give this account the keys downloads need, so nothing can be downloaded. It isn't something the app can fix; another Premium account may work.</string>
+    <string name="download_refused_title">Spotify won\'t let this account download</string>
+    <string name="download_refused_account">Spotify doesn\'t give this account the keys downloads need, so nothing can be downloaded. It isn\'t something the app can fix; another Premium account may work.</string>
     <string name="download_extras">Finishing covers and lyrics</string>
     <string name="download_quality">Download quality</string>
     <string name="download_quality_note">What a download is kept at. There is no automatic setting here: a download happens once and stays, so it should not be the copy your connection happened to allow that minute.</string>
