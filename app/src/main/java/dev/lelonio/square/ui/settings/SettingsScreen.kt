@@ -418,6 +418,7 @@ fun SettingsScreen(
         if (shown == SettingsPage.Playback) groupHeading(Group.SOUND, open = "sound" in openGroups) { toggleGroup("sound") }
 
         if (shown == SettingsPage.Playback && showSpotify &&
+            dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(context) &&
             (dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(context) ||
                 dev.lelonio.square.playback.websdk.WebSdkRecovery.isConfigured(context)) && "sound" in openGroups) groupItem("web-sdk-recovery", Group.SOUND) {
             Section(stringResource(R.string.web_sdk_settings_title)) {

@@ -1239,7 +1239,8 @@ class PlaybackService : MediaLibraryService() {
             dev.lelonio.square.playback.soloist.SoloistEngine.isEnabled(this)
 
     private fun webPlaybackNeeded(): Boolean =
-        container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
+        dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(this) &&
+            container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
             dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(this)
 
     private data class PendingWebPlayback(
@@ -1253,7 +1254,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Keep the failed selection while OAuth is completed; resume through the official SDK. */
     private suspend fun moveToWebPlayback() {
-        if (playerKind != PlayerKind.SPOTIFY) return
+        if (playerKind != PlayerKind.SPOTIFY || !webPlaybackNeeded()) return
         val engine = librespot ?: return
         if (pendingWebPlayback == null) {
             val items = (0 until engine.mediaItemCount).map(engine::getMediaItemAt)
