@@ -84,6 +84,18 @@ class DownloadQueue(
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
+    /**
+     * Set when the last run stopped because Spotify refuses this account every
+     * key, so whoever watches [status] can say so after it reads "not running".
+     * Cleared when the queue is woken again.
+     *
+     * Not a [Waiting]: nothing the queue can do changes it, so it is said once
+     * and the queue stops, rather than asking again for ever (#307).
+     */
+    @Volatile
+    var stoppedForAccount = false
+        private set
+
     private val _link = MutableStateFlow(link())
     private var pump: Job? = null
     private var watching = false
@@ -160,6 +172,7 @@ class DownloadQueue(
      */
     fun wake() {
         if (pump?.isActive == true) return
+        stoppedForAccount = false
         // Published before the coroutine is scheduled, not inside it. The
         // foreground service watches this flow and stops itself the moment it
         // reads "not running" — which, with the pump still queued on a
@@ -222,6 +235,16 @@ class DownloadQueue(
                 val outcomes = batch
                     .map { uri -> async { attempt(uri) } }
                     .awaitAll()
+
+                // Spotify will not give this account the keys at all. Asking
+                // again in a minute, and a minute after that, is what kept
+                // "Waiting for Spotify" at 0% for good (#307); the tracks are
+                // left pending, so a later run tries them again.
+                if (outcomes.any { it == Outcome.ACCOUNT }) {
+                    android.util.Log.w("SquareDownloads", "Spotify refuses this account every key: stopping")
+                    stoppedForAccount = true
+                    break
+                }
 
                 // Nothing was wrong with these tracks — the engine was not
                 // there to fetch them, or Spotify asked us to slow down.
@@ -482,7 +505,7 @@ class DownloadQueue(
         return DownloadExtras.fileOf(url, kind) == null
     }
 
-    private enum class Outcome { DONE, FAILED, NOT_NOW }
+    private enum class Outcome { DONE, FAILED, NOT_NOW, ACCOUNT }
 
     private suspend fun attempt(trackUri: String): Outcome {
         // A YouTube song or video is fetched here, never by the Spotify engine:
@@ -520,6 +543,13 @@ class DownloadQueue(
         }
 
         val reason = outcome.exceptionOrNull()?.message.orEmpty()
+        // Not the track's fault either, and not something waiting fixes: see
+        // stoppedForAccount. Playback reaching the same verdict counts too, so a
+        // queue started after it does not spend minutes finding out again.
+        if (reason.isAccountRefused() || (reason.isThrottled() && accountKnownRefused())) {
+            store.clearProgress(trackUri)
+            return Outcome.ACCOUNT
+        }
         // Not the track's fault, so nothing is held against it: the pump will
         // find the same track pending on its next turn, once whatever went
         // missing is back.
@@ -753,6 +783,19 @@ class DownloadQueue(
      * own; see `KEY_THROTTLED` in downloads.rs.
      */
     private fun String.isThrottled(): Boolean = contains("audio keys are being refused")
+
+    /** The engine's verdict that no key will come; `KEY_ACCOUNT_REFUSED` in downloads.rs. */
+    private fun String.isAccountRefused(): Boolean = contains("this account is refused every audio key")
+
+    /**
+     * Whether playback already found Spotify refusing this account every key.
+     *
+     * The note LibrespotPlayer keeps for the same reason (its ACCOUNT_REFUSED),
+     * forgotten there as soon as a song plays.
+     */
+    private fun accountKnownRefused(): Boolean =
+        appContext.getSharedPreferences("square_keys", Context.MODE_PRIVATE)
+            .getBoolean("account_refused", false)
 
     private fun recordOf(sidecar: String, requestedKbps: Int): DownloadStore.FileRecord {
         val json = runCatching { JSONObject(sidecar) }.getOrNull()
