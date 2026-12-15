@@ -128,7 +128,42 @@ data class LyricLine(
      * often than not. Null means the view has nothing to show under the line.
      */
     val translation: String? = null,
-)
+    /** When this line finishes being sung, when known. */
+    val endTimeMs: Long? = null,
+    /** True when [words] were timer-estimated from line timestamps rather than natively timed. */
+    val isEstimatedWords: Boolean = false,
+    /** True when [words] have native syllable-level timestamps (TTML, LyricsPlus, YRC, KRC, Spicy). */
+    val isSyllablePrecise: Boolean = false,
+    /** True when this line is a background vocal (ttm:role="x-bg", LyricsPlus isBackground, or parenthesized). */
+    val isBackground: Boolean = false,
+    /** Attached background vocal lines that slide out beneath this line while active. */
+    val backgroundLines: List<LyricLine> = emptyList(),
+    /** True when sung by a secondary vocalist (duet / call-and-response), aligned to the trailing edge. */
+    val isOppositeAligned: Boolean = false,
+) {
+    val effectiveStartMs: Long
+        get() {
+            val base = startTimeMs ?: 0L
+            return if (backgroundLines.isNotEmpty()) {
+                minOf(base, backgroundLines.minOf { it.startTimeMs ?: base })
+            } else {
+                base
+            }
+        }
+
+    val effectiveEndMs: Long
+        get() {
+            val base = endTimeMs ?: words.maxOfOrNull { it.endMs } ?: ((startTimeMs ?: 0L) + 3_000L)
+            return if (backgroundLines.isNotEmpty()) {
+                maxOf(base, backgroundLines.maxOf { it.effectiveEndMs })
+            } else {
+                base
+            }
+        }
+
+    val hasTrueSyllableSync: Boolean get() = isSyllablePrecise && !isEstimatedWords && words.isNotEmpty()
+    val hasTrueWordSync: Boolean get() = !isEstimatedWords && words.isNotEmpty()
+}
 
 /** One word, and the moment it belongs to. */
 @Serializable
@@ -258,7 +293,8 @@ object Catalog {
 
         // "LINE_SYNCED" means every line carries a timestamp; anything else is
         // a plain block of text.
-        val synced = lyrics["syncType"]?.jsonPrimitive?.content == "LINE_SYNCED"
+        val syncType = lyrics["syncType"]?.jsonPrimitive?.content
+        val synced = syncType == "LINE_SYNCED" || syncType == "SYLLABLE_SYNCED" || syncType == "WORD_SYNCED"
 
         val lines = (lyrics["lines"] as? JsonArray).orEmpty().mapNotNull { element ->
             val line = element as? JsonObject ?: return@mapNotNull null

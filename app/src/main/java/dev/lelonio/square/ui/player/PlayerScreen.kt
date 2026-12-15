@@ -3191,6 +3191,22 @@ private fun LyricsStage(
         (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
     }
     val style by preferences.lyricsStyle.collectAsStateWithLifecycle()
+    val syncMode by preferences.lyricsSyncMode.collectAsStateWithLifecycle()
+    val multiActiveLines by preferences.lyricsMultiActive.collectAsStateWithLifecycle()
+    val inactiveBlur by preferences.lyricsInactiveBlur.collectAsStateWithLifecycle()
+    val glowIntensity by preferences.lyricsGlowIntensity.collectAsStateWithLifecycle()
+    val glowRadius by preferences.lyricsGlowRadius.collectAsStateWithLifecycle()
+    val jumpStrength by preferences.lyricsJumpStrength.collectAsStateWithLifecycle()
+    val lyricsSize by preferences.lyricsSize.collectAsStateWithLifecycle()
+    val visualSettings = remember(inactiveBlur, glowIntensity, glowRadius, jumpStrength, lyricsSize) {
+        LyricVisualSettings(
+            inactiveBlur = inactiveBlur,
+            glowIntensity = glowIntensity,
+            glowRadius = glowRadius,
+            jumpStrength = jumpStrength,
+            lyricsSize = lyricsSize,
+        )
+    }
     var optionsOpen by remember(query?.uri) { androidx.compose.runtime.mutableStateOf(false) }
     val light = rememberLightPlayer()
 
@@ -3300,6 +3316,20 @@ private fun LyricsStage(
                 current = lyrics?.source,
                 style = style,
                 onStyle = preferences::setLyricsStyle,
+                syncMode = syncMode,
+                onSyncMode = preferences::setLyricsSyncMode,
+                multiActiveLines = multiActiveLines,
+                onMultiActiveLines = preferences::setLyricsMultiActive,
+                visualSettings = visualSettings,
+                onVisualSettings = { s ->
+                    preferences.setLyricsVisuals(
+                        inactiveBlur = s.inactiveBlur,
+                        glowIntensity = s.glowIntensity,
+                        glowRadius = s.glowRadius,
+                        jumpStrength = s.jumpStrength,
+                        lyricsSize = s.lyricsSize,
+                    )
+                },
                 onChoose = onChosen,
                 onDismiss = { optionsOpen = false },
                 backdrop = backdrop,
@@ -3338,9 +3368,7 @@ private fun LyricsStage(
                     }
                 } else {
                     CompositionLocalProvider(
-                        LocalLyricVisualSettings provides LocalLyricVisualSettings.current.let {
-                            if (alone) it.copy(inactiveBlur = 0f) else it
-                        },
+                        LocalLyricVisualSettings provides if (alone) visualSettings.copy(inactiveBlur = 0f) else visualSettings,
                         LocalLayoutDirection provides songDirection,
                     ) {
                         LyricsView(
@@ -3348,6 +3376,9 @@ private fun LyricsStage(
                             positionMs = heardMs,
                             isPlaying = isPlaying,
                             showTranslation = translated || romanized,
+                            syncMode = syncMode,
+                            multiActiveLines = multiActiveLines,
+                            backdrop = backdrop,
                             onSeek = seekHeard,
                             modifier = Modifier.fillMaxSize(),
                         )
