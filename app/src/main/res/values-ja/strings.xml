@@ -285,6 +285,11 @@
     <string name="update_installing">確認待ち</string>
     <string name="update_needs_permission">インストールを許可 — タップ</string>
     <string name="update_failed">今は更新できません — タップして再試行</string>
+    <string name="update_signed_differently">この Square は GitHub のリリースとは異なる署名のため、Android が更新を拒否しています。Square を一度アンインストールしてから、リリースページから最新版をインストールしてください。以降は更新できるようになります。</string>
+    <string name="update_no_space">更新をインストールするための空き容量が足りません。</string>
+    <string name="update_did_not_install">Android が更新をインストールしませんでした。もう一度試すか、リリースページからインストールしてください。</string>
+    <string name="update_open_releases">リリースを開く</string>
+    <string name="update_reinstall">GitHub から再インストール — タップ</string>
     <string name="quality">音質</string>
     <string name="backend">再生サービス</string>
     <string name="backend_spotify">Spotify</string>

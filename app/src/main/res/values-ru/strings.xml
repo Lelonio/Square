@@ -285,6 +285,11 @@
     <string name="update_installing">Ожидание подтверждения</string>
     <string name="update_needs_permission">Разрешите установку, нажмите</string>
     <string name="update_failed">Не сейчас, нажмите для повтора</string>
+    <string name="update_signed_differently">Эта копия Square подписана иначе, чем релизы на GitHub, поэтому Android отказывается её обновлять. Удалите Square один раз, затем установите последнюю версию со страницы релизов. После этого обновления будут работать.</string>
+    <string name="update_no_space">Недостаточно места на телефоне для установки обновления.</string>
+    <string name="update_did_not_install">Android не установил обновление. Попробуйте ещё раз или установите его со страницы релизов.</string>
+    <string name="update_open_releases">Открыть релизы</string>
+    <string name="update_reinstall">Переустановите с GitHub, нажмите</string>
     <string name="quality">Качество звука</string>
     <string name="backend">Источник</string>
     <string name="backend_spotify">Spotify</string>

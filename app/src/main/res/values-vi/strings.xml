@@ -285,6 +285,11 @@
     <string name="update_installing">Đang chờ bạn xác nhận</string>
     <string name="update_needs_permission">Cho phép cài đặt — chạm để cấp quyền</string>
     <string name="update_failed">Chưa cập nhật được — chạm để thử lại</string>
+    <string name="update_signed_differently">Bản Square này được ký khác với các bản phát hành trên GitHub, nên Android từ chối cập nhật. Hãy gỡ Square một lần, rồi cài bản mới nhất từ trang phát hành. Từ đó trở đi, cập nhật sẽ hoạt động.</string>
+    <string name="update_no_space">Điện thoại không đủ dung lượng để cài bản cập nhật.</string>
+    <string name="update_did_not_install">Android không cài bản cập nhật. Hãy thử lại, hoặc cài từ trang phát hành.</string>
+    <string name="update_open_releases">Mở trang phát hành</string>
+    <string name="update_reinstall">Cài lại từ GitHub — chạm</string>
     <string name="quality">Chất lượng âm thanh</string>
     <string name="backend">Nguồn nhạc</string>
     <string name="backend_spotify">Spotify</string>
