@@ -4750,7 +4750,7 @@ private fun Player.cycleRepeatMode() {
  * user's. The trouble with that is who it leaves behind: an app no store can
  * reach, whose owner never opens the settings, stays on the version it was
  * installed with forever, security fixes and all. So it runs on its own now,
- * with the cost kept small: at most one request every six hours, and one
+ * with the cost kept small: at most one request an hour, and one
  * dialog per release, ever.
  *
  * Everything that can go wrong is silence. The check is not something the user
@@ -4797,6 +4797,12 @@ private fun UpdatePrompt(
             // one shape of this that would be a nuisance.
             prefs.setLastUpdateCheck(now)
             runCatching { updater.check() }
+            // A check that failed found nothing out, so it does not hold the
+            // next one off for the whole interval: one that failed on a train
+            // used to leave a release unannounced for hours (#229).
+            if (updater.state.value is Updater.State.Failed) {
+                prefs.setLastUpdateCheck(now - UPDATE_CHECK_INTERVAL_MS + UPDATE_RETRY_MS)
+            }
         }
     }
 
@@ -4807,7 +4813,13 @@ private fun UpdatePrompt(
     (state as? Updater.State.Available)?.let { found ->
         // Already offered, and turned down. The version is remembered rather
         // than a flag, so the next release is news again.
-        if (found.version != prefs.skippedUpdate()) offered = found
+        if (found.version != prefs.skippedUpdate()) {
+            // A newer release than the one put away is news again in this
+            // session too, not only after the app is next started: a music
+            // app stays open for days, and the sheet stayed hidden (#229).
+            if (offered?.version != found.version) dismissed = false
+            offered = found
+        }
     }
     val available = offered ?: return
 
@@ -4874,8 +4886,18 @@ private fun UpdatePrompt(
     )
 }
 
-/** At most one check every six hours, however often the app is opened. */
-private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+/**
+ * At most one check an hour, however often the app is opened.
+ *
+ * Six hours used to be the gap, and releases come out more often than that:
+ * one published soon after a check went unannounced until the app had been
+ * opened past the gap, so it was found in the settings first (#229). One an
+ * hour is still well inside GitHub's sixty unauthenticated requests an hour.
+ */
+private const val UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000L
+
+/** How soon a check that failed is tried again. */
+private const val UPDATE_RETRY_MS = 15 * 60 * 1000L
 
 private fun savedPlaybackSeed(context: android.content.Context): PlaybackState? {
     val saved = dev.lelonio.square.data.PlaybackStore(context).load() ?: return null
