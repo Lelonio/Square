@@ -1458,11 +1458,28 @@ fun PlaylistScreen(
                     val ruled = index < visible.lastIndex
                     val rule = MaterialTheme.colorScheme.onSurface.copy(alpha = RULE_ALPHA * (1f - lift))
                     val ruleFrom = 18.dp + 12.dp + (if (state.kind == MainViewModel.DetailKind.ALBUM) 30.dp else COVER_ART) + 14.dp
+                    // A mix's transition under this song, joined to the covers
+                    // above and below it.
+                    val tagged = mixed && query.isBlank() && ruled
+                    val tagTall = remember { intArrayOf(0) }
+                    val link = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)
                     Column(
                         (if (reorderable) Modifier else Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null))
                             // Under all the row holds, a mix's transition too.
                             .drawWithContent {
                                 drawContent()
+                                if (tagged && tagTall[0] > 0) {
+                                    // Down from the cover above to the pill,
+                                    // and on to the cover in the next item.
+                                    val x = MIX_LINK_X.toPx()
+                                    val line = 1.5.dp.toPx()
+                                    val gap = 2.dp.toPx()
+                                    val cover = ROW_COVER_GAP.toPx()
+                                    val pill = MIX_PILL_PAD.toPx()
+                                    val top = size.height - tagTall[0]
+                                    drawLine(link, Offset(x, top - cover + gap), Offset(x, top + pill - gap), line, androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawLine(link, Offset(x, size.height - pill + gap), Offset(x, size.height + cover - gap), line, androidx.compose.ui.graphics.StrokeCap.Round)
+                                }
                                 if (ruled) {
                                     val from = ruleFrom.toPx()
                                     drawRect(
@@ -1542,14 +1559,14 @@ fun PlaylistScreen(
                     // automatic one where none was. An item of its own, so it
                     // sits under the row rather than over it, and is not part
                     // of the row's swipe.
-                    if (mixed && query.isBlank() && index < visible.lastIndex) {
+                    if (tagged) {
                         // By the pair, not the row number: the page's list
                         // and the playlist the mix was read from need not
                         // number their rows the same.
                         val next = visible[index + 1].uri
                         val transition = state.mix?.transitions
                             ?.firstOrNull { it.from == track.uri && it.to == next }
-                        TransitionTag(transition)
+                        TransitionTag(transition, Modifier.onSizeChanged { tagTall[0] = it.height })
                     }
                     }
                     if (reorderable) {
@@ -4153,11 +4170,21 @@ private fun camelotColor(camelot: String): Color {
  * "Auto" where Spotify's own automatic transition applies.
  */
 @Composable
-private fun TransitionTag(transition: dev.lelonio.square.playback.Mixes.Transition?) {
+private fun TransitionTag(
+    transition: dev.lelonio.square.playback.Mixes.Transition?,
+    modifier: Modifier = Modifier,
+) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier
-            .padding(start = ROW_TEXT_INDENT, top = 0.dp, bottom = 4.dp)
+        modifier
+            // Under the covers' middle, between one and the next; a long
+            // label stays on the screen.
+            .layout { measurable, constraints ->
+                val pill = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val left = (MIX_LINK_X.roundToPx() - pill.width / 2).coerceAtLeast(6.dp.roundToPx())
+                layout(constraints.maxWidth, pill.height) { pill.place(left, 0) }
+            }
+            .padding(vertical = MIX_PILL_PAD)
             .clip(ContinuousCapsule)
             .background(ink.copy(alpha = 0.10f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -4185,8 +4212,12 @@ private fun TransitionTag(transition: dev.lelonio.square.playback.Mixes.Transiti
 
 
 
-/** Where a transition sits under its row: in line with the row's text. */
-private val ROW_TEXT_INDENT = 90.dp
+/** The middle of a row's cover: its margin, its padding and half the cover. */
+private val MIX_LINK_X = 53.dp
+
+/** Above and below a transition's pill, and between a cover and its row's edge. */
+private val MIX_PILL_PAD = 2.dp
+private val ROW_COVER_GAP = 8.dp
 
 /**
  * The Play button of a page playing as a mix: the same glass as the round
