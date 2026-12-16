@@ -778,4 +778,22 @@
     <string name="jam_join_failed">Jamに参加できませんでした</string>
     <string name="jam_scan">Jamのコードをスキャン</string>
     <string name="jam_of">%1$sのJam</string>
+    <string name="lyrics_syllable">音節ごと</string>
+    <string name="lyrics_sync_mode">同期</string>
+    <string name="lyrics_sync_syllable">音節</string>
+    <string name="lyrics_sync_word">単語</string>
+    <string name="lyrics_sync_line">行</string>
+    <string name="lyrics_overlapping">重なる行</string>
+    <string name="lyrics_overlapping_summary">デュエットや重なる行を同時に光らせる</string>
+    <string name="lyrics_presets">アニメーションのプリセット</string>
+    <string name="lyrics_preset_default">デフォルト</string>
+    <string name="lyrics_preset_energy">エネルギッシュ</string>
+    <string name="lyrics_preset_dreamy">夢のような輝き</string>
+    <string name="lyrics_preset_minimal">ミニマル</string>
+    <string name="lyrics_inactive_blur">ほかの行をぼかす</string>
+    <string name="lyrics_glow_intensity">輝き</string>
+    <string name="lyrics_glow_radius">輝きの半径</string>
+    <string name="lyrics_jump">ジャンプ</string>
+    <string name="lyrics_size">歌詞のサイズ</string>
+    <string name="lyrics_recenter">曲に戻る</string>
 </resources>

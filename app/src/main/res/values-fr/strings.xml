@@ -812,6 +812,24 @@
     <string name="wrapped_go">C\'est parti !</string>
     <string name="wrapped_chip" translatable="false">Wrapped</string>
     <string name="wrapped_for_you">Vos meilleurs titres</string>
+    <string name="lyrics_syllable">Syllabe par syllabe</string>
+    <string name="lyrics_sync_mode">Synchronisation</string>
+    <string name="lyrics_sync_syllable">Syllabe</string>
+    <string name="lyrics_sync_word">Mot</string>
+    <string name="lyrics_sync_line">Ligne</string>
+    <string name="lyrics_overlapping">Lignes superposées</string>
+    <string name="lyrics_overlapping_summary">Garder allumées ensemble les lignes de duo et superposées</string>
+    <string name="lyrics_presets">Styles d\'animation</string>
+    <string name="lyrics_preset_default">Par défaut</string>
+    <string name="lyrics_preset_energy">Énergique</string>
+    <string name="lyrics_preset_dreamy">Lueur rêveuse</string>
+    <string name="lyrics_preset_minimal">Minimal</string>
+    <string name="lyrics_inactive_blur">Flou sur les autres lignes</string>
+    <string name="lyrics_glow_intensity">Lueur</string>
+    <string name="lyrics_glow_radius">Rayon de la lueur</string>
+    <string name="lyrics_jump">Saut</string>
+    <string name="lyrics_size">Taille des paroles</string>
+    <string name="lyrics_recenter">Revenir à la chanson</string>
 </resources>
                 
 

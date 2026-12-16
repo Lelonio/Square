@@ -732,4 +732,22 @@
     <string name="jam_join_failed">Jam\'e katılınamadı</string>
     <string name="jam_scan">Jam kodunu tara</string>
     <string name="jam_of">%1$s Jam</string>
+    <string name="lyrics_syllable">Heceden heceye</string>
+    <string name="lyrics_sync_mode">Eşitleme</string>
+    <string name="lyrics_sync_syllable">Hece</string>
+    <string name="lyrics_sync_word">Kelime</string>
+    <string name="lyrics_sync_line">Satır</string>
+    <string name="lyrics_overlapping">Örtüşen satırlar</string>
+    <string name="lyrics_overlapping_summary">Düet ve örtüşen satırları birlikte vurgula</string>
+    <string name="lyrics_presets">Animasyon ön ayarları</string>
+    <string name="lyrics_preset_default">Varsayılan</string>
+    <string name="lyrics_preset_energy">Enerjik</string>
+    <string name="lyrics_preset_dreamy">Rüya gibi parıltı</string>
+    <string name="lyrics_preset_minimal">Sade</string>
+    <string name="lyrics_inactive_blur">Diğer satırlarda bulanıklık</string>
+    <string name="lyrics_glow_intensity">Parıltı</string>
+    <string name="lyrics_glow_radius">Parıltı yarıçapı</string>
+    <string name="lyrics_jump">Zıplama</string>
+    <string name="lyrics_size">Şarkı sözü boyutu</string>
+    <string name="lyrics_recenter">Şarkıya dön</string>
 </resources>

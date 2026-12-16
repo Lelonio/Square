@@ -753,4 +753,22 @@
     <string name="jam_join_failed">Не удалось присоединиться к Jam</string>
     <string name="jam_scan">Сканировать код Jam</string>
     <string name="jam_of">Jam: %1$s</string>
+    <string name="lyrics_syllable">По слогам</string>
+    <string name="lyrics_sync_mode">Синхронизация</string>
+    <string name="lyrics_sync_syllable">Слог</string>
+    <string name="lyrics_sync_word">Слово</string>
+    <string name="lyrics_sync_line">Строка</string>
+    <string name="lyrics_overlapping">Перекрывающиеся строки</string>
+    <string name="lyrics_overlapping_summary">Подсвечивать строки дуэта и перекрывающиеся строки вместе</string>
+    <string name="lyrics_presets">Стили анимации</string>
+    <string name="lyrics_preset_default">По умолчанию</string>
+    <string name="lyrics_preset_energy">Энергичный</string>
+    <string name="lyrics_preset_dreamy">Мечтательное сияние</string>
+    <string name="lyrics_preset_minimal">Минимальный</string>
+    <string name="lyrics_inactive_blur">Размытие других строк</string>
+    <string name="lyrics_glow_intensity">Сияние</string>
+    <string name="lyrics_glow_radius">Радиус сияния</string>
+    <string name="lyrics_jump">Прыжок</string>
+    <string name="lyrics_size">Размер текста</string>
+    <string name="lyrics_recenter">Вернуться к песне</string>
 </resources>

@@ -746,4 +746,22 @@
     <string name="jam_join_failed">No se pudo unir a la Jam</string>
     <string name="jam_scan">Escanear el código de una Jam</string>
     <string name="jam_of">Jam de %1$s</string>
+    <string name="lyrics_syllable">Sílaba a sílaba</string>
+    <string name="lyrics_sync_mode">Sincronización</string>
+    <string name="lyrics_sync_syllable">Sílaba</string>
+    <string name="lyrics_sync_word">Palabra</string>
+    <string name="lyrics_sync_line">Línea</string>
+    <string name="lyrics_overlapping">Líneas superpuestas</string>
+    <string name="lyrics_overlapping_summary">Mantener iluminadas a la vez las líneas de dúos y superpuestas</string>
+    <string name="lyrics_presets">Estilos de animación</string>
+    <string name="lyrics_preset_default">Predeterminado</string>
+    <string name="lyrics_preset_energy">Enérgico</string>
+    <string name="lyrics_preset_dreamy">Brillo soñador</string>
+    <string name="lyrics_preset_minimal">Mínimo</string>
+    <string name="lyrics_inactive_blur">Desenfoque en otras líneas</string>
+    <string name="lyrics_glow_intensity">Brillo</string>
+    <string name="lyrics_glow_radius">Radio del brillo</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Tamaño de la letra</string>
+    <string name="lyrics_recenter">Volver a la canción</string>
 </resources>

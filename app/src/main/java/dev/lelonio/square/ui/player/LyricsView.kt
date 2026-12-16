@@ -578,12 +578,12 @@ fun LyricsView(
                 ) {
                     Icon(
                         imageVector = PhosphorIcons.Regular.Sparkle,
-                        contentDescription = "Recenter",
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Recenter",
+                        text = androidx.compose.ui.res.stringResource(dev.lelonio.square.R.string.lyrics_recenter),
                         style = MaterialTheme.typography.labelLarge.copy(
                             color = Color.White,
                             fontWeight = FontWeight.Bold,

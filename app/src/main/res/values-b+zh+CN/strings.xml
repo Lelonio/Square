@@ -780,4 +780,22 @@
     <string name="jam_join_failed">无法加入 Jam</string>
     <string name="jam_scan">扫描 Jam 二维码</string>
     <string name="jam_of">%1$s 的 Jam</string>
+    <string name="lyrics_syllable">逐音节</string>
+    <string name="lyrics_sync_mode">同步</string>
+    <string name="lyrics_sync_syllable">音节</string>
+    <string name="lyrics_sync_word">单词</string>
+    <string name="lyrics_sync_line">行</string>
+    <string name="lyrics_overlapping">重叠的行</string>
+    <string name="lyrics_overlapping_summary">让对唱和重叠的行同时高亮</string>
+    <string name="lyrics_presets">动画预设</string>
+    <string name="lyrics_preset_default">默认</string>
+    <string name="lyrics_preset_energy">活力</string>
+    <string name="lyrics_preset_dreamy">梦幻光晕</string>
+    <string name="lyrics_preset_minimal">极简</string>
+    <string name="lyrics_inactive_blur">模糊其他行</string>
+    <string name="lyrics_glow_intensity">光晕</string>
+    <string name="lyrics_glow_radius">光晕半径</string>
+    <string name="lyrics_jump">跳动</string>
+    <string name="lyrics_size">歌词大小</string>
+    <string name="lyrics_recenter">回到歌曲</string>
 </resources>

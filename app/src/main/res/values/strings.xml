@@ -819,4 +819,22 @@
     <string name="wrapped_go">Let’s go!</string>
     <string name="wrapped_chip" translatable="false">Wrapped</string>
     <string name="wrapped_for_you">Your top songs</string>
+    <string name="lyrics_syllable">Syllable by syllable</string>
+    <string name="lyrics_sync_mode">Sync</string>
+    <string name="lyrics_sync_syllable">Syllable</string>
+    <string name="lyrics_sync_word">Word</string>
+    <string name="lyrics_sync_line">Line</string>
+    <string name="lyrics_overlapping">Overlapping lines</string>
+    <string name="lyrics_overlapping_summary">Keep duet and overlapping lines lit together</string>
+    <string name="lyrics_presets">Animation presets</string>
+    <string name="lyrics_preset_default">Default</string>
+    <string name="lyrics_preset_energy">High energy</string>
+    <string name="lyrics_preset_dreamy">Dreamy glow</string>
+    <string name="lyrics_preset_minimal">Minimal</string>
+    <string name="lyrics_inactive_blur">Blur on other lines</string>
+    <string name="lyrics_glow_intensity">Glow</string>
+    <string name="lyrics_glow_radius">Glow radius</string>
+    <string name="lyrics_jump">Jump</string>
+    <string name="lyrics_size">Lyrics size</string>
+    <string name="lyrics_recenter">Back to the song</string>
 </resources>

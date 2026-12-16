@@ -778,4 +778,22 @@
     <string name="jam_join_failed">Không thể tham gia Jam</string>
     <string name="jam_scan">Quét mã Jam</string>
     <string name="jam_of">Jam của %1$s</string>
+    <string name="lyrics_syllable">Theo từng âm tiết</string>
+    <string name="lyrics_sync_mode">Đồng bộ</string>
+    <string name="lyrics_sync_syllable">Âm tiết</string>
+    <string name="lyrics_sync_word">Từ</string>
+    <string name="lyrics_sync_line">Dòng</string>
+    <string name="lyrics_overlapping">Dòng chồng nhau</string>
+    <string name="lyrics_overlapping_summary">Giữ sáng cùng lúc các dòng song ca và dòng chồng nhau</string>
+    <string name="lyrics_presets">Kiểu hoạt ảnh</string>
+    <string name="lyrics_preset_default">Mặc định</string>
+    <string name="lyrics_preset_energy">Sôi động</string>
+    <string name="lyrics_preset_dreamy">Ánh sáng mơ màng</string>
+    <string name="lyrics_preset_minimal">Tối giản</string>
+    <string name="lyrics_inactive_blur">Làm mờ các dòng khác</string>
+    <string name="lyrics_glow_intensity">Phát sáng</string>
+    <string name="lyrics_glow_radius">Bán kính phát sáng</string>
+    <string name="lyrics_jump">Nhảy</string>
+    <string name="lyrics_size">Cỡ lời bài hát</string>
+    <string name="lyrics_recenter">Quay lại bài hát</string>
 </resources>

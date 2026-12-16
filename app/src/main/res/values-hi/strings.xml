@@ -740,4 +740,22 @@
     <string name="jam_join_failed">Jam में नहीं जुड़ सके</string>
     <string name="jam_scan">Jam कोड स्कैन करें</string>
     <string name="jam_of">%1$s का Jam</string>
+    <string name="lyrics_syllable">शब्दांश दर शब्दांश</string>
+    <string name="lyrics_sync_mode">सिंक</string>
+    <string name="lyrics_sync_syllable">शब्दांश</string>
+    <string name="lyrics_sync_word">शब्द</string>
+    <string name="lyrics_sync_line">पंक्ति</string>
+    <string name="lyrics_overlapping">ओवरलैप होती पंक्तियाँ</string>
+    <string name="lyrics_overlapping_summary">युगल और ओवरलैप होती पंक्तियों को साथ में रोशन रखें</string>
+    <string name="lyrics_presets">एनिमेशन प्रीसेट</string>
+    <string name="lyrics_preset_default">डिफ़ॉल्ट</string>
+    <string name="lyrics_preset_energy">ऊर्जावान</string>
+    <string name="lyrics_preset_dreamy">स्वप्निल चमक</string>
+    <string name="lyrics_preset_minimal">न्यूनतम</string>
+    <string name="lyrics_inactive_blur">दूसरी पंक्तियों पर धुंधलापन</string>
+    <string name="lyrics_glow_intensity">चमक</string>
+    <string name="lyrics_glow_radius">चमक का दायरा</string>
+    <string name="lyrics_jump">उछाल</string>
+    <string name="lyrics_size">बोल का आकार</string>
+    <string name="lyrics_recenter">गाने पर वापस जाएँ</string>
 </resources>

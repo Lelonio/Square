@@ -788,4 +788,22 @@
     <string name="wrapped_subtitle">Rivivi il tuo anno su Spotify.</string>
     <string name="wrapped_go">Andiamo!</string>
     <string name="wrapped_for_you">Solo per te</string>
+    <string name="lyrics_syllable">Sillaba per sillaba</string>
+    <string name="lyrics_sync_mode">Sincronia</string>
+    <string name="lyrics_sync_syllable">Sillaba</string>
+    <string name="lyrics_sync_word">Parola</string>
+    <string name="lyrics_sync_line">Riga</string>
+    <string name="lyrics_overlapping">Righe sovrapposte</string>
+    <string name="lyrics_overlapping_summary">Tieni accese insieme le righe dei duetti e quelle sovrapposte</string>
+    <string name="lyrics_presets">Stili di animazione</string>
+    <string name="lyrics_preset_default">Predefinito</string>
+    <string name="lyrics_preset_energy">Energico</string>
+    <string name="lyrics_preset_dreamy">Bagliore sognante</string>
+    <string name="lyrics_preset_minimal">Minimale</string>
+    <string name="lyrics_inactive_blur">Sfocatura sulle altre righe</string>
+    <string name="lyrics_glow_intensity">Bagliore</string>
+    <string name="lyrics_glow_radius">Raggio del bagliore</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Dimensione del testo</string>
+    <string name="lyrics_recenter">Torna al brano</string>
 </resources>

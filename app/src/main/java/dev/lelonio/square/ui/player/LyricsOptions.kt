@@ -27,8 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -55,7 +53,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.Check
-import com.adamglin.phosphoricons.regular.Quotes
+import com.adamglin.phosphoricons.regular.Gear
 import com.adamglin.phosphoricons.regular.X
 import dev.lelonio.square.R
 import dev.lelonio.square.backend.lyrics.LyricsLibrary
@@ -85,7 +83,7 @@ fun LyricsSourceChip(source: String?, backdrop: Backdrop, onClick: () -> Unit, m
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
-                PhosphorIcons.Regular.Quotes,
+                PhosphorIcons.Regular.Gear,
                 contentDescription = label,
                 tint = GlassInk,
                 modifier = Modifier.size(20.dp),
@@ -168,7 +166,7 @@ fun LyricsOptionsPanel(
                     status = when {
                         !done -> null
                         found == null -> stringResource(R.string.lyrics_nothing)
-                        found.lines.any { it.hasTrueSyllableSync } -> "Syllable"
+                        found.lines.any { it.hasTrueSyllableSync } -> stringResource(R.string.lyrics_syllable)
                         found.lines.any { it.hasTrueWordSync } -> stringResource(R.string.lyrics_word)
                         found.synced -> stringResource(R.string.lyrics_line)
                         else -> stringResource(R.string.lyrics_unsynced)
@@ -261,7 +259,7 @@ fun LyricsOptionsPanel(
             }
 
             if (style == LyricsStyle.ANIMATED) {
-                Heading("Sync Mode", top = 12.dp)
+                Heading(stringResource(R.string.lyrics_sync_mode), top = 12.dp)
                 Row(
                     Modifier.padding(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -269,9 +267,9 @@ fun LyricsOptionsPanel(
                     LyricsSyncMode.entries.forEach { mode ->
                         val chosen = mode == syncMode
                         val label = when (mode) {
-                            LyricsSyncMode.SYLLABLE -> "Syllable"
-                            LyricsSyncMode.WORD -> "Word"
-                            LyricsSyncMode.LINE -> "Line"
+                            LyricsSyncMode.SYLLABLE -> stringResource(R.string.lyrics_sync_syllable)
+                            LyricsSyncMode.WORD -> stringResource(R.string.lyrics_sync_word)
+                            LyricsSyncMode.LINE -> stringResource(R.string.lyrics_sync_line)
                         }
                         Text(
                             text = label,
@@ -297,12 +295,12 @@ fun LyricsOptionsPanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Overlapping Lines",
+                            text = stringResource(R.string.lyrics_overlapping),
                             style = MaterialTheme.typography.bodyLarge,
                             color = GlassInk,
                         )
                         Text(
-                            text = "Keep duet and overlapping lines active together",
+                            text = stringResource(R.string.lyrics_overlapping_summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = GlassInkDim,
                         )
@@ -326,13 +324,13 @@ fun LyricsOptionsPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "ANIMATION PRESETS",
+                        text = stringResource(R.string.lyrics_presets).uppercase(),
                         style = MaterialTheme.typography.labelLarge,
                         color = GlassInkDim,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "Reset",
+                        text = stringResource(R.string.reset),
                         style = MaterialTheme.typography.labelMedium,
                         color = GlassInk,
                         modifier = Modifier
@@ -351,10 +349,10 @@ fun LyricsOptionsPanel(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val presets = listOf(
-                        "Apple Default" to LyricVisualSettings.DEFAULT,
-                        "High Energy" to LyricVisualSettings.HIGH_ENERGY,
-                        "Dreamy Glow" to LyricVisualSettings.DREAMY_BLOOM,
-                        "Minimal" to LyricVisualSettings.MINIMAL,
+                        stringResource(R.string.lyrics_preset_default) to LyricVisualSettings.DEFAULT,
+                        stringResource(R.string.lyrics_preset_energy) to LyricVisualSettings.HIGH_ENERGY,
+                        stringResource(R.string.lyrics_preset_dreamy) to LyricVisualSettings.DREAMY_BLOOM,
+                        stringResource(R.string.lyrics_preset_minimal) to LyricVisualSettings.MINIMAL,
                     )
                     presets.forEach { (name, preset) ->
                         val active = visualSettings == preset
@@ -375,35 +373,40 @@ fun LyricsOptionsPanel(
                 Spacer(Modifier.height(10.dp))
 
                 VisualSliderRow(
-                    label = "Inactive Blur",
+                    label = stringResource(R.string.lyrics_inactive_blur),
+                    backdrop = backdrop,
                     valueText = String.format(Locale.US, "%.1f dp", visualSettings.inactiveBlur),
                     value = visualSettings.inactiveBlur,
                     valueRange = 0f..16f,
                     onValueChange = { onVisualSettings(visualSettings.copy(inactiveBlur = it)) },
                 )
                 VisualSliderRow(
-                    label = "Glow Intensity",
+                    label = stringResource(R.string.lyrics_glow_intensity),
+                    backdrop = backdrop,
                     valueText = String.format(Locale.US, "%.1fx", visualSettings.glowIntensity),
                     value = visualSettings.glowIntensity,
                     valueRange = 0f..2.5f,
                     onValueChange = { onVisualSettings(visualSettings.copy(glowIntensity = it)) },
                 )
                 VisualSliderRow(
-                    label = "Glow Radius",
+                    label = stringResource(R.string.lyrics_glow_radius),
+                    backdrop = backdrop,
                     valueText = String.format(Locale.US, "%.1fx", visualSettings.glowRadius),
                     value = visualSettings.glowRadius,
                     valueRange = 0f..3.0f,
                     onValueChange = { onVisualSettings(visualSettings.copy(glowRadius = it)) },
                 )
                 VisualSliderRow(
-                    label = "Jump Strength",
+                    label = stringResource(R.string.lyrics_jump),
+                    backdrop = backdrop,
                     valueText = String.format(Locale.US, "%.1fx", visualSettings.jumpStrength),
                     value = visualSettings.jumpStrength,
                     valueRange = 0f..2.5f,
                     onValueChange = { onVisualSettings(visualSettings.copy(jumpStrength = it)) },
                 )
                 VisualSliderRow(
-                    label = "Lyrics Size",
+                    label = stringResource(R.string.lyrics_size),
+                    backdrop = backdrop,
                     valueText = String.format(Locale.US, "%.0f%%", visualSettings.lyricsSize * 100f),
                     value = visualSettings.lyricsSize,
                     valueRange = 0.5f..1.5f,
@@ -414,44 +417,39 @@ fun LyricsOptionsPanel(
     }
 }
 
+/** A visual setting, drawn like the sliders in the player's effects tab. */
 @Composable
 private fun VisualSliderRow(
     label: String,
     valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    backdrop: Backdrop,
     onValueChange: (Float) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 2.dp),
+            .padding(horizontal = 22.dp, vertical = 4.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = GlassInk,
+                label.uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = GlassInkDim,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.bodySmall,
-                color = GlassInkDim,
-            )
+            Text(valueText, style = MaterialTheme.typography.titleMedium, color = GlassInk)
         }
-        Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+        dev.lelonio.square.ui.glass.LiquidSlider(
+            value = { value.coerceIn(valueRange.start, valueRange.endInclusive) },
             onValueChange = onValueChange,
             valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = GlassInk,
-                activeTrackColor = GlassInk,
-                inactiveTrackColor = GlassInk.copy(alpha = 0.22f),
-            ),
+            visibilityThreshold = 0.001f,
+            backdrop = backdrop,
+            accentColor = MaterialTheme.colorScheme.primary,
+            trackColor = GlassInk.copy(alpha = 0.22f),
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }

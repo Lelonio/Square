@@ -778,4 +778,22 @@
     <string name="jam_join_failed">Jam에 참여할 수 없어요</string>
     <string name="jam_scan">Jam 코드 스캔</string>
     <string name="jam_of">%1$s님의 Jam</string>
+    <string name="lyrics_syllable">음절 단위</string>
+    <string name="lyrics_sync_mode">싱크</string>
+    <string name="lyrics_sync_syllable">음절</string>
+    <string name="lyrics_sync_word">단어</string>
+    <string name="lyrics_sync_line">줄</string>
+    <string name="lyrics_overlapping">겹치는 줄</string>
+    <string name="lyrics_overlapping_summary">듀엣과 겹치는 줄을 함께 강조</string>
+    <string name="lyrics_presets">애니메이션 프리셋</string>
+    <string name="lyrics_preset_default">기본</string>
+    <string name="lyrics_preset_energy">에너지 넘치게</string>
+    <string name="lyrics_preset_dreamy">몽환적인 빛</string>
+    <string name="lyrics_preset_minimal">미니멀</string>
+    <string name="lyrics_inactive_blur">다른 줄 흐리게</string>
+    <string name="lyrics_glow_intensity">빛</string>
+    <string name="lyrics_glow_radius">빛 반경</string>
+    <string name="lyrics_jump">점프</string>
+    <string name="lyrics_size">가사 크기</string>
+    <string name="lyrics_recenter">곡으로 돌아가기</string>
 </resources>
