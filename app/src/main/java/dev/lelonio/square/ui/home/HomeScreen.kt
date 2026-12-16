@@ -592,7 +592,7 @@ fun HomeScreen(
                     // looked at, so each release gets the width of the page and
                     // the cover carries it.
                     items(
-                        feed.newReleases.take(FEED_SIZE),
+                        feed.newReleases.distinctBy { it.uri }.take(FEED_SIZE),
                         key = { it.uri },
                         contentType = { "releases" },
                     ) { item ->
@@ -1401,7 +1401,9 @@ private fun <T> Carousel(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(top = 14.dp),
     ) {
-        items(items, key = key) { item(it) }
+        // Spotify can send the same playlist twice in a shelf, and a lazy row
+        // throws on a repeated key: the app crashed at every start.
+        items(items.distinctBy(key), key = key) { item(it) }
     }
 }
 
@@ -1700,7 +1702,7 @@ private fun YouTubeHome(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpenPlaylist(entry) }
                         }
                     }
@@ -1812,7 +1814,7 @@ fun SourceRowsPage(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpen(entry) }
                         }
                     }
