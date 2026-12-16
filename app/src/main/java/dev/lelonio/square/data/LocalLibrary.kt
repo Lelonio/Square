@@ -158,12 +158,104 @@ object LocalLibrary {
         ContentUris.withAppendedId(collection(), idOfUri(uri))
 
     /**
-     * Everything the index calls music, newest first.
+     * Everything the index calls music, newest first, less what is in a folder
+     * the listener has hidden.
      *
      * Newest first because these arrive by download: what was fetched last is
      * what the user came looking for, and alphabetical order would bury it.
+     *
+     * Hidden here rather than on each screen, so a hidden folder is gone from
+     * everywhere at once: the Local files list, the songs a Spotify playlist's
+     * local entries are matched against, and the saved queue put back on start.
      */
-    suspend fun tracks(context: Context): List<CatalogTrack> = withContext(Dispatchers.IO) {
+    suspend fun tracks(context: Context): List<CatalogTrack> {
+        val all = everyTrack(context)
+        val hidden = hiddenFolders(context)
+        return if (hidden.isEmpty()) all else all.filterNot { isHidden(it.localFile, hidden) }
+    }
+
+    /**
+     * The folders kept out of the library, as paths on the phone.
+     *
+     * Read from the application rather than passed in: every caller is
+     * somewhere with a context and none of them with the preferences to hand.
+     */
+    private fun hiddenFolders(context: Context): Set<String> =
+        (context.applicationContext as? dev.lelonio.square.SquareApplication)
+            ?.preferences?.hiddenFolders?.value.orEmpty()
+
+    /**
+     * Whether the file at [path] is inside one of the [hidden] folders, or in a
+     * folder under one of them.
+     *
+     * Under one too, because what people hide is a whole app's sounds:
+     * WhatsApp files its voice notes in a new folder each week, and hiding
+     * them one week at a time would be no use. Ignoring case, as the phone's
+     * shared storage does. A file whose path the index does not give cannot be
+     * placed in any folder, so it stays.
+     */
+    fun isHidden(path: String?, hidden: Set<String>): Boolean {
+        if (path.isNullOrEmpty()) return false
+        return hidden.any { folder ->
+            val root = folder.trimEnd('/')
+            root.isNotEmpty() && path.startsWith("$root/", ignoreCase = true)
+        }
+    }
+
+    /**
+     * The path on the phone of a folder the system's folder picker returned,
+     * from the provider it came from and its tree document id, or null if it
+     * cannot be told.
+     *
+     * The picker answers with an id rather than a path. From the phone's
+     * storage: "primary:Music/Rock", "home:Notes" for its Documents shortcut,
+     * and "<volume>:Music" for a memory card or a USB drive, mounted under
+     * /storage by that volume's id. From the Downloads shortcut: "downloads"
+     * for the folder itself (pickable until Android 11) and "raw:/storage/..."
+     * for one in it up to Android 10. From Android 11 a folder in Downloads
+     * comes as "msd:<number>", which names no path at all: see
+     * [isDownloadsWithoutPath]. Any other provider (a cloud drive, another
+     * app's documents) has no folder the index would give a song.
+     */
+    fun folderOfTreeId(authority: String?, id: String, primaryRoot: String): String? {
+        val primary = primaryRoot.trimEnd('/')
+        return when (authority) {
+            EXTERNAL_STORAGE_AUTHORITY -> {
+                val volume = id.substringBefore(':', missingDelimiterValue = "")
+                val inside = id.substringAfter(':', missingDelimiterValue = "").trim('/')
+                val root = when {
+                    volume.equals("primary", ignoreCase = true) -> primary
+                    // The picker's "Documents" shortcut, which is that folder
+                    // of the phone's storage.
+                    volume.equals("home", ignoreCase = true) -> "$primary/Documents"
+                    volume.isEmpty() || '/' in volume -> return null
+                    else -> "/storage/$volume"
+                }
+                if (inside.isEmpty()) root else "$root/$inside"
+            }
+            DOWNLOADS_AUTHORITY -> when {
+                id == "downloads" -> "$primary/Download"
+                id.startsWith("raw:") ->
+                    id.removePrefix("raw:").trimEnd('/').takeIf { it.startsWith("/") && it.length > 1 }
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * A folder in Downloads as Android 11 and later name it, by a number with
+     * no path to be had from it; the same folder chosen from the phone's
+     * storage in the picker comes with one.
+     */
+    fun isDownloadsWithoutPath(authority: String?, id: String): Boolean =
+        authority == DOWNLOADS_AUTHORITY && id.startsWith("msd:")
+
+    const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
+
+    /** Every song in the index, hidden folders included. */
+    private suspend fun everyTrack(context: Context): List<CatalogTrack> = withContext(Dispatchers.IO) {
         if (!granted(context)) return@withContext emptyList()
 
         val columns = arrayOf(

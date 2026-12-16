@@ -41,6 +41,21 @@ object LocalFileBindings {
         push()
     }
 
+    /**
+     * Lets go of the files [drop] picks out, kept and told to the engine: the
+     * ones in a folder hidden since they were matched, which would otherwise
+     * still play from a saved queue. Told even when nothing is left, since the
+     * engine's list is replaced, never added to.
+     */
+    fun forget(drop: (String) -> Boolean) {
+        val gone = bindings.filterValues(drop).keys
+        if (gone.isEmpty()) return
+        gone.forEach { bindings.remove(it) }
+        val json = JSONObject(bindings.toMap()).toString()
+        runCatching { store?.writeText(json) }
+        runCatching { dev.lelonio.square.nativecore.NativeBridge.setLocalFiles(json) }
+    }
+
     /** Everything kept, to the engine: on every match, and when it starts. */
     fun push() {
         if (bindings.isEmpty()) return

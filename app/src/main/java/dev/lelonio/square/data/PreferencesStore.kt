@@ -310,6 +310,21 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_LYRICS_FOLDER, value).apply()
     }
 
+    // Copied: the set SharedPreferences hands back must not be changed.
+    private val _hiddenFolders = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN_FOLDERS, null)?.toSet().orEmpty())
+
+    /**
+     * Folders on the phone whose songs stay out of the local files, as paths,
+     * each taking the folders under it with it. See LocalLibrary.isHidden.
+     */
+    val hiddenFolders: StateFlow<Set<String>> = _hiddenFolders.asStateFlow()
+
+    fun setHiddenFolders(value: Set<String>) {
+        val kept = value.toSet()
+        _hiddenFolders.value = kept
+        prefs.edit().putStringSet(KEY_HIDDEN_FOLDERS, kept).apply()
+    }
+
     private val _lyricsOffsets = MutableStateFlow(
         prefs.all.mapNotNull { (key, value) ->
             if (key.startsWith(KEY_LYRICS_OFFSET_PREFIX) && value is Int) {
@@ -590,6 +605,7 @@ class PreferencesStore(context: Context) {
         const val KEY_PURE_BLACK = "pure_black"
         const val KEY_SERIF_ARTIST_NAMES = "serif_artist_names"
         const val KEY_LYRICS_FOLDER = "lyrics_folder"
+        const val KEY_HIDDEN_FOLDERS = "hidden_folders"
         const val KEY_LYRICS_OFFSET_PREFIX = "lyrics_offset:"
         const val KEY_SPICY_LYRICS = "spicy_lyrics_key"
         const val KEY_PREFERRED_LYRICS = "preferred_lyrics_source"
