@@ -47,7 +47,7 @@ import dev.lelonio.square.ui.glass.liquidGlass
  * saving without the change of material — what is behind the player barely
  * moves anyway, being the artwork it is opening over.
  */
-val LocalGlassEnabled = androidx.compose.runtime.compositionLocalOf { true }
+val LocalGlassEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 /**
  * Whether the player is standing still.
@@ -63,7 +63,7 @@ val LocalGlassEnabled = androidx.compose.runtime.compositionLocalOf { true }
  * player with the glass turned off had no moving cover either — two unrelated
  * things behind one flag.
  */
-val LocalPlayerSettled = androidx.compose.runtime.compositionLocalOf { true }
+val LocalPlayerSettled = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 @Composable
 fun GlassSurface(

@@ -91,29 +91,20 @@ fun NowPlayingSheet(
     //
     // These two are derived rather than read directly so a recomposition
     // happens when the answer *changes*, not when the number does.
-    val expandedState = remember { derivedStateOf { progress.value > 0.001f } }
-    val expandedVisible by expandedState
+    val expandedVisible by remember { derivedStateOf { progress.value > 0.001f } }
 
     // True only at the two ends of the travel; see LocalGlassEnabled.
     val settled by remember {
         derivedStateOf { progress.value <= 0.001f || progress.value >= AT_REST }
     }
-    // Derived boolean so draw-phase glass observers only wake at start and end
-    // of the travel instead of invalidating every DrawBackdropNode every frame.
-    val isTravellingState = remember(progress) {
-        derivedStateOf { progress.value > PILL_UNTIL && progress.value < AT_REST }
-    }
-    val travelling: () -> Boolean = remember(isTravellingState) {
-        { isTravellingState.value }
+    // The same, asked while a frame is drawn: every pane on the player holds
+    // its capture for the length of the travel; see LocalGlassHeldWhileMoving.
+    val travelling: () -> Boolean = remember(progress) {
+        { progress.value > 0.001f && progress.value < AT_REST }
     }
     val pageFrozen = LocalGlassFrozen.current
-    // The page's own hold only while the player is the pill over it. The page
-    // is held for as long as the player covers it, which is right for the
-    // page; taken up here as well, it held the open player's glass for good,
-    // the buttons keeping the picture of whatever was behind them when it
-    // opened, through a change of tab, of song, and every frame of a Canvas.
     val glassHeld: () -> Boolean = remember(pageFrozen, travelling) {
-        { travelling() || (pageFrozen() && progress.value <= PILL_UNTIL) }
+        { travelling() || pageFrozen() }
     }
 
     val host = LocalView.current
@@ -153,22 +144,17 @@ fun NowPlayingSheet(
         // the first frame of its opening held that frame for a fifth of a
         // second: the touch seemed not to have been heard. Shut, its layer is
         // at nothing and not drawn at all.
-        val keep = dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+        val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+            dev.lelonio.square.ui.perf.FrameRate.keepPlayer
         if (expandedVisible || keep) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    // Skip drawing entirely while shut so HWUI doesn't keep or flush
-                    // the composed player's glass Offscreen layers while browsing.
-                    .drawWithContent {
-                        if (expandedState.value) drawContent()
-                    }
                     // Kept made while shut, it is also kept out of reach: put
-                    // far off the screen, where no touch can find it. Reads the
-                    // derived boolean so placement only runs on open/close, not
-                    // every frame of the animation.
+                    // far off the screen, where no touch can find it. Read
+                    // while placing, so it costs a placing and no more.
                     .offset {
-                        if (!expandedState.value) IntOffset(0, 100_000) else IntOffset.Zero
+                        if (progress.value <= 0.001f) IntOffset(0, 100_000) else IntOffset.Zero
                     }
                     .graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)
@@ -247,6 +233,19 @@ fun NowPlayingSheet(
                             }
                             .graphicsLayer {
                                 if (PlayerMorph.pill == null) return@graphicsLayer
+                                // One picture for the way, on a phone that cannot
+                                // draw the player's room afresh on every frame:
+                                // it does not change while it travels, and only
+                                // its place and its strength do. See FrameRate.
+                                compositingStrategy = if (
+                                    dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                    dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                    progress.value < 0.999f
+                                ) {
+                                    CompositingStrategy.Offscreen
+                                } else {
+                                    CompositingStrategy.Auto
+                                }
                                 // Never quite nothing: a layer at nothing is
                                 // not drawn, and the glass would see nothing.
                                 alpha = PlayerMorph.ground().coerceAtLeast(HARDLY)
@@ -258,7 +257,6 @@ fun NowPlayingSheet(
                         LocalGlassEnabled provides settled,
                         LocalPlayerSettled provides settled,
                         LocalGlassFrozen provides glassHeld,
-                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides travelling,
                     ) {
                         expandedContent()
                     }

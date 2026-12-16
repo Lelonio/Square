@@ -4677,9 +4677,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
             container.playlistOrder.record(playlist.uri)
-            container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
-            dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
         }
+        container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
+        dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
 
         if (playlist.uri == LocalLibrary.CONTEXT_URI) {
             openLocalFiles(playlist)

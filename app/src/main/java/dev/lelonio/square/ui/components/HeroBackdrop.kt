@@ -1,10 +1,8 @@
 package dev.lelonio.square.ui.components
 
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -194,7 +192,7 @@ fun HeroBackdrop(
         val cover = (sharp ?: loadArt(context, artworkUrl, COVER_PX))?.let { onGpu(it) }
         val loaded = if (sharp != null) large else artworkUrl
         val coverAt = android.os.SystemClock.elapsedRealtime()
-        val loadedArt = if (cover == null) {
+        value = if (cover == null) {
             value.takeIf { from != null }
         } else {
             coroutineScope {
@@ -203,13 +201,6 @@ fun HeroBackdrop(
                 ArtSet(cover, edge.await(), blur.await(), zoom)
             }
         }
-        // Wait for PageMorph to finish zooming before starting the 450ms cover
-        // crossfade so the hardware layer cache isn't invalidated mid-animation.
-        if (from != null && dev.lelonio.square.ui.PageMorph.moving()) {
-            androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
-                .first { !it }
-        }
-        value = loadedArt
         android.util.Log.i(
             "SquareArt",
             "hero: cover in ${coverAt - started} ms, copies in " +
@@ -281,7 +272,7 @@ fun HeroBackdrop(
                     },
                 ),
         ) {
-        CoverFill(art = art, instant = from != null, modifier = Modifier.fillMaxSize())
+        CoverFill(art = art, modifier = Modifier.fillMaxSize())
 
         // The moving cover over the still one, which stays underneath as what is
         // shown until the first frame arrives.
@@ -304,7 +295,7 @@ fun HeroBackdrop(
         if (artworkUrl != null) {
             Crossfade(
                 targetState = art,
-                animationSpec = tween(if (from != null) 160 else SWAP_MS),
+                animationSpec = tween(SWAP_MS),
                 label = "coverBlur",
                 modifier = Modifier.fillMaxSize(),
             ) { shown ->
@@ -532,14 +523,10 @@ private val HeroBlur = BlurTransformation(radius = 10, passes = 2)
  * Cross-faded on a change of song, so a new cover arrives the way it did.
  */
 @Composable
-private fun CoverFill(
-    art: ArtSet?,
-    instant: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
+private fun CoverFill(art: ArtSet?, modifier: Modifier = Modifier) {
     Crossfade(
         targetState = art,
-        animationSpec = if (instant) snap() else tween(SWAP_MS),
+        animationSpec = tween(SWAP_MS),
         label = "cover",
         modifier = modifier,
     ) { shown ->

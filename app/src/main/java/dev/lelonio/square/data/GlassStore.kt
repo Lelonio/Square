@@ -58,12 +58,7 @@ enum class GlassProfile(
             surfaceOpacity = 0.55f,
         )
 
-        Balanced -> GlassEffectConfig(
-            // Skip the extra 7-pass frostRows chain by default so Liquid Glass
-            // stays within GPU scratch-surface budgets at 120 Hz; Quality keeps
-            // deeper frost enabled and users can still toggle frost manually.
-            frost = false,
-        )
+        Balanced -> GlassEffectConfig()
 
         Quality -> GlassEffectConfig(
             vibrancy = 1.4f,
@@ -71,7 +66,6 @@ enum class GlassProfile(
             lensHeight = 0.5f,
             lensAmount = 0.8f,
             chromaticAberration = true,
-            frost = true,
         )
     }
 }

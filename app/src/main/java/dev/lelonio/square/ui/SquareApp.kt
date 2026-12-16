@@ -239,7 +239,7 @@ private val expandSpec = dev.lelonio.square.ui.player.PlayerMotion
  * then set moving.
  */
 private suspend fun Animatable<Float, AnimationVector1D>.openPlayer() {
-    if (!dev.lelonio.square.ui.perf.FrameRate.keepPlayer && value <= AJAR) {
+    if (value <= AJAR) {
         if (value != AJAR) snapTo(AJAR)
         androidx.compose.runtime.withFrameNanos {}
         androidx.compose.runtime.withFrameNanos {}
@@ -1036,9 +1036,8 @@ fun SquareApp(
     // under the title and the transport bent a colour that was not on screen,
     // and sat on the ambient without ever picking anything up from it.
     val playerBackdrop = rememberLayerBackdrop()
-    LaunchedEffect(ambientArt) {
-        playerBackdrop.invalidateRecording()
-    }
+    // A picture of it for the player's panes while the player travels.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(playerBackdrop, key = ambientArt, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "player")
 
     // Everything the modals cover: the screens, the bars *and* the player. The
     // sheets used to sample `pageBackdrop`, which stops at the navigation host,
@@ -1109,22 +1108,6 @@ fun SquareApp(
     // How far the player is open, 0 to 1. A value rather than a destination:
     // see NowPlayingSheet for why the player stopped being a route.
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
-    val playerTravellingState = remember(expand) {
-        derivedStateOf {
-            expand.value > dev.lelonio.square.ui.player.PILL_UNTIL && expand.value < 0.985f
-        }
-    }
-    val playerTravelling: () -> Boolean = remember(playerTravellingState) {
-        { playerTravellingState.value }
-    }
-    // Stays true all the way to 1f so pageBackdrop and the bottom bar never
-    // unfreeze and re-render at 0.985f right before barsVisible drops at 0.999f.
-    val playerCoveringState = remember(expand) {
-        derivedStateOf { expand.value > dev.lelonio.square.ui.player.PILL_UNTIL }
-    }
-    val playerCovering: () -> Boolean = remember(playerCoveringState) {
-        { playerCoveringState.value }
-    }
     // The player between shut and open is the heaviest thing on screen: on a
     // mid-range phone the screen is held at 60 Hz for it; see FrameRate.
     LaunchedEffect(expand) {
@@ -1579,11 +1562,8 @@ fun SquareApp(
         // on the route and on the open page, because the detail screen swaps its
         // contents without the route changing at all.
         val navFreeze = remember { dev.lelonio.square.ui.glass.NavTransitionFreeze() }
-        val pageMoving = remember(scrollActivity, navFreeze, playerCovering) {
-            { scrollActivity.scrolling || navFreeze.frozen() || playerCovering() || PageMorph.moving() }
-        }
-        val appMorphMoving: () -> Boolean = remember(playerCovering) {
-            { playerCovering() || PageMorph.moving() }
+        val pageMoving = remember(scrollActivity, navFreeze) {
+            { scrollActivity.scrolling || navFreeze.frozen() }
         }
 
         // Who is listening, for the headings of the main tabs; see TabHeader.
@@ -1611,7 +1591,6 @@ fun SquareApp(
             dev.lelonio.square.ui.components.LocalTabAccount provides tabAccount,
             dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides glassConfig,
             dev.lelonio.square.ui.glass.LocalGlassFrozen provides pageMoving,
-            dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides appMorphMoving,
             dev.lelonio.square.ui.components.LocalGlassSheetHost provides sheetHost,
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -1808,23 +1787,30 @@ fun SquareApp(
                 val barsVisible by remember {
                     derivedStateOf { expand.value < 0.999f }
                 }
-                val pageBackdropFrozen: () -> Boolean = remember(playerCovering) {
-                    { playerCovering() || PageMorph.moving() }
-                }
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(
-                            if (barsVisible) {
-                                Modifier.layerBackdrop(
-                                    pageBackdrop,
-                                    frozen = pageBackdropFrozen,
-                                    replayFrozen = playerCovering,
-                                )
+                        // Kept as one picture while the player opens or shuts
+                        // over it, on a phone whose GPU cannot draw the page
+                        // afresh under the player on every frame: nothing on it
+                        // moves meanwhile, and a buffer of its own is drawn
+                        // again only when something in it does. See FrameRate.
+                        .graphicsLayer {
+                            compositingStrategy = if (
+                                dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                expand.value > 0.001f && expand.value < 0.999f
+                            ) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                             } else {
-                                Modifier
-                            },
-                        ),
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        }
+                        .then(
+                            if (barsVisible) Modifier.layerBackdrop(pageBackdrop)
+                            else Modifier,
+                        )
+                        ,
                 ) {
                     Box(
                         Modifier
@@ -2402,7 +2388,7 @@ fun SquareApp(
                             // Resolved here rather than inside the play
                             // callbacks: those are not composables.
                             val source = page.sourceLabel()
-                            SquareTheme(seed = detailAccent, animate = false) {
+                            SquareTheme(seed = detailAccent) {
                                 val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
                                 // Asked for once the page knows it is the
                                 // account's own and every song is in.
@@ -2617,17 +2603,17 @@ fun SquareApp(
                     // each of its panes recorded the page again for every frame
                     // of that, to be seen at a fraction of its strength.
                     val barFrozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
-                    val barHeld: () -> Boolean = remember(barFrozen, playerCovering) {
-                        // And while a page grows under it, for the same reason.
-                        { playerCovering() || PageMorph.moving() || barFrozen() }
+                    val playerTravelling: () -> Boolean = remember(expand) {
+                        { expand.value > 0.001f && expand.value < 0.999f }
                     }
-                    val barHeldWhileMoving: () -> Boolean = remember(playerCovering) {
-                        { playerCovering() || PageMorph.moving() }
+                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
+                        // And while a page grows under it, for the same reason.
+                        { playerTravelling() || PageMorph.moving() || barFrozen() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
                         dev.lelonio.square.ui.glass.LocalGlassFrozen provides barHeld,
-                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides barHeldWhileMoving,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides playerTravelling,
                     ) {
                     // One pane of glass, given to both the bar and the pill
                     // above it — which is how the reference does it: the tab bar
@@ -3426,15 +3412,7 @@ fun SquareApp(
                               Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop).background(Color(0xFF402020)))
                               return@NowPlayingSheet
                           }
-                          Box(
-                              Modifier
-                                  .fillMaxSize()
-                                  .layerBackdrop(
-                                      playerBackdrop,
-                                      frozen = playerTravelling,
-                                      replayFrozen = playerTravelling,
-                                  ),
-                          ) {
+                          Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
                             // The player's own room, out of the record it is
                             // playing: see AmbientArtworkBackground. The tone
                             // is the catalogue's where it gave one and the

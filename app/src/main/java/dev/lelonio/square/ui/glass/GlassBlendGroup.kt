@@ -61,35 +61,9 @@ class GlassGroupMember internal constructor(
     internal val press: GlassPressState?,
 ) {
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, androidx.compose.runtime.neverEqualPolicy())
-    private var lastRelativeOrigin: Offset? = null
-    private var lastSize: androidx.compose.ui.unit.IntSize = androidx.compose.ui.unit.IntSize.Zero
 
     /** Its own corner radius in pixels; a capsule's is half its short side. */
     internal var cornerRadiusPx: Float? = null
-
-    /**
-     * Updates placement without triggering a snapshot invalidation when the
-     * whole blend group moves together (e.g. during sheet or page morphs) and
-     * this member's position and size relative to [surface] did not change.
-     */
-    internal fun updateCoordinates(coords: LayoutCoordinates, surface: LayoutCoordinates?) {
-        if (!coords.isAttached) return
-        val newSize = coords.size
-        val newOrigin = if (surface != null && surface.isAttached) {
-            runCatching { surface.localPositionOf(coords, Offset.Zero) }.getOrNull()
-        } else {
-            null
-        }
-        val changed = coordinates == null ||
-            newSize != lastSize ||
-            newOrigin == null ||
-            newOrigin != lastRelativeOrigin
-        if (changed) {
-            lastSize = newSize
-            lastRelativeOrigin = newOrigin
-            coordinates = coords
-        }
-    }
 }
 
 @Stable
@@ -110,18 +84,6 @@ class GlassBlendGroupState internal constructor() {
 
     internal fun unregister(member: GlassGroupMember) {
         members -= member
-    }
-
-    /** Zero-allocation check used while drawing; avoids building a full frame just to test emptiness. */
-    internal fun hasShapes(): Boolean {
-        val s = surface ?: return false
-        if (!s.isAttached) return false
-        val limit = minOf(members.size, LiquidGlassShader.MAX_SHAPES)
-        for (i in 0 until limit) {
-            val c = members[i].coordinates ?: continue
-            if (c.isAttached && c.size.width > 0 && c.size.height > 0) return true
-        }
-        return false
     }
 
     internal fun frame(): GlassGroupFrame {
@@ -228,7 +190,7 @@ fun GlassBlendGroup(
                 // material filled its whole surface, headroom and all: with
                 // the player's title hidden behind the lyrics, a band of glass
                 // the full width of the screen stood over the karaoke button.
-                .drawWithContent { if (state.hasShapes()) drawContent() }
+                .drawWithContent { if (state.frame().shapes.isNotEmpty()) drawContent() }
                 .liquidGlass(
                     config = config,
                     shape = RoundedCornerShape(0.dp),

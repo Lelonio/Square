@@ -107,10 +107,10 @@ import kotlinx.coroutines.flow.collectLatest
  * over before it could be followed.
  */
 object PlayerMotion : FloatAnimationSpec {
-    private val open = FloatTweenSpec(OPEN_MS, 0, CubicBezierEasing(0.22f, 0f, 0.08f, 1f))
+    private val open = FloatTweenSpec(OPEN_MS, 0, CubicBezierEasing(0.6f, 0f, 0.1f, 1f))
     private val carryOn = FloatSpringSpec(Spring.DampingRatioNoBouncy, 300f, 0.0005f)
     private val shut = FloatSpringSpec(0.76f, 300f, 0.0005f)
-    private val shutFromOpen = FloatSpringSpec(0.76f, 180f, 0.0005f)
+    private val shutFromOpen = FloatSpringSpec(0.76f, 150f, 0.0005f)
 
     private fun pick(from: Float, to: Float, velocity: Float): FloatAnimationSpec = when {
         to < from -> if (velocity == 0f && from > 1f - FROM_REST) shutFromOpen else shut
@@ -142,7 +142,7 @@ object PlayerMotion : FloatAnimationSpec {
         .getDurationNanos(initialValue, targetValue, initialVelocity)
 }
 
-private const val OPEN_MS = 420
+private const val OPEN_MS = 520
 
 /** How far along the travel the pill's glass is last seen, and its fade. */
 private const val GLASS_UNTIL = 0.375f
@@ -281,11 +281,7 @@ internal fun MorphPane() {
     }
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val locals = PlayerMorph.locals ?: return
-    val visible by remember {
-        derivedStateOf { PlayerMorph.progress() > 0.001f && PlayerMorph.ground() < 1f }
-    }
-    if (!visible) return
-    if (dev.lelonio.square.ui.perf.FrameRate.cachedMorphPane) {
+    if (dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cachedMorphPane) {
         CachedMorphPane(config, behind, locals)
         return
     }
@@ -393,15 +389,10 @@ private fun CachedMorphPane(config: GlassEffectConfig, behind: Backdrop, locals:
                         cornerRadius = CornerRadius(radius),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(rim),
                     )
-                },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .liquidGlass(config = config, applyEdgeEffects = false, backdropScale = 0.25f)
-                    .then(PlayerMorph.light ?: Modifier),
-            )
-        }
+                }
+                .liquidGlass(config = config, applyEdgeEffects = false)
+                .then(PlayerMorph.light ?: Modifier),
+        )
     }
     }
 }
@@ -414,12 +405,32 @@ private fun CachedMorphPane(config: GlassEffectConfig, behind: Backdrop, locals:
  * two are standing on each other; see [PlayerMorph.ownCover].
  */
 internal fun Modifier.morphPicture(flies: Boolean): Modifier = graphicsLayer {
-    val whole = PlayerMorph.ownCover()
-    alpha = if (!flies || PlayerMorph.thumbnail == null) 1f else whole
+    // A buffer of its own only for as long as there is something to mask.
+    compositingStrategy = if (flies && PlayerMorph.ownCover() < 1f) {
+        CompositingStrategy.Offscreen
+    } else {
+        CompositingStrategy.Auto
+    }
 }.drawWithContent {
     val whole = PlayerMorph.ownCover()
-    if (!flies || PlayerMorph.thumbnail == null || whole > 0f) {
+    if (!flies || whole >= 1f || PlayerMorph.thumbnail == null) {
         drawContent()
+        return@drawWithContent
+    }
+    // Where the picture will end. Anything above is the picture itself, which
+    // would show as a second one round the copy.
+    val foot = size.width / COVER_ASPECT
+    val below = max(whole, PlayerMorph.ground())
+    withGround {
+        this@drawWithContent.drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = whole), Color.Black.copy(alpha = below)),
+                startY = foot * (1f - FOOT_FADE),
+                endY = foot,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
     }
 }
 
@@ -635,26 +646,16 @@ internal fun FlyingCover(
         animationSpec = tween(if (spent) LET_GO_MS else 0),
         label = "flyingCover",
     )
-    val clipOutlinePath = remember { Path() }
-    val besideMatrix = remember { Matrix() }
     Canvas(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
                 // Asked while drawing: the first frame of the way shut has to
                 // have it, before anything has had a chance to recompose.
-                val p = PlayerMorph.progress()
-                val shown = p > 0.001f && (p < 0.999f || presence > 0f)
-                alpha = when {
-                    !shown -> 0f
-                    p >= 0.999f -> presence
-                    else -> 1f
-                }
-                compositingStrategy = if (shown) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                alpha = if (PlayerMorph.progress() >= 0.999f) presence else 1f
+                compositingStrategy = CompositingStrategy.Offscreen
             },
     ) {
-        val p = PlayerMorph.progress()
-        if (p <= 0.001f || (p >= 0.999f && presence <= 0f)) return@Canvas
         val pill = PlayerMorph.pill ?: return@Canvas
         val thumb = PlayerMorph.thumbnail ?: return@Canvas
         val front = sleeve ?: picture ?: return@Canvas
@@ -680,9 +681,7 @@ internal fun FlyingCover(
             bottomRight = open,
             bottomLeft = open,
         )
-        clipOutlinePath.rewind()
-        clipOutlinePath.addRoundRect(outline)
-        clipPath(clipOutlinePath) {
+        clipPath(Path().apply { addRoundRect(outline) }) {
             drawCropped(front, rect, zoom = 1f, alpha = 1f)
             if (picture != null && picture !== front) {
                 // Changed over while still small, where two pictures lying on
@@ -691,7 +690,7 @@ internal fun FlyingCover(
             }
         }
         if (soft != null && beyond != null) {
-            drawBeside(soft, beyond, besideMatrix, rect, PlayerMorph.beside())
+            drawBeside(soft, beyond, rect, PlayerMorph.beside())
         }
         // The foot gives way as it does where it is going, coming on with the
         // size: a small cover with a soft bottom edge only looks broken. What
@@ -723,19 +722,20 @@ internal fun FlyingCover(
 private fun DrawScope.drawBeside(
     soft: ImageBitmap,
     paint: Paint,
-    matrix: Matrix,
     rect: Rect,
     strength: Float,
 ) {
     if (strength <= 0f || rect.right >= size.width) return
     val scale = max(rect.width / soft.width, rect.height / soft.height)
-    matrix.reset()
-    matrix.setScale(scale, scale)
-    matrix.postTranslate(
-        rect.center.x - soft.width * scale / 2f,
-        rect.center.y - soft.height * scale / 2f,
+    paint.shader.setLocalMatrix(
+        Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(
+                rect.center.x - soft.width * scale / 2f,
+                rect.center.y - soft.height * scale / 2f,
+            )
+        },
     )
-    paint.shader.setLocalMatrix(matrix)
     // The cover's own edge gives way into it, so there is no line between.
     val band = rect.width * SIDE_FADE
     val give = strength * ((size.width - rect.right) / band).coerceIn(0f, 1f)

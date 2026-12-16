@@ -90,8 +90,6 @@ fun LiquidSlider(
 
     val trackBackdrop = rememberLayerBackdrop()
     val dispersion = LocalGlassEffectConfig.current.chromaticAberration
-    val appFrozen = LocalGlassFrozen.current
-    val appHeldWhileMoving = LocalGlassHeldWhileMoving.current
 
     BoxWithConstraints(
         modifier.fillMaxWidth(),
@@ -231,10 +229,7 @@ fun LiquidSlider(
                 .zIndex(1f),
         )
 
-        val thumbFrozen = remember(appFrozen, dampedDragAnimation) {
-            { appFrozen() || dampedDragAnimation.pressProgress <= 0f }
-        }
-        Box(Modifier.layerBackdrop(trackBackdrop, frozen = thumbFrozen)) {
+        Box(Modifier.layerBackdrop(trackBackdrop)) {
             Box(
                 Modifier
                     .clip(ContinuousCapsule())
@@ -350,9 +345,7 @@ fun LiquidSlider(
                             1f - progress
                         }
                         drawRect(Color.White.copy(alpha = resting))
-                    },
-                    frozen = thumbFrozen,
-                    heldWhileMoving = appHeldWhileMoving
+                    }
                 )
                 // Required rather than asked for: a thumb taller than the
                 // slider it sits on keeps its size and overhangs the track.

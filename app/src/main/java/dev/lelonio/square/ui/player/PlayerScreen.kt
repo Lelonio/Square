@@ -560,19 +560,13 @@ fun PlayerScreen(
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
     }
     var clipAllowed by remember { mutableStateOf(false) }
+    if (opened) clipAllowed = true
+    // Let go again once shut: the player can stay made while it is (see
+    // NowPlayingSheet), and the clip must not play on where nobody sees it.
     val shut by remember {
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
     }
-    LaunchedEffect(opened, shut) {
-        if (shut) {
-            clipAllowed = false
-        } else if (opened) {
-            // Brief settle before inflating ExoPlayer/TextureView so the landing
-            // frame doesn't stall on decoder/surface setup.
-            kotlinx.coroutines.delay(140)
-            clipAllowed = true
-        }
-    }
+    if (shut) clipAllowed = false
 
     // The Canvas gets a layer of its own so the glass over it refracts the clip
     // rather than the app's blurred artwork. It is combined with the app
@@ -588,17 +582,11 @@ fun PlayerScreen(
     // brown over a screen lit blue. This layer changes only as the light
     // fades, not with every frame of the video.
     val lightBackdrop = rememberLayerBackdrop()
-    val travellingState = remember {
-        derivedStateOf {
-            val p = PlayerMorph.progress()
-            p > PILL_UNTIL && p < 0.985f
-        }
-    }
-    val playerTravelling: () -> Boolean = remember(travellingState) { { travellingState.value } }
-    LaunchedEffect(state.artworkUrl, coverHeroUrl, coverSquareUrl) {
-        canvasBackdrop.invalidateRecording()
-        lightBackdrop.invalidateRecording()
-    }
+    // Pictures of both for the panes while the player travels; see FreezeBackdrop.
+    // Not the Canvas's: the cover is in it, and flies in on the way. The panes
+    // darken as it comes over them; a picture of it, at rest or empty, showed
+    // them lighter the whole way and then jumping to their colour at the end.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(lightBackdrop, key = state.artworkUrl, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "light")
     val groundBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop)
     val glassBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop, canvasBackdrop)
 
@@ -611,6 +599,7 @@ fun PlayerScreen(
     // there: where it differed from the clip, the previous and play discs and
     // the tabs came out a flat milky fill beside a next disc and a title that
     // happened to sit over matching colours, and read as another glass.
+    var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
     // starts to be shaded.
     var blurTop by remember { mutableFloatStateOf(Float.NaN) }
@@ -790,7 +779,7 @@ fun PlayerScreen(
     ) {
         // Recorded for the glass above, so light drawn here is light the
         // buttons and the panels refract; see lightBackdrop.
-        Box(Modifier.fillMaxSize().layerBackdrop(lightBackdrop, frozen = playerTravelling)) {
+        Box(Modifier.fillMaxSize().layerBackdrop(lightBackdrop)) {
             // On its side, the room is the sleeve itself, blurred and dimmed:
             // the picture behind the player upright is often another one — the
             // record's extended artwork — and beside the sleeve it read as two
@@ -857,7 +846,7 @@ fun PlayerScreen(
                     scaleY = shrink
                     alpha = 1f - travel * 0.5f
                 }
-                .layerBackdrop(canvasBackdrop, frozen = playerTravelling),
+                .layerBackdrop(canvasBackdrop),
         ) {
             // The stand-in for a Canvas, for the tracks that have none, and
             // only when it has been asked for. Inside the recorded layer, so
@@ -1012,27 +1001,47 @@ fun PlayerScreen(
                         .fillMaxSize()
                         .morphPicture(coverFlies),
                 )
-                if (coverHeroUrl == null && coverSquareUrl == null &&
-                    state.artworkUrl == null
+                // And the light still moves, in the cover's own colours: it is
+                // what the glass above has to bend. Only *under* the picture,
+                // though — beams sweeping across a photograph wash it out, and
+                // the part of this screen that needs something alive in it is
+                // the colour field below, where the controls sit.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            // Where the picture ends, in this box's own terms:
+                            // it is as tall as the screen is wide, times four
+                            // thirds. Measured rather than guessed, since the
+                            // slot is whatever the phone leaves it.
+                            val ends = (size.width / DETAIL_ASPECT / size.height)
+                                .coerceIn(0f, 1f)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    (ends * 0.8f) to Color.Transparent,
+                                    ends to Color.Black,
+                                    1f to Color.Black,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                val ends = (size.width / DETAIL_ASPECT / size.height)
-                                    .coerceIn(0f, 1f)
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        (ends * 0.8f) to Color.Transparent,
-                                        ends to Color.Black,
-                                        1f to Color.Black,
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                            },
+                    // Only where there is no picture to expand.
+                    //
+                    // The reference puts no invented light on this screen at
+                    // all: what fills it above and below the cover is the cover
+                    // itself, blurred and carried past its own edges. Coloured
+                    // beams over that are a second, competing source — and being
+                    // colours *chosen* rather than colours present, they can be
+                    // ones the sleeve does not contain. A crimson cover was
+                    // reading blue at the foot of the screen for exactly that
+                    // reason. So this is now the stand-in for a screen with no
+                    // artwork behind it, and nothing else.
+                    if (coverHeroUrl == null && coverSquareUrl == null &&
+                        state.artworkUrl == null
                     ) {
                         CoverAura(colors = auraColors, playing = state.isPlaying)
                     }
@@ -1183,9 +1192,7 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .onGloballyPositioned {
-                            if (!playerTravelling()) shadeTop = it.positionInWindow().y
-                        }
+                        .onGloballyPositioned { shadeTop = it.positionInWindow().y }
                         .graphicsLayer { alpha = PlayerMorph.ground() }
                         .drawBehind {
                             val shown = footShade
@@ -1244,14 +1251,10 @@ fun PlayerScreen(
                 Column(
                     Modifier
                         .fillMaxSize()
-                        // See PlayerMorph.controls. Skip drawing entirely while
-                        // invisible (progress <= 0.25) so HWUI doesn't flush all
-                        // 18 player glass Offscreen layers on the first frames.
-                        .drawWithContent {
-                            if (PlayerMorph.controls() > 0f) drawContent()
-                        }
+                        // See PlayerMorph.controls.
                         .graphicsLayer {
                             alpha = PlayerMorph.controls()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                         }
                         // Watched, never consumed: the touch still does
                         // whatever it was for, and the controls come back
@@ -1307,9 +1310,6 @@ fun PlayerScreen(
                     if (!sideways) topBar(
                         Modifier
                             .retreat { chrome }
-                            .drawWithContent {
-                                if (PlayerMorph.topBar() > 0f) drawContent()
-                            }
                             .graphicsLayer { alpha = PlayerMorph.topBar() },
                     )
 
@@ -1781,7 +1781,7 @@ fun PlayerScreen(
                                 // Where a Canvas goes out of focus; at rest
                                 // only, as the title's place is measured.
                                 .onGloballyPositioned {
-                                    if (chrome == 1f && (!blurKnown || !playerTravelling())) {
+                                    if (chrome == 1f) {
                                         blurTop = it.positionInWindow().y
                                         if (!blurKnown) blurKnown = true
                                     }
@@ -1908,6 +1908,11 @@ fun PlayerScreen(
                             Modifier
                                 .retreat { chrome }
                                 .fillMaxWidth()
+                                // Measured at rest only. Folding away moves
+                                // the pill, and the transport, which reads
+                                // this to choose its backdrop, changed colour
+                                // as the lyrics opened out.
+                                .onGloballyPositioned { if (chrome == 1f) lowerTop = it.boundsInWindow().top }
                                 .sharedPill(sharedScope, animatedScope),
                         ) {
                             GlassSurface(

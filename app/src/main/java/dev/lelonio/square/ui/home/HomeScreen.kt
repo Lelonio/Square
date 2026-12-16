@@ -935,12 +935,9 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
         contentPadding = 0.dp,
     ) {
         Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
-            // Static aurora on the Home filter chip: animating inside pageBackdrop
-            // re-recorded the full screen and every glass shader at 120fps at idle.
             dev.lelonio.square.ui.player.MixAurora(
                 Modifier.matchParentSize(),
                 shape = dev.lelonio.square.ui.glass.shapes.ContinuousCapsule,
-                animated = false,
             )
             // Chosen, it is lit as the other chips are, over its light.
             if (selected) {
