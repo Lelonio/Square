@@ -494,7 +494,6 @@ private class DrawBackdropNode(
      */
     /** True on the previous frame; see the hand-over in [drawBackdropLayer]. */
     private var wasHolding = false
-    private var wasHeldWhileMoving = false
 
     /** Whether the capture in hand was taken while a backdrop showed a picture. */
     private var recordedFromStill = false
@@ -703,11 +702,13 @@ private class DrawBackdropNode(
                 holding && stillsChanged -> true
                 !holding && recordedFromStill && dev.lelonio.square.ui.perf.FrameRate.stills == 0 -> true
                 holding -> false
-                // Ending a morph hold only needs a fresh capture when the source or
-                // geometry actually changed; re-recording unchanged glass triggers a
-                // 50ms+ burst of frost shaders across every surface on the landing frame.
-                refreshAfterHold -> if (wasHeldWhileMoving) contentMoved else true
-                recordedWhileFrozen && !frozenNow -> if (wasHeldWhileMoving) contentMoved else true
+                // Always, even after a morph hold with nothing moved relative to
+                // the source: what is behind a pane changes under it on the way
+                // (the player's own background fading in over the page), and
+                // the version and geometry checks see none of it. Skipping this
+                // left the player's buttons with the pale glass of halfway up.
+                refreshAfterHold -> true
+                recordedWhileFrozen && !frozenNow -> true
                 else -> contentMoved
             }
 
@@ -717,7 +718,7 @@ private class DrawBackdropNode(
             // and the glass of each group of controls kept the outlines it had
             // halfway up, copies of the buttons standing over them in a still
             // player. One more frame is asked for when the hold is due to end.
-            if (frozenNow && !heldWhileMovingNow && !stills && !pictures && (holding || needsRecord)) {
+            if (frozenNow && (holding || needsRecord)) {
                 scheduleHoldEnd(effectScope.holdRefreshMillis ?: HoldRefreshMillis)
             }
 
@@ -746,7 +747,7 @@ private class DrawBackdropNode(
                 handoverMillis = StillHandoverMillis
                 layer = fresh
             }
-            val endingHold = !leavingStill && refreshAfterHold && needsRecord && !wasHeldWhileMoving && effectScope.handsOver
+            val endingHold = !leavingStill && refreshAfterHold && effectScope.handsOver
             if (endingHold) {
                 handoverMillis = HandoverMillis
                 val keeper = handoverLayer
@@ -759,7 +760,6 @@ private class DrawBackdropNode(
                 handoverStartedAt = System.nanoTime()
             }
             wasHolding = holding
-            wasHeldWhileMoving = holding && heldWhileMovingNow
 
             if (needsRecord) {
                 recordLayer(
