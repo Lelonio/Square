@@ -211,6 +211,7 @@ object PageMorph {
         // Nothing of this one's: whatever is under way is left alone.
         if (heldFor != entry && !origins.containsKey(entry)) return false
         leaving = true
+        leftAt = SystemClock.uptimeMillis()
         // A page opened from inside another has been opened since: back from
         // the outer one goes to where that one came from.
         if (heldFor != entry && origins.containsKey(entry)) {
@@ -221,6 +222,14 @@ object PageMorph {
         if (active) returningTo = held?.key
         return active
     }
+
+    private var leftAt = 0L
+
+    /**
+     * Whether a page has this moment been told to shrink away. Not [moving]:
+     * the page has not begun to when what is under it is being made again.
+     */
+    fun shrinking(): Boolean = active && leaving && SystemClock.uptimeMillis() - leftAt < JUST_MS
 
     /** Any other way of leaving or arriving. */
     fun plain() {
@@ -635,6 +644,9 @@ object PageMorph {
     internal fun away(area: PageArea): Boolean = active && leaving && landing === area && running()
 
     private const val FRESH_MS = 1500L
+
+    /** How long after being told to, a page counts as only just leaving. */
+    private const val JUST_MS = 150L
 }
 
 /**

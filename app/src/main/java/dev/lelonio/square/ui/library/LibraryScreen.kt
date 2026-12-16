@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -245,6 +246,20 @@ fun LibraryScreen(
                 order = it
                 view.order = it.key
             }
+            // Made again as a page shrinks away over it, the library fills in a
+            // few entries to a frame: all of them at once was one long frame
+            // just as the page set off back. The one it is shrinking into is
+            // there from the first. A mid-range phone makes it in one go.
+            val stagger = remember {
+                androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                    Stagger(
+                        staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                            dev.lelonio.square.ui.PageMorph.shrinking(),
+                        first = dev.lelonio.square.ui.PageMorph.returningTo,
+                    )
+                }
+            }
+            androidx.compose.runtime.LaunchedEffect(stagger) { stagger.run() }
             var sortAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
             val sortTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
 
@@ -481,16 +496,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                GridTile(
-                                    playlist,
-                                    pinned = playlist.uri in pinned,
-                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                    onLongClick = if (canEdit) {
-                                        { onPlaylistMenu(playlist) }
-                                    } else {
-                                        null
-                                    },
-                                )
+                                Staged(
+                                    stagger,
+                                    first = stagger.first != null && playlist.artworkUrl == stagger.first,
+                                    bare = { BareGridTile(playlist, playlist.uri in pinned) },
+                                ) {
+                                    GridTile(
+                                        playlist,
+                                        pinned = playlist.uri in pinned,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = if (canEdit) {
+                                            { onPlaylistMenu(playlist) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -554,16 +575,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                ListRow(
-                                    playlist,
-                                    pinned = playlist.uri in pinned,
-                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                    onLongClick = if (canEdit) {
-                                        { onPlaylistMenu(playlist) }
-                                    } else {
-                                        null
-                                    },
-                                )
+                                Staged(
+                                    stagger,
+                                    first = stagger.first != null && playlist.artworkUrl == stagger.first,
+                                    bare = { BareListRow(playlist, playlist.uri in pinned) },
+                                ) {
+                                    ListRow(
+                                        playlist,
+                                        pinned = playlist.uri in pinned,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = if (canEdit) {
+                                            { onPlaylistMenu(playlist) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -575,7 +602,10 @@ fun LibraryScreen(
             // The same one the track sort on a playlist page opens, for the
             // same reason — a menu that arrives from another design system is
             // the one surface on screen that says so.
-            GlassChoiceMenu(
+            // Made the first time it is asked for, as a page's is.
+            var sortAsked by remember { mutableStateOf(false) }
+            if (sortOpen) sortAsked = true
+            if (sortAsked) GlassChoiceMenu(
                 visible = sortOpen,
                 anchor = sortAnchor,
                 backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
@@ -949,6 +979,81 @@ private fun ListRow(
             )
         }
     }
+    }
+}
+
+/** Which entries are made yet, on a library coming back from a page. */
+private class Stagger(staged: Boolean, /** The picture being shrunk into. */ val first: String?) {
+    var ready by mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
+        private set
+    private var next = 0
+
+    /** An entry's place in the queue; past it, there is nothing to wait for. */
+    fun turn(): Int = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+        if (ready == Int.MAX_VALUE) -1 else next++
+    }
+
+    suspend fun run() {
+        if (ready == Int.MAX_VALUE) return
+        while (ready < STAGED_ENTRIES) {
+            androidx.compose.runtime.withFrameNanos { }
+            ready += ENTRIES_PER_FRAME
+        }
+        ready = Int.MAX_VALUE
+    }
+}
+
+private const val ENTRIES_PER_FRAME = 2
+private const val STAGED_ENTRIES = 12
+
+/** [content] once its turn has come, and [bare] in its place until then. */
+@Composable
+private fun Staged(
+    stagger: Stagger,
+    first: Boolean,
+    bare: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val turn = remember { stagger.turn() }
+    val due by remember(first) {
+        androidx.compose.runtime.derivedStateOf { first || turn < stagger.ready }
+    }
+    if (due) content() else bare()
+}
+
+/** A tile without its cover: the same size, so nothing moves when it comes. */
+@Composable
+private fun BareGridTile(playlist: CatalogPlaylist, pinned: Boolean) {
+    Column {
+        Spacer(Modifier.fillMaxWidth().aspectRatio(1f))
+        Row(
+            Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (pinned) PinMark(Modifier.padding(end = 6.dp))
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A row without its cover; see [BareGridTile]. */
+@Composable
+private fun BareListRow(playlist: CatalogPlaylist, pinned: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(52.dp))
+        Text(
+            playlist.name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp).weight(1f),
+        )
+        if (pinned) PinMark()
     }
 }
 
