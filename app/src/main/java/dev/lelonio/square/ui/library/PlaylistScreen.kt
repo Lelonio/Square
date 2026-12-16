@@ -550,7 +550,10 @@ fun PlaylistScreen(
     // cover.
     val pageBackdrop = rememberLayerBackdrop()
     val pageBackdropFrozen: () -> Boolean = remember(pageFade) {
-        { dev.lelonio.square.ui.PageMorph.moving() || pageFade.isRunning }
+        {
+            dev.lelonio.square.ui.PageMorph.holdsGlass() ||
+                pageFade.isRunning && dev.lelonio.square.ui.perf.DeviceTier.midRange
+        }
     }
 
     /** The rows, for the one piece of glass that opens over them. */

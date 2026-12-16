@@ -133,6 +133,13 @@ object PageMorph {
         }
     }
 
+    /**
+     * Whether the glass is to keep the picture it has while a page travels.
+     * Only on a mid-range phone: a flagship makes it on every frame, so that
+     * what it bends and takes its colour from moves with the page.
+     */
+    fun holdsGlass(): Boolean = dev.lelonio.square.ui.perf.DeviceTier.midRange && moving()
+
     /** The listener's switch: off, pages arrive as they did before. */
     var enabled = true
 
@@ -333,8 +340,8 @@ object PageMorph {
         val target = remember { PageTarget() }
         val at = remember { arrayOf(Offset.Zero) }
         val frozen = LocalGlassFrozen.current
-        val still: () -> Boolean = remember { { moving() } }
-        val heldStill: () -> Boolean = remember(frozen) { { moving() || frozen() } }
+        val still: () -> Boolean = remember { { holdsGlass() } }
+        val heldStill: () -> Boolean = remember(frozen) { { holdsGlass() || frozen() } }
 
         // A page shown inside another, as every record's is inside the one the
         // navigation moves: while the movement is not its own, what the outer
@@ -448,7 +455,8 @@ object PageMorph {
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = if (
-                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
+                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                    dev.lelonio.square.ui.perf.DeviceTier.midRange
                             ) {
                                 CompositingStrategy.Offscreen
                             } else {

@@ -1580,10 +1580,14 @@ fun SquareApp(
         // contents without the route changing at all.
         val navFreeze = remember { dev.lelonio.square.ui.glass.NavTransitionFreeze() }
         val pageMoving = remember(scrollActivity, navFreeze, playerCovering) {
-            { scrollActivity.scrolling || navFreeze.frozen() || playerCovering() || PageMorph.moving() }
+            {
+                scrollActivity.scrolling || playerCovering() || PageMorph.holdsGlass() ||
+                    // Not while a page travels on a flagship; see holdsGlass.
+                    navFreeze.frozen() && (dev.lelonio.square.ui.perf.DeviceTier.midRange || !PageMorph.moving())
+            }
         }
         val appMorphMoving: () -> Boolean = remember(playerCovering) {
-            { playerCovering() || PageMorph.moving() }
+            { playerCovering() || PageMorph.holdsGlass() }
         }
 
         // Who is listening, for the headings of the main tabs; see TabHeader.
@@ -1812,7 +1816,7 @@ fun SquareApp(
                     derivedStateOf { expand.value < 0.999f }
                 }
                 val pageBackdropFrozen: () -> Boolean = remember(playerCovering) {
-                    { playerCovering() || PageMorph.moving() }
+                    { playerCovering() || PageMorph.holdsGlass() }
                 }
                 Box(
                     Modifier
@@ -2627,10 +2631,10 @@ fun SquareApp(
                     val barFrozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
                     val barHeld: () -> Boolean = remember(barFrozen, playerCovering) {
                         // And while a page grows under it, for the same reason.
-                        { playerCovering() || PageMorph.moving() || barFrozen() }
+                        { playerCovering() || PageMorph.holdsGlass() || barFrozen() }
                     }
                     val barHeldWhileMoving: () -> Boolean = remember(playerCovering) {
-                        { playerCovering() || PageMorph.moving() }
+                        { playerCovering() || PageMorph.holdsGlass() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
