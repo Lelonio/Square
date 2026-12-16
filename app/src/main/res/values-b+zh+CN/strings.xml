@@ -285,6 +285,11 @@
     <string name="update_installing">等待你确认</string>
     <string name="update_needs_permission">允许安装 — 点按</string>
     <string name="update_failed">暂不 — 点按重试</string>
+    <string name="update_signed_differently">此 Square 副本的签名与 GitHub 上的发布版本不同，因此 Android 拒绝更新。请先卸载一次 Square，然后从发布页面安装最新版本。之后即可正常更新。</string>
+    <string name="update_no_space">手机空间不足，无法安装更新。</string>
+    <string name="update_did_not_install">Android 未安装此更新。请重试，或从发布页面安装。</string>
+    <string name="update_open_releases">打开发布页面</string>
+    <string name="update_reinstall">从 GitHub 重新安装 — 点按</string>
     <string name="quality">音频质量</string>
     <string name="backend">来源</string>
     <string name="backend_spotify">Spotify</string>

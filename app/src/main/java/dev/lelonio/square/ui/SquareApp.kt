@@ -4802,6 +4802,19 @@ private fun UpdatePrompt(
 
     val downloading = state is Updater.State.Downloading
     val installing = state is Updater.State.Installing
+    // Said on the sheet instead of offering the same install again, which
+    // looped with nothing on screen to say why (#229).
+    val failedReason = (state as? Updater.State.Failed)?.reason
+    val signedDifferently = failedReason == Updater.REASON_SIGNED_DIFFERENTLY
+    val failure = when (failedReason) {
+        null -> null
+        Updater.REASON_SIGNED_DIFFERENTLY -> stringResource(R.string.update_signed_differently)
+        Updater.REASON_STORAGE -> stringResource(R.string.update_no_space)
+        Updater.REASON_INSTALL -> stringResource(R.string.update_did_not_install)
+        // A download that failed is tried again from the same button.
+        else -> null
+    }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     // What the layer below is recorded for; see [sheetsOpen].
     val showing = !dismissed && !installing
@@ -4830,6 +4843,12 @@ private fun UpdatePrompt(
         // Gone once the system installer has it: what happens next is Android's
         // dialog, and two things asking about the same install is one too many.
         visible = showing,
+        failure = failure,
+        onOpenReleases = if (signedDifferently) {
+            { runCatching { uriHandler.openUri(Updater.RELEASES_URL) } }
+        } else {
+            null
+        },
     )
 }
 

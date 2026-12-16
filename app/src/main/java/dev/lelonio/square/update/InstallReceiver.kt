@@ -48,10 +48,23 @@ class InstallReceiver : BroadcastReceiver() {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
                 android.util.Log.w(TAG, "install did not complete ($status): $message")
-                // So the update is offered again; see Updater.installAbandoned.
-                (context.applicationContext as? dev.lelonio.square.SquareApplication)
+                val updater = (context.applicationContext as? dev.lelonio.square.SquareApplication)
                     ?.updater
-                    ?.installAbandoned()
+                    ?: return
+                when (status) {
+                    // The dialog cancelled: offered again, in case it was a
+                    // slip; see Updater.installAbandoned.
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> updater.installAbandoned()
+                    // Refused, and refused again on every try. Said so rather
+                    // than offered again, which looped (#229). A conflict is
+                    // nearly always INSTALL_FAILED_UPDATE_INCOMPATIBLE: the
+                    // installed copy is signed with another key.
+                    PackageInstaller.STATUS_FAILURE_CONFLICT ->
+                        updater.installFailed(Updater.REASON_SIGNED_DIFFERENTLY)
+                    PackageInstaller.STATUS_FAILURE_STORAGE ->
+                        updater.installFailed(Updater.REASON_STORAGE)
+                    else -> updater.installFailed(Updater.REASON_INSTALL)
+                }
             }
         }
     }

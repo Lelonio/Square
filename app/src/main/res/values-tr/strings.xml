@@ -284,6 +284,11 @@
     <string name="update_installing">Onayın bekleniyor</string>
     <string name="update_needs_permission">Yüklemeye izin ver — dokun</string>
     <string name="update_failed">Şimdi olmadı — yeniden denemek için dokun</string>
+    <string name="update_signed_differently">Square\'ın bu kopyası GitHub\'daki sürümlerden farklı imzalanmış, bu yüzden Android güncellemeyi reddediyor. Square\'ı bir kez kaldırın, ardından en son sürümü sürümler sayfasından yükleyin. Bundan sonra güncellemeler çalışır.</string>
+    <string name="update_no_space">Güncellemeyi yüklemek için telefonda yeterli alan yok.</string>
+    <string name="update_did_not_install">Android güncellemeyi yüklemedi. Yeniden deneyin ya da sürümler sayfasından yükleyin.</string>
+    <string name="update_open_releases">Sürümleri aç</string>
+    <string name="update_reinstall">GitHub\'dan yeniden yükle — dokun</string>
     <string name="quality">Ses kalitesi</string>
     <string name="backend">Kaynak</string>
     <string name="backend_spotify">Spotify</string>

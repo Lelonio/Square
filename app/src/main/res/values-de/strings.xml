@@ -284,6 +284,11 @@
     <string name="update_installing">Warte auf deine Bestätigung</string>
     <string name="update_needs_permission">Installation erlauben — tippen</string>
     <string name="update_failed">Gerade nicht — zum Wiederholen tippen</string>
+    <string name="update_signed_differently">Diese Kopie von Square ist anders signiert als die Releases auf GitHub, deshalb verweigert Android das Update. Deinstalliere Square einmal und installiere dann die neueste Version von der Releases-Seite. Danach funktionieren Updates wieder.</string>
+    <string name="update_no_space">Nicht genug Speicherplatz, um das Update zu installieren.</string>
+    <string name="update_did_not_install">Android hat das Update nicht installiert. Versuche es erneut oder installiere es von der Releases-Seite.</string>
+    <string name="update_open_releases">Releases öffnen</string>
+    <string name="update_reinstall">Von GitHub neu installieren — tippen</string>
     <string name="quality">Audioqualität</string>
     <string name="backend">Quelle</string>
     <string name="backend_spotify">Spotify</string>

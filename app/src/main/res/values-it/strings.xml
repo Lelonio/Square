@@ -284,6 +284,11 @@
     <string name="update_installing">Aspetto la tua conferma</string>
     <string name="update_needs_permission">Consenti l\'installazione — tocca</string>
     <string name="update_failed">Non adesso — tocca per riprovare</string>
+    <string name="update_signed_differently">Questa copia di Square è firmata in modo diverso dalle versioni su GitHub, quindi Android non la aggiorna. Disinstalla Square una volta, poi installa l\'ultima versione dalla pagina delle release. Da quel momento gli aggiornamenti funzionano.</string>
+    <string name="update_no_space">Spazio insufficiente sul telefono per installare l\'aggiornamento.</string>
+    <string name="update_did_not_install">Android non ha installato l\'aggiornamento. Riprova, oppure installalo dalla pagina delle release.</string>
+    <string name="update_open_releases">Apri le release</string>
+    <string name="update_reinstall">Reinstalla da GitHub — tocca</string>
     <string name="quality">Qualità audio</string>
     <string name="backend">Sorgente</string>
     <string name="backend_spotify">Spotify</string>
