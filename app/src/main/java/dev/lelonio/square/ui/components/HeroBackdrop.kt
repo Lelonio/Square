@@ -203,9 +203,13 @@ fun HeroBackdrop(
                 ArtSet(cover, edge.await(), blur.await(), zoom)
             }
         }
-        // Wait for PageMorph to finish zooming before starting the 450ms cover
-        // crossfade so the hardware layer cache isn't invalidated mid-animation.
-        if (from != null && dev.lelonio.square.ui.PageMorph.moving()) {
+        // On a mid-range phone, wait for PageMorph to finish zooming before the
+        // cover is swapped, so the hardware layer cache isn't invalidated
+        // mid-animation. A flagship has the frame to spare, and there the wait
+        // only showed as the sharp cover arriving late.
+        if (from != null && dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+            dev.lelonio.square.ui.PageMorph.moving()
+        ) {
             androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
                 .first { !it }
         }
