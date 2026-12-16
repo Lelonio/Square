@@ -1,10 +1,8 @@
 package dev.lelonio.square.ui.glass
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -62,7 +60,10 @@ fun Modifier.pressable(
         interaction.interactions.collect { event ->
             when (event) {
                 is PressInteraction.Press -> if (enabled) {
-                    scale.animateTo(pressedScale, tween(90, easing = FastOutSlowInEasing))
+                    scale.animateTo(
+                        pressedScale,
+                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = PRESS_IN),
+                    )
                 }
 
                 is PressInteraction.Release, is PressInteraction.Cancel -> {
@@ -74,7 +75,7 @@ fun Modifier.pressable(
                         1f,
                         spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
+                            stiffness = PRESS_OUT,
                         ),
                     )
                 }
@@ -85,7 +86,6 @@ fun Modifier.pressable(
     // Tied to the dip instead of animated on its own, so the two cannot come
     // apart on a fast tap.
     val travel = (1f - pressedScale).coerceAtLeast(0.0001f)
-    val tint = ((1f - scale.value) / travel).coerceIn(0f, 1f) * 0.10f
 
     return this
         .graphicsLayer {
@@ -98,6 +98,9 @@ fun Modifier.pressable(
             } else {
                 Modifier.drawWithContent {
                     drawContent()
+                    // Read here, while drawing: read in composition it made the
+                    // element over again on every frame of the press.
+                    val tint = ((1f - scale.value) / travel).coerceIn(0f, 1f) * 0.10f
                     if (tint > 0f) {
                         drawOutline(
                             outline = shape.createOutline(size, layoutDirection, this),
@@ -117,3 +120,7 @@ fun Modifier.pressable(
             onClick = onClick,
         )
 }
+
+/** How stiffly a press goes down, and how softly it comes back. */
+private const val PRESS_IN = 900f
+private const val PRESS_OUT = 320f

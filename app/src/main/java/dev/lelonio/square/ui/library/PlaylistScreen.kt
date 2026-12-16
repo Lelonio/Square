@@ -715,7 +715,7 @@ fun PlaylistScreen(
         dev.lelonio.square.ui.theme.LocalInkOverride provides pageInk,
         androidx.compose.material3.LocalContentColor provides pageInk,
     ) {
-    MaterialTheme(
+    dev.lelonio.square.ui.theme.PageTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
             onSurface = pageInk,
             onSurfaceVariant = pageInk.copy(alpha = 0.66f),
@@ -3274,7 +3274,7 @@ private fun TrackRow(
                     Modifier
                 } else {
                     // A long press opens the song's menu, the same as the dots.
-                    Modifier.pressable(onClick, shape = shape, pressedScale = 0.985f, onLongClick = onMenu)
+                    Modifier.pressable(onClick, shape = shape, pressedScale = 0.97f, onLongClick = onMenu)
                 },
             )
             .graphicsLayer { alpha = dim }
