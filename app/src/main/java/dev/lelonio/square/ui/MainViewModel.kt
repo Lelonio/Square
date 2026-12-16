@@ -43,6 +43,7 @@ import dev.lelonio.square.nativecore.NativeBridge
 import dev.lelonio.square.playback.BuiltInPresets
 import dev.lelonio.square.playback.EffectPreset
 import dev.lelonio.square.playback.PlaybackService
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
@@ -4739,6 +4740,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // sight and is already in order when the page goes back.
         viewModelScope.launch {
             kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            // Not one already left, or on its way out under a finger: the list
+            // is in sight then, and sorted it moved the entry away from the
+            // page shrinking into it.
+            while (BackGesture.under) {
+                androidx.compose.runtime.snapshotFlow { BackGesture.under }.first { !it }
+                // Long enough for a gesture carried through to have left the page.
+                kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            }
+            if (!pageOnScreen) return@launch
             container.playlistOrder.record(playlist.uri)
             container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
             dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
