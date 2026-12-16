@@ -767,4 +767,5 @@
     <string name="lyrics_size">Textgröße</string>
     <string name="lyrics_recenter">Zurück zum Song</string>
     <string name="glass_bar_blur">Unschärfe in der Titelleiste</string>
+    <string name="glass_group_effects">Effekte</string>
 </resources>

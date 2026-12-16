@@ -58,6 +58,7 @@ import com.adamglin.phosphoricons.regular.Aperture
 import com.adamglin.phosphoricons.regular.Swatches
 import com.adamglin.phosphoricons.regular.Highlighter
 import com.adamglin.phosphoricons.regular.Sparkle
+import com.adamglin.phosphoricons.regular.Gauge
 import com.adamglin.phosphoricons.regular.Snowflake
 import com.adamglin.phosphoricons.regular.Waves
 import com.adamglin.phosphoricons.regular.MagicWand
@@ -156,14 +157,6 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                             selected = entry == profile,
                         ) { store.setProfile(entry) }
                     }
-                    SettingsDivider()
-                    GlassSwitch(
-                        label = stringResource(R.string.glass_bar_blur),
-                        icon = PhosphorIcons.Regular.Rows,
-                        checked = config.barBlur,
-                        backdrop = backdrop,
-                        onChange = store::setBarBlur,
-                    )
                     if (liquid) {
                         SettingsDivider()
                         GlassSwitch(
@@ -211,6 +204,49 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                             backdrop = backdrop,
                             onChange = store::setBlur,
                         )
+                    }
+                }
+            }
+
+            // What this build added, folded away: few enough switches that a
+            // page of their own would be mostly empty.
+            item("effects") {
+                var open by androidx.compose.runtime.saveable.rememberSaveable {
+                    androidx.compose.runtime.mutableStateOf(false)
+                }
+                SettingsSection(null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { open = !open }
+                            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RowIcon(PhosphorIcons.Regular.MagicWand)
+                        Text(
+                            stringResource(R.string.glass_group_effects),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            if (open) PhosphorIcons.Regular.CaretUp else PhosphorIcons.Regular.CaretDown,
+                            contentDescription = null,
+                            tint = InkDim,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    AnimatedVisibility(visible = open) {
+                        Column {
+                            SettingsDivider()
+                            GlassSwitch(
+                                label = stringResource(R.string.glass_bar_blur),
+                                icon = PhosphorIcons.Regular.Rows,
+                                checked = config.barBlur,
+                                backdrop = backdrop,
+                                onChange = store::setBarBlur,
+                            )
+                        }
                     }
                 }
             }
