@@ -107,8 +107,13 @@ fun NowPlayingSheet(
         { isTravellingState.value }
     }
     val pageFrozen = LocalGlassFrozen.current
+    // The page's own hold only while the player is the pill over it. The page
+    // is held for as long as the player covers it, which is right for the
+    // page; taken up here as well, it held the open player's glass for good,
+    // the buttons keeping the picture of whatever was behind them when it
+    // opened, through a change of tab, of song, and every frame of a Canvas.
     val glassHeld: () -> Boolean = remember(pageFrozen, travelling) {
-        { travelling() || pageFrozen() }
+        { travelling() || (pageFrozen() && progress.value <= PILL_UNTIL) }
     }
 
     val host = LocalView.current
