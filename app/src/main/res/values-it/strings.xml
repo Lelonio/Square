@@ -284,6 +284,11 @@
     <string name="update_installing">Aspetto la tua conferma</string>
     <string name="update_needs_permission">Consenti l\'installazione — tocca</string>
     <string name="update_failed">Non adesso — tocca per riprovare</string>
+    <string name="update_signed_differently">Questa copia di Square è firmata in modo diverso dalle versioni su GitHub, quindi Android non la aggiorna. Disinstalla Square una volta, poi installa l\'ultima versione dalla pagina delle release. Da quel momento gli aggiornamenti funzionano.</string>
+    <string name="update_no_space">Spazio insufficiente sul telefono per installare l\'aggiornamento.</string>
+    <string name="update_did_not_install">Android non ha installato l\'aggiornamento. Riprova, oppure installalo dalla pagina delle release.</string>
+    <string name="update_open_releases">Apri le release</string>
+    <string name="update_reinstall">Reinstalla da GitHub — tocca</string>
     <string name="quality">Qualità audio</string>
     <string name="backend">Sorgente</string>
     <string name="backend_spotify">Spotify</string>
@@ -458,6 +463,8 @@
     <string name="download_waiting_wifi_hint">I download partiranno sul Wi‑Fi. Per usare anche i dati mobili, disattiva “%3$s” in %1$s → %2$s.</string>
     <string name="download_waiting_network">In attesa di una connessione</string>
     <string name="download_waiting_engine">In attesa di Spotify</string>
+    <string name="download_refused_title">Spotify non permette download a questo account</string>
+    <string name="download_refused_account">Spotify non fornisce a questo account le chiavi necessarie ai download, quindi non si può scaricare nulla. Non dipende dall\'app: con un altro account Premium potrebbe funzionare.</string>
     <string name="download_extras">Completamento di copertine e testi</string>
     <string name="download_quality">Qualità dei download</string>
     <string name="download_quality_note">A che qualità viene tenuto un download. Qui non c\'è l\'automatico: un download si fa una volta e resta, quindi non deve essere la copia che la connessione permetteva in quel minuto.</string>
@@ -786,4 +793,22 @@
     <string name="wrapped_subtitle">Rivivi il tuo anno su Spotify.</string>
     <string name="wrapped_go">Andiamo!</string>
     <string name="wrapped_for_you">Solo per te</string>
+    <string name="lyrics_syllable">Sillaba per sillaba</string>
+    <string name="lyrics_sync_mode">Sincronia</string>
+    <string name="lyrics_sync_syllable">Sillaba</string>
+    <string name="lyrics_sync_word">Parola</string>
+    <string name="lyrics_sync_line">Riga</string>
+    <string name="lyrics_overlapping">Righe sovrapposte</string>
+    <string name="lyrics_overlapping_summary">Tieni accese insieme le righe dei duetti e quelle sovrapposte</string>
+    <string name="lyrics_presets">Stili di animazione</string>
+    <string name="lyrics_preset_default">Predefinito</string>
+    <string name="lyrics_preset_energy">Energico</string>
+    <string name="lyrics_preset_dreamy">Bagliore sognante</string>
+    <string name="lyrics_preset_minimal">Minimale</string>
+    <string name="lyrics_inactive_blur">Sfocatura sulle altre righe</string>
+    <string name="lyrics_glow_intensity">Bagliore</string>
+    <string name="lyrics_glow_radius">Raggio del bagliore</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Dimensione del testo</string>
+    <string name="lyrics_recenter">Torna al brano</string>
 </resources>

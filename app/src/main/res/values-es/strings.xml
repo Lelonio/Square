@@ -284,6 +284,11 @@
     <string name="update_installing">Esperando tu confirmación</string>
     <string name="update_needs_permission">Permite la instalación — toca</string>
     <string name="update_failed">Ahora no — toca para reintentar</string>
+    <string name="update_signed_differently">Esta copia de Square está firmada de forma distinta a las versiones de GitHub, así que Android no la actualiza. Desinstala Square una vez e instala la última versión desde la página de versiones. A partir de ahí, las actualizaciones funcionan.</string>
+    <string name="update_no_space">No hay espacio suficiente en el teléfono para instalar la actualización.</string>
+    <string name="update_did_not_install">Android no instaló la actualización. Inténtalo de nuevo o instálala desde la página de versiones.</string>
+    <string name="update_open_releases">Abrir versiones</string>
+    <string name="update_reinstall">Reinstalar desde GitHub — toca</string>
     <string name="quality">Calidad de audio</string>
     <string name="backend">Fuente</string>
     <string name="backend_spotify">Spotify</string>
@@ -449,6 +454,8 @@
     <string name="download_waiting_wifi_hint">Las descargas empezarán con Wi‑Fi. Para usar también datos móviles, desactiva «%3$s» en %1$s → %2$s.</string>
     <string name="download_waiting_network">Esperando una conexión</string>
     <string name="download_waiting_engine">Esperando a Spotify</string>
+    <string name="download_refused_title">Spotify no permite descargar con esta cuenta</string>
+    <string name="download_refused_account">Spotify no da a esta cuenta las claves que necesitan las descargas, así que no se puede descargar nada. No depende de la app; con otra cuenta Premium puede funcionar.</string>
     <string name="download_extras">Completando portadas y letras</string>
     <string name="download_quality">Calidad de las descargas</string>
     <string name="download_quality_note">Con qué calidad se guarda una descarga. Aquí no hay automático: una descarga se hace una vez y se queda, así que no debería ser la copia que la conexión permitió ese minuto.</string>
@@ -744,4 +751,22 @@
     <string name="jam_join_failed">No se pudo unir a la Jam</string>
     <string name="jam_scan">Escanear el código de una Jam</string>
     <string name="jam_of">Jam de %1$s</string>
+    <string name="lyrics_syllable">Sílaba a sílaba</string>
+    <string name="lyrics_sync_mode">Sincronización</string>
+    <string name="lyrics_sync_syllable">Sílaba</string>
+    <string name="lyrics_sync_word">Palabra</string>
+    <string name="lyrics_sync_line">Línea</string>
+    <string name="lyrics_overlapping">Líneas superpuestas</string>
+    <string name="lyrics_overlapping_summary">Mantener iluminadas a la vez las líneas de dúos y superpuestas</string>
+    <string name="lyrics_presets">Estilos de animación</string>
+    <string name="lyrics_preset_default">Predeterminado</string>
+    <string name="lyrics_preset_energy">Enérgico</string>
+    <string name="lyrics_preset_dreamy">Brillo soñador</string>
+    <string name="lyrics_preset_minimal">Mínimo</string>
+    <string name="lyrics_inactive_blur">Desenfoque en otras líneas</string>
+    <string name="lyrics_glow_intensity">Brillo</string>
+    <string name="lyrics_glow_radius">Radio del brillo</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Tamaño de la letra</string>
+    <string name="lyrics_recenter">Volver a la canción</string>
 </resources>

@@ -1,9 +1,9 @@
 package dev.lelonio.square.backend.lyrics
 
-import dev.lelonio.square.data.LyricLine
 import dev.lelonio.square.data.Lyrics
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -11,21 +11,25 @@ import okhttp3.Request
 import org.json.JSONObject
 
 /**
- * High-accuracy synchronized LRC lyrics provider backed by NetEase Cloud Music's
- * extensive global library.
+ * Synchronized lyrics provider backed by NetEase Cloud Music.
  *
- * Provides millisecond-accurate timestamps for millions of tracks that might be missing
- * or unsynced on Spotify and LRCLIB.
+ * Upgraded with Lyricofy's YRC syllable-by-syllable and KLYRIC word-by-word support:
+ * requests `os=pc&lv=-1&kv=-1&tv=-1&yv=-1` and prioritizes YRC -> KLYRIC -> LRC,
+ * searching via `/api/cloudsearch/pc` with `/api/search/pc` fallback.
  */
 object NetEase {
 
     private val http = OkHttpClient.Builder()
-        .callTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    private const val CLOUD_SEARCH_URL = "https://music.163.com/api/cloudsearch/pc"
     private const val SEARCH_URL = "https://music.163.com/api/search/pc"
     private const val LYRIC_URL = "https://music.163.com/api/song/lyric"
-    private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private const val COOKIE = "os=pc; NMTID=00OAVK3xqDG726ITU6jopU6jF2yMk0AAAGCO8l1BA;"
 
     suspend fun lyrics(
@@ -41,7 +45,6 @@ object NetEase {
             if (result != null) return@withContext result
         }
 
-        // If not found with separate artists, try cleanTitle alone
         if (artists.size > 1) {
             query(cleanTitle, "", durationMs)?.let { return@withContext it }
         }
@@ -51,17 +54,58 @@ object NetEase {
 
     private fun query(title: String, artist: String, durationMs: Long): Lyrics? {
         val q = if (artist.isBlank()) title else "$title $artist"
-        val searchEncoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: return null
-        val searchReq = Request.Builder()
-            .url("$SEARCH_URL?s=$searchEncoded&type=1&offset=0&limit=5")
+        val songId = searchSongId(CLOUD_SEARCH_URL, q, artist, durationMs)
+            ?: searchSongId(SEARCH_URL, q, artist, durationMs)
+            ?: (if (artist.isNotBlank()) searchSongId(CLOUD_SEARCH_URL, title, artist, durationMs) else null)
+            ?: return null
+
+        val lyricReq = Request.Builder()
+            .url("$LYRIC_URL?id=$songId&os=pc&lv=-1&kv=-1&tv=-1&yv=-1")
             .header("User-Agent", USER_AGENT)
-            .header("Referer", "https://music.163.com")
+            .header("Referer", "https://music.163.com/")
+            .header("Cookie", COOKIE)
+            .build()
+
+        val lyricBody = runCatching {
+            http.newCall(lyricReq).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        }.getOrNull() ?: return null
+
+        val lyricRoot = runCatching { JSONObject(lyricBody) }.getOrNull() ?: return null
+
+        // Priority 1: Syllable-by-syllable YRC format
+        val rawYrc = lyricRoot.optJSONObject("yrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
+        if (rawYrc != null) {
+            val yrcLines = LyricifyParser.parseYrc(rawYrc)
+            if (yrcLines.isNotEmpty()) return Lyrics(lines = yrcLines, synced = true)
+        }
+
+        // Priority 2: Word-by-word KLYRIC karaoke format
+        val rawKlyric = lyricRoot.optJSONObject("klyric")?.optString("lyric")?.takeIf { it.isNotBlank() }
+        if (rawKlyric != null) {
+            LyricifyParser.parseAutoToLyrics(rawKlyric)?.let { return it }
+        }
+
+        // Priority 3: Standard LRC with line timestamps & estimated word sweep
+        val rawLrc = lyricRoot.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
+            ?: return null
+
+        return LyricifyParser.parseAutoToLyrics(rawLrc)
+    }
+
+    private fun searchSongId(endpoint: String, query: String, artist: String, durationMs: Long): Long? {
+        val searchEncoded = runCatching { URLEncoder.encode(query, "UTF-8") }.getOrNull() ?: return null
+        val searchReq = Request.Builder()
+            .url("$endpoint?s=$searchEncoded&type=1&offset=0&limit=6")
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", "https://music.163.com/")
             .header("Cookie", COOKIE)
             .build()
 
         val searchBody = runCatching {
             http.newCall(searchReq).execute().use { resp ->
-                if (resp.isSuccessful) resp.body.string() else null
+                if (resp.isSuccessful) resp.body?.string() else null
             }
         }.getOrNull() ?: return null
 
@@ -80,16 +124,17 @@ object NetEase {
             val id = song.optLong("id")
             if (id <= 0) continue
 
-            val songArtists = (0 until (song.optJSONArray("artists")?.length() ?: 0)).mapNotNull {
-                song.optJSONArray("artists")?.optJSONObject(it)?.optString("name")?.lowercase()
+            val artistArray = song.optJSONArray("ar") ?: song.optJSONArray("artists")
+            val songArtists = (0 until (artistArray?.length() ?: 0)).mapNotNull {
+                artistArray?.optJSONObject(it)?.optString("name")?.lowercase()
             }
-            val matchesArtist = !hasTargetArtist || songArtists.any { it.contains(targetArtistLower) || targetArtistLower.contains(it) }
-
-            // If we have a target artist, skip songs that don't match it
+            val matchesArtist = !hasTargetArtist || songArtists.any {
+                it.contains(targetArtistLower) || targetArtistLower.contains(it)
+            }
             if (hasTargetArtist && !matchesArtist) continue
 
-            val songDur = song.optLong("duration", 0L)
-            val diff = if (durationMs > 0 && songDur > 0) kotlin.math.abs(songDur - durationMs) else 0L
+            val songDur = song.optLong("dt", song.optLong("duration", 0L))
+            val diff = if (durationMs > 0 && songDur > 0) abs(songDur - durationMs) else 0L
 
             if (diff < minDiff) {
                 minDiff = diff
@@ -97,49 +142,10 @@ object NetEase {
             }
         }
 
-        // Only accept if duration is close (within 8 seconds) or duration wasn't specified
         if (durationMs > 0 && minDiff > 8000L && bestSongId != null) {
             return null
         }
 
-        val targetId = bestSongId ?: return null
-        val lyricReq = Request.Builder()
-            .url("$LYRIC_URL?id=$targetId&lv=1&kv=1&tv=-1")
-            .header("User-Agent", USER_AGENT)
-            .header("Referer", "https://music.163.com")
-            .build()
-
-        val lyricBody = runCatching {
-            http.newCall(lyricReq).execute().use { resp ->
-                if (resp.isSuccessful) resp.body.string() else null
-            }
-        }.getOrNull() ?: return null
-
-        val lyricRoot = runCatching { JSONObject(lyricBody) }.getOrNull() ?: return null
-        val rawLrc = lyricRoot.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
-            ?: return null
-
-        return parseLrc(rawLrc)
+        return bestSongId
     }
-
-    private fun parseLrc(raw: String): Lyrics? {
-        val lines = raw.lines().mapNotNull { line ->
-            val match = LRC_LINE.find(line) ?: return@mapNotNull null
-            val (minutes, seconds, fraction, text) = match.destructured
-            val startMs = minutes.toLong() * 60_000 +
-                seconds.toLong() * 1_000 +
-                fraction.padEnd(3, '0').take(3).toLong()
-
-            val cleanText = text.trim()
-            // Filter out metadata lines like [00:00.00] 作曲 : ...
-            if (cleanText.startsWith("作词") || cleanText.startsWith("作曲") || cleanText.startsWith("编曲")) {
-                return@mapNotNull null
-            }
-            LyricLine(startTimeMs = startMs, text = cleanText)
-        }.filter { it.text.isNotBlank() }
-
-        return lines.takeIf { it.isNotEmpty() }?.let { Lyrics(it, synced = true) }
-    }
-
-    private val LRC_LINE = Regex("\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.*)")
 }

@@ -21,11 +21,14 @@ enum class LyricsSource(val label: String) {
     LOCAL_FILE("LRC"),
     AMLL("AMLL"),
     SPICY_LYRICS("Spicy Lyrics"),
+    LYRICS_PLUS("LyricsPlus"),
+    LRC_RED("lrc.red"),
     APPLE_MUSIC("Apple Music"),
     BETTER_LYRICS("Better Lyrics"),
+    NETEASE("NetEase"),
+    LYRICA("Lyrica"),
     SPOTIFY("Spotify"),
     LRCLIB("LRCLIB"),
-    NETEASE("NetEase"),
     KUGOU("KuGou"),
     LYRICS_OVH("Lyrics.ovh"),
 }
@@ -92,22 +95,25 @@ object LyricsLibrary {
     /** Asked in this order when nobody has chosen; the first answer wins. */
     fun sourcesFor(uri: String): List<LyricsSource> =
         if (uri.startsWith("spotify:track:")) {
-            // AMLL is keyed on the Spotify id, and Spotify's own words exist
-            // only for its own tracks.
-            // Spicy Lyrics only for a listener who has entered a key for it.
+            // Prioritize fast, working syllable-synced TTML archives first so
+            // tracks open directly in syllable-by-syllable mode without waiting
+            // on slow or rate-limited fallbacks.
             listOfNotNull(
-                LyricsSource.AMLL, LyricsSource.SPICY_LYRICS.takeIf { SpicyLyrics.enabled },
+                LyricsSource.LRC_RED, LyricsSource.AMLL,
+                LyricsSource.SPICY_LYRICS.takeIf { SpicyLyrics.enabled },
                 LyricsSource.APPLE_MUSIC, LyricsSource.BETTER_LYRICS,
-                LyricsSource.SPOTIFY, LyricsSource.LRCLIB, LyricsSource.NETEASE,
-                LyricsSource.KUGOU, LyricsSource.LYRICS_OVH,
+                LyricsSource.LYRICS_PLUS, LyricsSource.NETEASE, LyricsSource.LYRICA,
+                LyricsSource.KUGOU, LyricsSource.LRCLIB, LyricsSource.SPOTIFY,
+                LyricsSource.LYRICS_OVH,
             )
         } else {
             // The phone's own song's own words first: whoever wrote an LRC for
             // it, or tagged it, meant those (#158).
             listOfNotNull(
                 LyricsSource.LOCAL_FILE.takeIf { LocalLyrics.handles(uri) },
-                LyricsSource.APPLE_MUSIC, LyricsSource.BETTER_LYRICS, LyricsSource.LRCLIB,
-                LyricsSource.NETEASE, LyricsSource.KUGOU, LyricsSource.LYRICS_OVH,
+                LyricsSource.LRC_RED, LyricsSource.APPLE_MUSIC, LyricsSource.BETTER_LYRICS,
+                LyricsSource.LYRICS_PLUS, LyricsSource.NETEASE, LyricsSource.LYRICA,
+                LyricsSource.KUGOU, LyricsSource.LRCLIB, LyricsSource.LYRICS_OVH,
             )
         }
 
@@ -118,11 +124,14 @@ object LyricsLibrary {
             LyricsSource.LOCAL_FILE -> LocalLyrics.lyrics(query.uri)
             LyricsSource.AMLL -> Amll.lyrics(query.uri)
             LyricsSource.SPICY_LYRICS -> SpicyLyrics.lyrics(query.uri)
+            LyricsSource.LYRICS_PLUS -> LyricsPlus.lyrics(title, artist, duration)
+            LyricsSource.LRC_RED -> LrcRed.lyrics(title, artist, duration)
             LyricsSource.APPLE_MUSIC -> Lossless.lyrics(title, artist, duration)
             LyricsSource.BETTER_LYRICS -> BetterLyrics.lyrics(title, artist, duration)
             LyricsSource.SPOTIFY -> Catalog.lyrics(query.uri)
             LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, duration)
             LyricsSource.NETEASE -> NetEase.lyrics(title, artist, duration)
+            LyricsSource.LYRICA -> Lyrica.lyrics(title, artist, duration)
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, duration)
             LyricsSource.LYRICS_OVH -> LyricsOvh.lyrics(title, artist, duration)
         }
@@ -134,7 +143,7 @@ object LyricsLibrary {
      * says what is worth waiting for.
      */
     private fun rank(lyrics: Lyrics): Int = when {
-        lyrics.lines.any { it.words.isNotEmpty() } -> 2
+        lyrics.lines.any { it.hasTrueWordSync } -> 2
         lyrics.synced -> 1
         else -> 0
     }
@@ -382,6 +391,8 @@ object LyricsLibrary {
         val lyrics: Lyrics,
         /** The title the song was asked by; null for entries kept before this was. */
         val title: String? = null,
+        /** Cache schema version so auto-picked line-synced entries refresh when new syllable providers arrive. */
+        val schema: Int = 0,
     )
 
     private val memory = android.util.LruCache<String, Entry>(64)
@@ -401,6 +412,8 @@ object LyricsLibrary {
             runCatching { json.decodeFromString<Entry>(file(uri)?.readText() ?: return@withContext null) }.getOrNull()
         } ?: return null
         if (title != null && !entry.chosen && (entry.title == null || same(entry.title) != same(title))) return null
+        // Refresh auto-picked non-word-synced entries written before the Lyricofy providers were added.
+        if (!entry.chosen && entry.schema < CACHE_SCHEMA && rank(entry.lyrics) < 2) return null
         // A month at most for anything picked by the order, and for Spicy
         // Lyrics' answers even when chosen: its terms let a copy be kept for
         // thirty days and no longer.
@@ -411,7 +424,7 @@ object LyricsLibrary {
     }
 
     private suspend fun keep(uri: String, lyrics: Lyrics, chosen: Boolean, title: String? = null) {
-        val entry = Entry(System.currentTimeMillis(), chosen, lyrics, title)
+        val entry = Entry(System.currentTimeMillis(), chosen, lyrics, title, CACHE_SCHEMA)
         memory.put(uri, entry)
         withContext(Dispatchers.IO) {
             runCatching { file(uri)?.writeText(json.encodeToString(Entry.serializer(), entry)) }
@@ -434,4 +447,5 @@ object LyricsLibrary {
     private const val ASK_TIMEOUT_MS = 12_000L
 
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+    private const val CACHE_SCHEMA = 2
 }

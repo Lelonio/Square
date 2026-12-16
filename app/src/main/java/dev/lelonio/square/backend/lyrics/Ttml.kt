@@ -1,143 +1,328 @@
 package dev.lelonio.square.backend.lyrics
 
-import android.util.Xml
 import dev.lelonio.square.data.LyricLine
 import dev.lelonio.square.data.LyricWord
 import dev.lelonio.square.data.Lyrics
 import java.io.StringReader
 import java.util.Locale
-import org.xmlpull.v1.XmlPullParser
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
 
 /**
- * Timed Text Markup Language, the format synced lyrics are published in.
+ * Timed Text Markup Language (TTML) parser for Apple Music / BetterLyrics / lrc.red / AMLL.
  *
- * TTML is what Apple Music ships its word-by-word lyrics as, and what every
- * timed-lyrics archive has settled on since. A document is a `<body>` of
- * `<div>` sections — verses — each holding `<p>` elements that are the sung
- * lines, and each line carries `begin` and `end` times. Inside a line the words
- * are usually further split into `<span>`s with their own times, which is what
- * makes karaoke highlighting possible.
+ * Upgraded with Lyricofy's full TTML capabilities:
+ *  - Exact intra-word vs word-boundary spacing between syllable `<span>` elements
+ *  - Attached `<span ttm:role="x-bg">` background vocal lines (syllable & line timed)
+ *  - Duet / call-and-response alignment via `<ttm:agent>` and `ttm:agent` attributes
+ *  - Intro credit filtering and parenthesized background vocal extraction
+ *  - Listener-locale `<translation xml:lang="...">` `<text for="itunes:key">` preservation
  *
- * Square's lyrics model is a flat list of lines, each carrying its text, its own
- * `begin`, and the words it was built from with their moments. A line with no
- * `begin` of its own takes the first time inside it, so a document that places
- * only its spans still yields placed lines.
- *
- * Nothing here raises. A document that is not TTML, or is TTML with no sung
- * text, answers null the same way a lyrics lookup that found nothing does.
+ * Uses `DocumentBuilderFactory` (with XXE disabled) so it works identically on Android
+ * and pure JVM unit tests.
  */
 object Ttml {
 
     /**
-     * @return null when [raw] is not a TTML document, or carries no lines.
+     * @return null when [raw] is not a TTML document, carries no lines, or has untimed lines.
      */
     fun parse(raw: String): Lyrics? {
-        val document = runCatching { read(raw) }.getOrNull() ?: return null
-        val lines = document.lines
-        if (lines.isEmpty()) return null
+        if (raw.isBlank() || !raw.contains("<")) return null
 
-        // Every line must be placed. A document that times some of its lines
-        // and not others would leave the view highlighting one line while
-        // another is being sung, which reads worse than no timing at all — and
-        // this source is only asked because its timing is the better one, so an
-        // untimed document is a miss and the caller falls through to LrcLib or
-        // Spotify rather than losing the sync it would have had.
-        if (lines.any { it.startMs == null }) return null
-
-        return Lyrics(withGaps(lines, chosen(document.translations)), synced = true)
-    }
-
-    /** One `<p>`: when it starts, when it stops, and its words, timed and joined. */
-    private class Line(
-        val startMs: Long?,
-        val endMs: Long?,
-        val text: String,
-        val words: List<LyricWord> = emptyList(),
-        /** `itunes:key`, which is how a translation names the line it is for. */
-        val key: String? = null,
-    )
-
-    private fun read(raw: String): Document {
-        val parser = Xml.newPullParser()
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        parser.setInput(StringReader(raw))
-
-        val lines = mutableListOf<Line>()
-        val translations = mutableMapOf<String, MutableMap<String, String>>()
-        var inBody = false
-
-        while (parser.next() != XmlPullParser.END_DOCUMENT) {
-            when (parser.eventType) {
-                XmlPullParser.START_TAG -> when (parser.name) {
-                    // Times also appear in the head, on styles and regions;
-                    // only the body holds anything sung.
-                    "body" -> inBody = true
-                    "p" -> if (inBody) lines += readLine(parser)
-                    // Sits in the head, beside the songwriters, and never in
-                    // the body — so it is read whichever order the two come in.
-                    "translation" -> readTranslation(parser, translations)
+        return runCatching {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                runCatching {
+                    setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    setFeature("http://xml.org/sax/features/external-general-entities", false)
+                    setFeature("http://xml.org/sax/features/external-parameter-entities", false)
                 }
-
-                XmlPullParser.END_TAG -> if (parser.name == "body") inBody = false
             }
-        }
-        return Document(lines, translations)
-    }
 
-    /** A parsed document: the sung lines, and the translations offered for them. */
-    private class Document(
-        val lines: List<Line>,
-        /** Language tag to the line keys it translates. */
-        val translations: Map<String, Map<String, String>>,
-    )
+            val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(raw)))
+            val root = doc.documentElement ?: return@runCatching null
 
-    /**
-     * Reads one `<translation>` block into [into], keyed by its language.
-     *
-     * A document can carry several — a label ships the subtitle tracks it has —
-     * and each is a flat list of `<text for="L4">` naming the line it belongs
-     * to by the `itunes:key` that line carries. Leaves the parser on the
-     * closing tag.
-     */
-    private fun readTranslation(
-        parser: XmlPullParser,
-        into: MutableMap<String, MutableMap<String, String>>,
-    ) {
-        val language = parser.getAttributeValue(XML_NS, "lang")
-            ?: parser.getAttributeValue(null, "lang")
-            ?: return
-        val texts = into.getOrPut(language) { mutableMapOf() }
+            val timingAttr = root.getAttributeNS(ITUNES_NS, "timing")
+                .ifBlank { root.getAttribute("itunes:timing") }
+            val isWordTiming = timingAttr.equals("Word", ignoreCase = true) ||
+                timingAttr.equals("Syllable", ignoreCase = true)
 
-        var depth = 1
-        while (depth > 0) {
-            when (parser.next()) {
-                XmlPullParser.START_TAG -> {
-                    depth++
-                    if (parser.name == "text") {
-                        val key = parser.getAttributeValue(null, "for")
-                        val text = runCatching { parser.nextText() }.getOrNull()
-                        // nextText leaves the parser past the closing tag it
-                        // read, so that tag is no longer coming.
-                        if (text != null) depth--
-                        if (key != null && !text.isNullOrBlank()) texts[key] = text.trim()
+            // Parse vocal agents (<ttm:agent type="person|group" xml:id="v1">)
+            val agentTypes = mutableMapOf<String, String>()
+            val agentNodes = doc.getElementsByTagNameNS("*", "agent")
+            for (i in 0 until agentNodes.length) {
+                val el = agentNodes.item(i) as? Element ?: continue
+                val id = el.getAttributeNS(XML_NS, "id")
+                    .ifBlank { el.getAttribute("xml:id") }
+                    .ifBlank { el.getAttribute("id") }
+                val type = el.getAttribute("type")
+                if (id.isNotBlank()) agentTypes[id] = type
+            }
+
+            // Parse embedded <translation xml:lang="..."> blocks matching listener locale
+            val translations = readTranslations(doc)
+            val chosenTranslations = chosen(translations)
+
+            // Only read <p> elements inside <body>
+            val bodyNodes = doc.getElementsByTagNameNS("*", "body")
+            val bodyElement = (if (bodyNodes.length > 0) bodyNodes.item(0) as? Element else null) ?: root
+            val pNodes = bodyElement.getElementsByTagNameNS("*", "p")
+            if (pNodes.length == 0) return@runCatching null
+
+            val result = mutableListOf<LyricLine>()
+
+            for (i in 0 until pNodes.length) {
+                val pEl = pNodes.item(i) as? Element ?: continue
+
+                val key = pEl.getAttributeNS(ITUNES_NS, "key")
+                    .ifBlank { pEl.getAttribute("itunes:key") }
+                    .ifBlank { pEl.getAttribute("key") }
+                    .ifBlank { null }
+                val translation = key?.let(chosenTranslations::get)
+
+                val agentId = pEl.getAttributeNS(TTM_NS, "agent")
+                    .ifBlank { pEl.getAttribute("ttm:agent") }
+                    .ifBlank { null }
+                val isOpposite = agentId != null &&
+                    !agentId.equals("v1", ignoreCase = true) &&
+                    !agentId.equals("v1000", ignoreCase = true) &&
+                    !agentTypes[agentId].equals("group", ignoreCase = true)
+
+                val leadWords = extractSyllables(pEl)
+
+                val rawPBegin = time(pEl.getAttribute("begin"))
+                val pBegin = rawPBegin ?: leadWords.firstOrNull()?.startMs
+                // Every sung line must be placed; an untimed TTML document is a miss.
+                if (pBegin == null) {
+                    val hasAnyText = pEl.textContent?.isNotBlank() == true
+                    if (hasAnyText) return@runCatching null else continue
+                }
+                val pEnd = time(pEl.getAttribute("end"))
+                    ?: leadWords.maxOfOrNull { it.endMs }
+                    ?: (pBegin + DEFAULT_LINE_MS)
+
+                // Extract attached <span ttm:role="x-bg"> background vocals
+                val bgLines = mutableListOf<LyricLine>()
+                val children = pEl.childNodes
+                for (cIdx in 0 until children.length) {
+                    val child = children.item(cIdx)
+                    if (child.nodeType != Node.ELEMENT_NODE) continue
+                    val el = child as Element
+                    val localName = el.localName ?: el.tagName.substringAfter(':')
+                    if (!localName.equals("span", ignoreCase = true)) continue
+                    if (!getTtmRole(el).equals("x-bg", ignoreCase = true)) continue
+
+                    val bgWords = extractSyllables(el)
+                    if (bgWords.isNotEmpty()) {
+                        val bgText = bgWords.joinToString("") { it.text }.replace(WHITESPACE, " ").trim()
+                        if (bgText.isNotEmpty()) {
+                            val bgStart = bgWords.first().startMs
+                            val bgEnd = bgWords.maxOf { it.endMs }.coerceAtLeast(bgStart + WORD_MS)
+                            bgLines.add(
+                                LyricLine(
+                                    startTimeMs = bgStart,
+                                    endTimeMs = bgEnd,
+                                    words = bgWords,
+                                    text = bgText,
+                                    isSyllablePrecise = true,
+                                    isEstimatedWords = false,
+                                    isBackground = true,
+                                    isOppositeAligned = isOpposite,
+                                ),
+                            )
+                        }
+                    } else {
+                        val bgText = el.textContent?.replace(WHITESPACE, " ")?.trim().orEmpty()
+                        if (bgText.isNotEmpty()) {
+                            val bgStart = time(el.getAttribute("begin")) ?: pBegin
+                            val bgEnd = time(el.getAttribute("end")) ?: pEnd
+                            val safeBgEnd = if (bgEnd > bgStart) bgEnd else bgStart + 1000L
+                            val estBgWords = LyricifyParser.estimateWordTimings(bgText, bgStart, safeBgEnd)
+                            bgLines.add(
+                                LyricLine(
+                                    startTimeMs = bgStart,
+                                    endTimeMs = safeBgEnd,
+                                    words = estBgWords,
+                                    text = bgText,
+                                    isSyllablePrecise = false,
+                                    isEstimatedWords = estBgWords.isNotEmpty(),
+                                    isBackground = true,
+                                    isOppositeAligned = isOpposite,
+                                ),
+                            )
+                        }
                     }
                 }
 
-                XmlPullParser.END_TAG -> depth--
+                if (leadWords.isNotEmpty()) {
+                    val leadText = leadWords.joinToString("") { it.text }.replace(WHITESPACE, " ").trim()
+                    val leadStartMs = leadWords.first().startMs
+                    val leadEndMs = if (bgLines.isEmpty()) {
+                        maxOf(pEnd, leadWords.maxOf { it.endMs })
+                    } else {
+                        leadWords.maxOf { it.endMs }
+                    }.coerceAtLeast(leadStartMs + WORD_MS)
 
-                XmlPullParser.END_DOCUMENT -> depth = 0
+                    result.add(
+                        LyricLine(
+                            startTimeMs = leadStartMs,
+                            endTimeMs = leadEndMs,
+                            words = leadWords,
+                            text = leadText.ifEmpty { "♪" },
+                            translation = translation,
+                            isSyllablePrecise = isWordTiming || leadWords.isNotEmpty(),
+                            isEstimatedWords = false,
+                            isBackground = LyricifyParser.isParenthesisBackgroundText(leadText),
+                            backgroundLines = bgLines,
+                            isOppositeAligned = isOpposite,
+                        ),
+                    )
+                } else if (bgLines.isNotEmpty()) {
+                    result.addAll(bgLines)
+                } else {
+                    val plainBuilder = StringBuilder()
+                    for (cIdx in 0 until children.length) {
+                        val child = children.item(cIdx)
+                        when (child.nodeType) {
+                            Node.TEXT_NODE -> plainBuilder.append(child.nodeValue ?: "")
+                            Node.ELEMENT_NODE -> {
+                                val el = child as Element
+                                val localName = el.localName ?: el.tagName.substringAfter(':')
+                                if (localName.equals("br", ignoreCase = true)) {
+                                    plainBuilder.append(' ')
+                                } else {
+                                    val role = getTtmRole(el)
+                                    if (!role.equals("x-bg", ignoreCase = true) &&
+                                        !role.equals("x-translation", ignoreCase = true) &&
+                                        !role.equals("x-roman", ignoreCase = true)
+                                    ) {
+                                        plainBuilder.append(el.textContent ?: "")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val lineText = WHITESPACE.replace(plainBuilder.toString(), " ").trim()
+                    if (lineText.isNotEmpty()) {
+                        val safeEnd = if (pEnd > pBegin) pEnd else pBegin + DEFAULT_LINE_MS
+                        val estWords = LyricifyParser.estimateWordTimings(lineText, pBegin, safeEnd)
+                        result.add(
+                            LyricLine(
+                                startTimeMs = pBegin,
+                                endTimeMs = safeEnd,
+                                words = estWords,
+                                text = lineText,
+                                translation = translation,
+                                isSyllablePrecise = false,
+                                isEstimatedWords = estWords.isNotEmpty(),
+                                isBackground = LyricifyParser.isParenthesisBackgroundText(lineText),
+                                isOppositeAligned = isOpposite,
+                            ),
+                        )
+                    }
+                }
             }
-        }
+
+            val cleaned = LyricifyParser.filterIntroCredits(result.sortedBy { it.startTimeMs ?: 0L })
+            cleaned.takeIf { it.isNotEmpty() }?.let { Lyrics(lines = it, synced = true) }
+        }.getOrNull()
     }
 
-    /**
-     * The translation to show, out of everything the document offers.
-     *
-     * Only the listener's own language. A document that carries English
-     * subtitles for somebody reading Italian is offering the wrong thing, and
-     * the caller can translate the song itself: better a machine's Italian than
-     * a label's English underneath a Spanish line.
-     */
+    private fun getTtmRole(el: Element): String =
+        el.getAttributeNS(TTM_NS, "role").ifBlank { el.getAttribute("ttm:role") }
+
+    private fun extractSyllables(container: Element): List<LyricWord> {
+        val words = mutableListOf<LyricWord>()
+        val children = container.childNodes
+        var pendingPrefix = ""
+
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            if (node.nodeType == Node.TEXT_NODE) {
+                val trimmed = (node.nodeValue ?: "").trim()
+                if (trimmed.isNotEmpty()) {
+                    when {
+                        LyricifyParser.OPEN_BRACKET_ONLY_REGEX.matches(trimmed) -> pendingPrefix += trimmed
+                        LyricifyParser.CLOSE_BRACKET_ONLY_REGEX.matches(trimmed) && words.isNotEmpty() -> {
+                            val prev = words.last()
+                            val rawNode = node.nodeValue ?: ""
+                            val trailingSpace = if (rawNode.lastOrNull()?.isWhitespace() == true && !rawNode.contains('\n')) " " else ""
+                            words[words.lastIndex] = prev.copy(text = prev.text.trimEnd() + trimmed + trailingSpace)
+                        }
+                    }
+                }
+                continue
+            }
+            if (node.nodeType != Node.ELEMENT_NODE) continue
+            val el = node as Element
+            val localName = el.localName ?: el.tagName.substringAfter(':')
+            if (!localName.equals("span", ignoreCase = true)) continue
+
+            val role = getTtmRole(el)
+            if (role.equals("x-bg", ignoreCase = true) ||
+                role.equals("x-translation", ignoreCase = true) ||
+                role.equals("x-roman", ignoreCase = true)
+            ) {
+                continue
+            }
+
+            val sBegin = time(el.getAttribute("begin")) ?: continue
+            val sEnd = time(el.getAttribute("end"))
+            val rawText = el.textContent?.replace(NEWLINES, " ") ?: ""
+            if (rawText.isBlank()) continue
+
+            val nextNode = if (i + 1 < children.length) children.item(i + 1) else null
+            val nextText = if (nextNode != null && nextNode.nodeType == Node.TEXT_NODE) {
+                nextNode.nodeValue ?: ""
+            } else {
+                ""
+            }
+            val nextIsBr = nextNode != null && nextNode.nodeType == Node.ELEMENT_NODE &&
+                ((nextNode as Element).localName ?: nextNode.tagName.substringAfter(':')).equals("br", ignoreCase = true)
+            val hasWordBoundarySpace = nextIsBr || (nextText.isNotEmpty() && !nextText.contains('\n') && nextText.isBlank())
+
+            val prefixed = if (pendingPrefix.isNotEmpty()) {
+                val combined = pendingPrefix + rawText.trimStart()
+                pendingPrefix = ""
+                combined
+            } else {
+                rawText
+            }
+            val finalText = if (hasWordBoundarySpace && !prefixed.endsWith(" ")) "$prefixed " else prefixed
+            words.add(
+                LyricWord(
+                    startMs = sBegin,
+                    endMs = if (sEnd != null && sEnd > sBegin) sEnd else sBegin + WORD_MS,
+                    text = finalText,
+                ),
+            )
+        }
+        return LyricifyParser.normalizeWordSpacing(words)
+    }
+
+    private fun readTranslations(doc: org.w3c.dom.Document): Map<String, Map<String, String>> {
+        val translations = mutableMapOf<String, MutableMap<String, String>>()
+        val nodes = doc.getElementsByTagNameNS("*", "translation")
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            val language = el.getAttributeNS(XML_NS, "lang")
+                .ifBlank { el.getAttribute("xml:lang") }
+                .ifBlank { el.getAttribute("lang") }
+                .ifBlank { continue }
+            val texts = translations.getOrPut(language) { mutableMapOf() }
+            val textNodes = el.getElementsByTagNameNS("*", "text")
+            for (j in 0 until textNodes.length) {
+                val textEl = textNodes.item(j) as? Element ?: continue
+                val key = textEl.getAttribute("for").ifBlank { continue }
+                val value = textEl.textContent?.trim().orEmpty()
+                if (value.isNotEmpty()) texts[key] = value
+            }
+        }
+        return translations
+    }
+
     private fun chosen(translations: Map<String, Map<String, String>>): Map<String, String> {
         if (translations.isEmpty()) return emptyMap()
         val wanted = Locale.getDefault().language
@@ -148,129 +333,9 @@ object Ttml {
     }
 
     /**
-     * Reads one line, with the parser sitting on its `<p>`.
-     *
-     * The spans inside are the words, each with its own moment, and they are
-     * kept as well as joined: the view sweeps a highlight across a line word by
-     * word where a source has actually timed them, and falls back to lighting
-     * the whole line where it has not. `<br/>` is a line break the model has no
-     * room for, so it comes back as a space. Leaves the parser on the closing
-     * `</p>`.
+     * Parses TTML time expressions (`HH:MM:SS.mmm`, `MM:SS.mmm`, `SS.mmm`, `12.5s`, `1200ms`).
      */
-    private fun readLine(parser: XmlPullParser): Line {
-        val startMs = time(parser.getAttributeValue(null, "begin"))
-        val endMs = time(parser.getAttributeValue(null, "end"))
-        val key = parser.getAttributeValue(null, "key")
-
-        val text = StringBuilder()
-        val words = mutableListOf<LyricWord>()
-        // The first time found inside the line, for documents that place only
-        // their words and leave the line itself unplaced.
-        var firstSpanMs: Long? = null
-        // The span the text being read belongs to, if it is a timed one.
-        var wordStart: Long? = null
-        var wordEnd: Long? = null
-        var depth = 1
-
-        while (depth > 0) {
-            when (parser.next()) {
-                XmlPullParser.START_TAG -> {
-                    depth++
-                    val begin = time(parser.getAttributeValue(null, "begin"))
-                    if (firstSpanMs == null) firstSpanMs = begin
-                    if (parser.name == "span") {
-                        wordStart = begin
-                        wordEnd = time(parser.getAttributeValue(null, "end"))
-                    }
-                    // A break is a space, not a join: without this the last word
-                    // of one half runs into the first of the next.
-                    if (parser.name == "br") text.append(' ')
-                }
-
-                XmlPullParser.END_TAG -> {
-                    depth--
-                    if (parser.name == "span") {
-                        wordStart = null
-                        wordEnd = null
-                    }
-                }
-
-                XmlPullParser.TEXT -> {
-                    val piece = parser.text.orEmpty()
-                    text.append(piece)
-                    val start = wordStart
-                    // The whitespace between two spans is a span's text as far
-                    // as the parser is concerned, and it is not a word.
-                    if (start != null && piece.isNotBlank()) {
-                        // A span that says when it starts and not when it stops
-                        // is rare; a short guess beats dropping the word, since
-                        // the next word's start ends the highlight anyway.
-                        words += LyricWord(start, wordEnd ?: (start + WORD_MS), piece.trim())
-                    }
-                }
-
-                XmlPullParser.END_DOCUMENT -> depth = 0
-            }
-        }
-
-        return Line(
-            startMs = startMs ?: firstSpanMs,
-            endMs = endMs,
-            // TTML collapses whitespace unless a document asks otherwise, and
-            // the indentation between spans is whitespace: left alone, every
-            // line arrives padded with the newlines of the source file.
-            text = WHITESPACE.replace(text, " ").trim(),
-            words = words,
-            key = key,
-        )
-    }
-
-    /**
-     * Keeps the view honest through the instrumental stretches.
-     *
-     * A line holds highlighted until the next one starts, so a solo between two
-     * verses would leave the last words sung sitting lit for half a minute.
-     * TTML says when a line ends, which is exactly what is needed to close it:
-     * an empty line at that moment, whenever the silence that follows is long
-     * enough to notice. This is the same shape LRC files are written in by
-     * hand, and the view already draws those blanks as a gap.
-     */
-    private fun withGaps(lines: List<Line>, translations: Map<String, String>): List<LyricLine> {
-        val out = mutableListOf<LyricLine>()
-        lines.forEachIndexed { index, line ->
-            out += LyricLine(
-                startTimeMs = line.startMs,
-                text = line.text,
-                words = line.words,
-                translation = line.key?.let(translations::get),
-            )
-
-            val endMs = line.endMs ?: return@forEachIndexed
-            val nextMs = lines.getOrNull(index + 1)?.startMs
-            // Nothing after the last line, so close it either way.
-            if (nextMs == null || nextMs - endMs >= GAP_MS) {
-                out += LyricLine(startTimeMs = endMs, text = "")
-            }
-        }
-        return out
-    }
-
-    /** How long a word is assumed to last when its span does not say. */
-    private const val WORD_MS = 300L
-
-    /** Silence shorter than this is the breath between two lines, not a gap. */
-    private const val GAP_MS = 3_000L
-
-    /**
-     * A TTML time expression in milliseconds, or null if it is not one.
-     *
-     * Two forms are in use: a clock time, `[hh:]mm:ss[.fff]`, and an offset,
-     * a number with a unit — `12.5s`, `1200ms` — whose unit Apple leaves off,
-     * writing plain seconds. The frame-based clock form
-     * (`hh:mm:ss:ff`) needs a frame rate off the document to mean anything and
-     * no lyrics publisher writes it, so it is left unread.
-     */
-    private fun time(value: String?): Long? {
+    internal fun time(value: String?): Long? {
         val text = value?.trim().orEmpty()
         if (text.isEmpty()) return null
 
@@ -283,12 +348,9 @@ object Ttml {
 
         OFFSET.matchEntire(text)?.let { match ->
             val (amount, unit) = match.destructured
-            val millis = when (unit) {
+            val millis = when (unit.lowercase()) {
                 "h" -> 3_600_000.0
                 "m" -> 60_000.0
-                // Apple writes its times as bare seconds — "37.700", no unit —
-                // and the documents this reads are Apple's, so a number on its
-                // own is seconds rather than something to refuse.
                 "s", "" -> 1_000.0
                 "ms" -> 1.0
                 else -> return null
@@ -299,10 +361,15 @@ object Ttml {
         return null
     }
 
-    private val CLOCK = Regex("(?:(\\d+):)?(\\d{1,2}):(\\d{1,2}(?:\\.\\d+)?)")
-    private val OFFSET = Regex("(\\d+(?:\\.\\d+)?)(ms|h|m|s)?")
-    private val WHITESPACE = Regex("\\s+")
+    private const val WORD_MS = 300L
+    private const val DEFAULT_LINE_MS = 3_000L
 
-    /** Where `xml:lang` lives, which is the one namespace never declared. */
+    private val CLOCK = Regex("(?:(\\d+):)?(\\d{1,2}):(\\d{1,2}(?:\\.\\d+)?)")
+    private val OFFSET = Regex("(\\d+(?:\\.\\d+)?)(ms|h|m|s)?", RegexOption.IGNORE_CASE)
+    private val WHITESPACE = Regex("\\s+")
+    private val NEWLINES = Regex("[\\r\\n]+")
+
     private const val XML_NS = "http://www.w3.org/XML/1998/namespace"
+    private const val TTM_NS = "http://www.w3.org/ns/ttml#metadata"
+    private const val ITUNES_NS = "http://music.apple.com/lyric-ttml-internal"
 }

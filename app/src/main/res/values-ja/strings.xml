@@ -285,6 +285,11 @@
     <string name="update_installing">確認待ち</string>
     <string name="update_needs_permission">インストールを許可 — タップ</string>
     <string name="update_failed">今は更新できません — タップして再試行</string>
+    <string name="update_signed_differently">この Square は GitHub のリリースとは異なる署名のため、Android が更新を拒否しています。Square を一度アンインストールしてから、リリースページから最新版をインストールしてください。以降は更新できるようになります。</string>
+    <string name="update_no_space">更新をインストールするための空き容量が足りません。</string>
+    <string name="update_did_not_install">Android が更新をインストールしませんでした。もう一度試すか、リリースページからインストールしてください。</string>
+    <string name="update_open_releases">リリースを開く</string>
+    <string name="update_reinstall">GitHub から再インストール — タップ</string>
     <string name="quality">音質</string>
     <string name="backend">再生サービス</string>
     <string name="backend_spotify">Spotify</string>
@@ -450,6 +455,8 @@
     <string name="download_waiting_wifi_hint">ダウンロードはWi‑Fi接続時に始まります。モバイルデータでもダウンロードするには、%1$s → %2$s で「%3$s」をオフにしてください。</string>
     <string name="download_waiting_network">ネットワーク接続待ち</string>
     <string name="download_waiting_engine">Spotify待ち</string>
+    <string name="download_refused_title">このアカウントではSpotifyからダウンロードできません</string>
+    <string name="download_refused_account">Spotifyはこのアカウントにダウンロードに必要なキーを提供しないため、何もダウンロードできません。アプリ側では解決できませんが、別のPremiumアカウントならできる場合があります。</string>
     <string name="download_extras">カバー画像と歌詞を取得中</string>
     <string name="download_quality">ダウンロード音質</string>
     <string name="download_quality_note">ダウンロードに保存する音質です。自動設定はありません。ダウンロードは一度保存するとそのまま残るため、そのときの接続状況に左右されない音質を選んでください。</string>
@@ -776,4 +783,22 @@
     <string name="jam_join_failed">Jamに参加できませんでした</string>
     <string name="jam_scan">Jamのコードをスキャン</string>
     <string name="jam_of">%1$sのJam</string>
+    <string name="lyrics_syllable">音節ごと</string>
+    <string name="lyrics_sync_mode">同期</string>
+    <string name="lyrics_sync_syllable">音節</string>
+    <string name="lyrics_sync_word">単語</string>
+    <string name="lyrics_sync_line">行</string>
+    <string name="lyrics_overlapping">重なる行</string>
+    <string name="lyrics_overlapping_summary">デュエットや重なる行を同時に光らせる</string>
+    <string name="lyrics_presets">アニメーションのプリセット</string>
+    <string name="lyrics_preset_default">デフォルト</string>
+    <string name="lyrics_preset_energy">エネルギッシュ</string>
+    <string name="lyrics_preset_dreamy">夢のような輝き</string>
+    <string name="lyrics_preset_minimal">ミニマル</string>
+    <string name="lyrics_inactive_blur">ほかの行をぼかす</string>
+    <string name="lyrics_glow_intensity">輝き</string>
+    <string name="lyrics_glow_radius">輝きの半径</string>
+    <string name="lyrics_jump">ジャンプ</string>
+    <string name="lyrics_size">歌詞のサイズ</string>
+    <string name="lyrics_recenter">曲に戻る</string>
 </resources>

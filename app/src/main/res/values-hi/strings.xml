@@ -284,6 +284,11 @@
     <string name="update_installing">आपकी पुष्टि का इंतज़ार</string>
     <string name="update_needs_permission">इंस्टॉल की अनुमति दें — टैप करें</string>
     <string name="update_failed">अभी नहीं — फिर कोशिश के लिए टैप करें</string>
+    <string name="update_signed_differently">Square की यह कॉपी GitHub के रिलीज़ से अलग तरीके से साइन की गई है, इसलिए Android इसे अपडेट नहीं करता। Square को एक बार अनइंस्टॉल करें, फिर रिलीज़ पेज से नया वर्शन इंस्टॉल करें। उसके बाद अपडेट काम करेंगे।</string>
+    <string name="update_no_space">अपडेट इंस्टॉल करने के लिए फ़ोन में पर्याप्त जगह नहीं है।</string>
+    <string name="update_did_not_install">Android ने अपडेट इंस्टॉल नहीं किया। फिर कोशिश करें, या रिलीज़ पेज से इंस्टॉल करें।</string>
+    <string name="update_open_releases">रिलीज़ खोलें</string>
+    <string name="update_reinstall">GitHub से फिर इंस्टॉल करें — टैप करें</string>
     <string name="quality">ऑडियो गुणवत्ता</string>
     <string name="backend">स्रोत</string>
     <string name="backend_spotify">Spotify</string>
@@ -449,6 +454,8 @@
     <string name="download_waiting_wifi_hint">डाउनलोड Wi‑Fi पर शुरू होंगे। मोबाइल डेटा पर भी डाउनलोड करने के लिए %1$s → %2$s में “%3$s” बंद करें।</string>
     <string name="download_waiting_network">कनेक्शन का इंतज़ार</string>
     <string name="download_waiting_engine">Spotify का इंतज़ार</string>
+    <string name="download_refused_title">Spotify इस खाते को डाउनलोड नहीं करने देता</string>
+    <string name="download_refused_account">Spotify इस खाते को डाउनलोड के लिए ज़रूरी कुंजियाँ नहीं देता, इसलिए कुछ भी डाउनलोड नहीं हो सकता। यह ऐप की वजह से नहीं है; किसी दूसरे Premium खाते से चल सकता है।</string>
     <string name="download_extras">कवर और बोल पूरे किए जा रहे हैं</string>
     <string name="download_quality">डाउनलोड क्वालिटी</string>
     <string name="download_quality_note">डाउनलोड किस क्वालिटी में रखा जाएगा। यहाँ ऑटोमैटिक नहीं है: डाउनलोड एक बार होता है और रह जाता है।</string>
@@ -738,4 +745,22 @@
     <string name="jam_join_failed">Jam में नहीं जुड़ सके</string>
     <string name="jam_scan">Jam कोड स्कैन करें</string>
     <string name="jam_of">%1$s का Jam</string>
+    <string name="lyrics_syllable">शब्दांश दर शब्दांश</string>
+    <string name="lyrics_sync_mode">सिंक</string>
+    <string name="lyrics_sync_syllable">शब्दांश</string>
+    <string name="lyrics_sync_word">शब्द</string>
+    <string name="lyrics_sync_line">पंक्ति</string>
+    <string name="lyrics_overlapping">ओवरलैप होती पंक्तियाँ</string>
+    <string name="lyrics_overlapping_summary">युगल और ओवरलैप होती पंक्तियों को साथ में रोशन रखें</string>
+    <string name="lyrics_presets">एनिमेशन प्रीसेट</string>
+    <string name="lyrics_preset_default">डिफ़ॉल्ट</string>
+    <string name="lyrics_preset_energy">ऊर्जावान</string>
+    <string name="lyrics_preset_dreamy">स्वप्निल चमक</string>
+    <string name="lyrics_preset_minimal">न्यूनतम</string>
+    <string name="lyrics_inactive_blur">दूसरी पंक्तियों पर धुंधलापन</string>
+    <string name="lyrics_glow_intensity">चमक</string>
+    <string name="lyrics_glow_radius">चमक का दायरा</string>
+    <string name="lyrics_jump">उछाल</string>
+    <string name="lyrics_size">बोल का आकार</string>
+    <string name="lyrics_recenter">गाने पर वापस जाएँ</string>
 </resources>

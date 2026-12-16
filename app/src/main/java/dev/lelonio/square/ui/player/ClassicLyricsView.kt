@@ -154,11 +154,13 @@ fun ClassicLyricsView(
 private fun wordRanges(line: LyricLine): List<IntRange?> {
     var cursor = 0
     return line.words.map { word ->
-        val at = line.text.indexOf(word.text, cursor)
+        val token = word.text.trimEnd()
+        if (token.isEmpty()) return@map null
+        val at = line.text.indexOf(token, cursor)
         if (at < 0) {
             null
         } else {
-            cursor = at + word.text.length
+            cursor = at + token.length
             at until cursor
         }
     }

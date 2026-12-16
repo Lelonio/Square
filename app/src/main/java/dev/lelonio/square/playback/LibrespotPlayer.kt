@@ -1774,7 +1774,9 @@ class LibrespotPlayer(
         android.widget.Toast.makeText(
             appContext,
             appContext.getString(
-                if (account) {
+                if (account && !dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(appContext)) {
+                    dev.lelonio.square.R.string.playback_refused_account_soloist
+                } else if (account) {
                     dev.lelonio.square.R.string.playback_refused_account
                 } else {
                     dev.lelonio.square.R.string.playback_refused
@@ -1783,7 +1785,7 @@ class LibrespotPlayer(
             android.widget.Toast.LENGTH_LONG,
         ).show()
         // The whole account refused: there is another way to play it.
-        if (account) {
+        if (account && dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(appContext)) {
             dev.lelonio.square.backend.spotify.SpotifyWebPlayback.reportAccountRefused()
         }
     }

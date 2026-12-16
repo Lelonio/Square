@@ -476,7 +476,10 @@ class PlaybackService : MediaLibraryService() {
         startListeningRecorder()
         startWidgetUpdates()
         browseTree = MediaBrowseTree(this, scope, ::ensurePlayerFor, ::resumption)
-        session = MediaLibrarySession.Builder(this, player, browseTree)
+        // Covers go out to the session as the app's own addresses, which
+        // Android Auto's small card needs (#137); see CarArtwork.
+        CarArtwork.attach(this)
+        session = MediaLibrarySession.Builder(this, CarArtworkPlayer(player), browseTree)
             // Without this the notification is inert to a tap: Media3 has no way
             // to know which activity owns the session. `SINGLE_TOP` so an app
             // already running comes forward rather than starting a second copy
@@ -1239,7 +1242,8 @@ class PlaybackService : MediaLibraryService() {
             dev.lelonio.square.playback.soloist.SoloistEngine.isEnabled(this)
 
     private fun webPlaybackNeeded(): Boolean =
-        container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
+        dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(this) &&
+            container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
             dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(this)
 
     private data class PendingWebPlayback(
@@ -1253,7 +1257,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Keep the failed selection while OAuth is completed; resume through the official SDK. */
     private suspend fun moveToWebPlayback() {
-        if (playerKind != PlayerKind.SPOTIFY) return
+        if (playerKind != PlayerKind.SPOTIFY || !webPlaybackNeeded()) return
         val engine = librespot ?: return
         if (pendingWebPlayback == null) {
             val items = (0 until engine.mediaItemCount).map(engine::getMediaItemAt)
@@ -1505,7 +1509,7 @@ class PlaybackService : MediaLibraryService() {
             playerKind = kind
             player = buildPlayer(kind)
             player.addListener(buttonsListener)
-            session?.player = player
+            session?.player = CarArtworkPlayer(player)
             redrawButtons()
             // The queue on disk belongs to this player when it is the one being
             // restored into — leaving it out is what made a local song paused
@@ -1533,7 +1537,7 @@ class PlaybackService : MediaLibraryService() {
             playerKind = kind
             player = parked
             player.addListener(buttonsListener)
-            session?.player = player
+            session?.player = CarArtworkPlayer(player)
             redrawButtons()
             if (restore) restoreQueue()
             observeForSaving()
@@ -1566,7 +1570,7 @@ class PlaybackService : MediaLibraryService() {
 
         player = buildPlayer(kind)
         player.addListener(buttonsListener)
-        session?.player = player
+        session?.player = CarArtworkPlayer(player)
         redrawButtons()
         followReverb()
         // The engine is what the Spotify player plays through, so it is started

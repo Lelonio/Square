@@ -28,7 +28,7 @@ import org.json.JSONObject
 object Amll {
 
     private val http = OkHttpClient.Builder()
-        .callTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(3, TimeUnit.SECONDS)
         .build()
 
     suspend fun lyrics(trackUri: String): Lyrics? = withContext(Dispatchers.IO) {
@@ -46,7 +46,7 @@ object Amll {
         // edition of it. Spotify's own metadata lists the copies it relinks
         // between, and reading that list costs one call to the session that is
         // already open.
-        for (other in alternatives(trackUri)) {
+        for (other in alternatives(trackUri).take(2)) {
             val alternative = other.takeIf { it.startsWith("spotify:track:") }
                 ?.substringAfterLast(':')
                 ?: continue

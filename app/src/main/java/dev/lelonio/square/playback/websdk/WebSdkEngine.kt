@@ -249,18 +249,21 @@ class WebSdkEngine(private val context: android.content.Context) {
     companion object {
         private const val ORIGIN = "https://square-sdk.invalid/"
         private const val TAG = "SquareWebSdk"
+        /** A song's or a podcast episode's URI, from either form Spotify writes it in. */
         internal fun trackUri(input: String): String? {
             val value = input.trim()
-            val id = when {
-                value.startsWith("spotify:track:") -> value.removePrefix("spotify:track:")
+            val (kind, id) = when {
+                value.startsWith("spotify:track:") -> "track" to value.removePrefix("spotify:track:")
+                value.startsWith("spotify:episode:") -> "episode" to value.removePrefix("spotify:episode:")
                 else -> android.net.Uri.parse(value).takeIf {
                     it.scheme == "https" && it.host == "open.spotify.com"
                 }?.pathSegments?.let { parts ->
                     val offset = if (parts.firstOrNull()?.startsWith("intl-") == true) 1 else 0
-                    if (parts.getOrNull(offset) == "track" && parts.size == offset + 2) parts.last() else null
-                }
+                    val kind = parts.getOrNull(offset)
+                    if ((kind == "track" || kind == "episode") && parts.size == offset + 2) kind to parts.last() else null
+                } ?: return null
             }
-            return id?.takeIf { it.matches(Regex("[a-zA-Z0-9]{22}")) }?.let { "spotify:track:$it" }
+            return id.takeIf { it.matches(Regex("[a-zA-Z0-9]{22}")) }?.let { "spotify:$kind:$it" }
         }
     }
 }

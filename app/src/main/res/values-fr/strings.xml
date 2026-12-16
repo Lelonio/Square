@@ -294,6 +294,11 @@
     <string name="update_installing">En attente de votre confirmation</string>
     <string name="update_needs_permission">Autoriser l\'installation — toucher</string>
     <string name="update_failed">Pas maintenant — toucher pour réessayer</string>
+    <string name="update_signed_differently">Cette copie de Square est signée différemment des versions publiées sur GitHub, donc Android refuse de la mettre à jour. Désinstallez Square une fois, puis installez la dernière version depuis la page des versions. Les mises à jour fonctionneront ensuite.</string>
+    <string name="update_no_space">Pas assez d\'espace sur le téléphone pour installer la mise à jour.</string>
+    <string name="update_did_not_install">Android n\'a pas installé la mise à jour. Réessayez, ou installez-la depuis la page des versions.</string>
+    <string name="update_open_releases">Ouvrir les versions</string>
+    <string name="update_reinstall">Réinstaller depuis GitHub — toucher</string>
     <string name="quality">Qualité audio</string>
     <string name="backend">Source</string>
     <string name="backend_spotify">Spotify</string>
@@ -470,6 +475,8 @@
     <string name="download_waiting_wifi_hint">Les téléchargements démarreront en Wi‑Fi. Pour utiliser aussi les données mobiles, désactivez « %3$s » dans %1$s → %2$s.</string>
     <string name="download_waiting_network">En attente d\'une connexion</string>
     <string name="download_waiting_engine">En attente de Spotify</string>
+    <string name="download_refused_title">Spotify n\'autorise pas ce compte à télécharger</string>
+    <string name="download_refused_account">Spotify ne fournit pas à ce compte les clés nécessaires aux téléchargements, donc rien ne peut être téléchargé. L\'application ne peut pas corriger cela ; un autre compte Premium pourrait fonctionner.</string>
     <string name="download_extras">Finalisation des pochettes et des paroles</string>
     <string name="download_quality">Qualité de téléchargement</string>
     <string name="download_quality_note">Qualité conservée pour un téléchargement. Il n\'y a pas de réglage automatique ici : un téléchargement est effectué une fois pour toutes et ne doit donc pas dépendre du débit ponctuel de votre connexion à cet instant.</string>
@@ -810,6 +817,24 @@
     <string name="wrapped_go">C\'est parti !</string>
     <string name="wrapped_chip" translatable="false">Wrapped</string>
     <string name="wrapped_for_you">Vos meilleurs titres</string>
+    <string name="lyrics_syllable">Syllabe par syllabe</string>
+    <string name="lyrics_sync_mode">Synchronisation</string>
+    <string name="lyrics_sync_syllable">Syllabe</string>
+    <string name="lyrics_sync_word">Mot</string>
+    <string name="lyrics_sync_line">Ligne</string>
+    <string name="lyrics_overlapping">Lignes superposées</string>
+    <string name="lyrics_overlapping_summary">Garder allumées ensemble les lignes de duo et superposées</string>
+    <string name="lyrics_presets">Styles d\'animation</string>
+    <string name="lyrics_preset_default">Par défaut</string>
+    <string name="lyrics_preset_energy">Énergique</string>
+    <string name="lyrics_preset_dreamy">Lueur rêveuse</string>
+    <string name="lyrics_preset_minimal">Minimal</string>
+    <string name="lyrics_inactive_blur">Flou sur les autres lignes</string>
+    <string name="lyrics_glow_intensity">Lueur</string>
+    <string name="lyrics_glow_radius">Rayon de la lueur</string>
+    <string name="lyrics_jump">Saut</string>
+    <string name="lyrics_size">Taille des paroles</string>
+    <string name="lyrics_recenter">Revenir à la chanson</string>
 </resources>
                 
 

@@ -285,6 +285,11 @@
     <string name="update_installing">Ожидание подтверждения</string>
     <string name="update_needs_permission">Разрешите установку, нажмите</string>
     <string name="update_failed">Не сейчас, нажмите для повтора</string>
+    <string name="update_signed_differently">Эта копия Square подписана иначе, чем релизы на GitHub, поэтому Android отказывается её обновлять. Удалите Square один раз, затем установите последнюю версию со страницы релизов. После этого обновления будут работать.</string>
+    <string name="update_no_space">Недостаточно места на телефоне для установки обновления.</string>
+    <string name="update_did_not_install">Android не установил обновление. Попробуйте ещё раз или установите его со страницы релизов.</string>
+    <string name="update_open_releases">Открыть релизы</string>
+    <string name="update_reinstall">Переустановите с GitHub, нажмите</string>
     <string name="quality">Качество звука</string>
     <string name="backend">Источник</string>
     <string name="backend_spotify">Spotify</string>
@@ -450,6 +455,8 @@
     <string name="download_waiting_wifi_hint">Загрузки начнутся по Wi‑Fi. Чтобы использовать и мобильный интернет, выключите «%3$s» в разделе %1$s → %2$s.</string>
     <string name="download_waiting_network">Ожидание соединения</string>
     <string name="download_waiting_engine">Ожидание Spotify</string>
+    <string name="download_refused_title">Spotify не разрешает этому аккаунту скачивать</string>
+    <string name="download_refused_account">Spotify не выдаёт этому аккаунту ключи, нужные для загрузок, поэтому ничего скачать нельзя. Приложение тут ни при чём; с другим аккаунтом Premium может работать.</string>
     <string name="download_extras">Дозагрузка обложек и текстов</string>
     <string name="download_quality">Качество загрузок</string>
     <string name="download_quality_note">В каком качестве сохраняются загрузки. Автоматического режима здесь нет: загрузка делается один раз и остаётся, поэтому она не должна зависеть от того, что позволило соединение в ту минуту.</string>
@@ -751,4 +758,22 @@
     <string name="jam_join_failed">Не удалось присоединиться к Jam</string>
     <string name="jam_scan">Сканировать код Jam</string>
     <string name="jam_of">Jam: %1$s</string>
+    <string name="lyrics_syllable">По слогам</string>
+    <string name="lyrics_sync_mode">Синхронизация</string>
+    <string name="lyrics_sync_syllable">Слог</string>
+    <string name="lyrics_sync_word">Слово</string>
+    <string name="lyrics_sync_line">Строка</string>
+    <string name="lyrics_overlapping">Перекрывающиеся строки</string>
+    <string name="lyrics_overlapping_summary">Подсвечивать строки дуэта и перекрывающиеся строки вместе</string>
+    <string name="lyrics_presets">Стили анимации</string>
+    <string name="lyrics_preset_default">По умолчанию</string>
+    <string name="lyrics_preset_energy">Энергичный</string>
+    <string name="lyrics_preset_dreamy">Мечтательное сияние</string>
+    <string name="lyrics_preset_minimal">Минимальный</string>
+    <string name="lyrics_inactive_blur">Размытие других строк</string>
+    <string name="lyrics_glow_intensity">Сияние</string>
+    <string name="lyrics_glow_radius">Радиус сияния</string>
+    <string name="lyrics_jump">Прыжок</string>
+    <string name="lyrics_size">Размер текста</string>
+    <string name="lyrics_recenter">Вернуться к песне</string>
 </resources>

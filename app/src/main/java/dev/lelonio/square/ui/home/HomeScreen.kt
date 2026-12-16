@@ -592,7 +592,7 @@ fun HomeScreen(
                     // looked at, so each release gets the width of the page and
                     // the cover carries it.
                     items(
-                        feed.newReleases.take(FEED_SIZE),
+                        feed.newReleases.distinctBy { it.uri }.take(FEED_SIZE),
                         key = { it.uri },
                         contentType = { "releases" },
                     ) { item ->
@@ -935,9 +935,12 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
         contentPadding = 0.dp,
     ) {
         Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
+            // Static aurora on the Home filter chip: animating inside pageBackdrop
+            // re-recorded the full screen and every glass shader at 120fps at idle.
             dev.lelonio.square.ui.player.MixAurora(
                 Modifier.matchParentSize(),
                 shape = dev.lelonio.square.ui.glass.shapes.ContinuousCapsule,
+                animated = false,
             )
             // Chosen, it is lit as the other chips are, over its light.
             if (selected) {
@@ -1398,7 +1401,9 @@ private fun <T> Carousel(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(top = 14.dp),
     ) {
-        items(items, key = key) { item(it) }
+        // Spotify can send the same playlist twice in a shelf, and a lazy row
+        // throws on a repeated key: the app crashed at every start.
+        items(items.distinctBy(key), key = key) { item(it) }
     }
 }
 
@@ -1697,7 +1702,7 @@ private fun YouTubeHome(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpenPlaylist(entry) }
                         }
                     }
@@ -1809,7 +1814,7 @@ fun SourceRowsPage(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpen(entry) }
                         }
                     }

@@ -204,7 +204,9 @@ fun rememberPlaybackState(
                 title = metadata.title?.toString().orEmpty(),
                 artist = metadata.artist?.toString().orEmpty(),
                 album = metadata.albumTitle?.toString().orEmpty(),
-                artworkUrl = metadata.artworkUri?.toString(),
+                // The session hands covers out as the app's own addresses for
+                // Android Auto; the screens keep loading the web one.
+                artworkUrl = dev.lelonio.square.playback.CarArtwork.toWeb(metadata.artworkUri)?.toString(),
                 explicit = metadata.extras
                     ?.getBoolean(dev.lelonio.square.ui.EXTRA_EXPLICIT) == true,
                 isPlaying = player.isPlaying,

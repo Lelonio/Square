@@ -418,6 +418,7 @@ fun SettingsScreen(
         if (shown == SettingsPage.Playback) groupHeading(Group.SOUND, open = "sound" in openGroups) { toggleGroup("sound") }
 
         if (shown == SettingsPage.Playback && showSpotify &&
+            dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(context) &&
             (dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(context) ||
                 dev.lelonio.square.playback.websdk.WebSdkRecovery.isConfigured(context)) && "sound" in openGroups) groupItem("web-sdk-recovery", Group.SOUND) {
             Section(stringResource(R.string.web_sdk_settings_title)) {
@@ -2125,10 +2126,13 @@ private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
         is Updater.State.Downloading ->
             current.progress?.let { "${(it * 100).toInt()}%" } ?: stringResource(R.string.update_downloading)
         is Updater.State.Installing -> stringResource(R.string.update_installing)
-        is Updater.State.Failed ->
-            if (current.reason == Updater.REASON_PERMISSION) stringResource(R.string.update_needs_permission)
-            else stringResource(R.string.update_failed)
+        is Updater.State.Failed -> when (current.reason) {
+            Updater.REASON_PERMISSION -> stringResource(R.string.update_needs_permission)
+            Updater.REASON_SIGNED_DIFFERENTLY -> stringResource(R.string.update_reinstall)
+            else -> stringResource(R.string.update_failed)
+        }
     }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     val busy = state is Updater.State.Checking ||
         state is Updater.State.Downloading ||
@@ -2138,7 +2142,13 @@ private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(enabled = !busy) {
-                scope.launch { updater.checkAndInstall()?.let(onNeedsPermission) }
+                // Trying again here would be refused again: the way out of a
+                // copy signed differently is a fresh install (#229).
+                if ((state as? Updater.State.Failed)?.reason == Updater.REASON_SIGNED_DIFFERENTLY) {
+                    runCatching { uriHandler.openUri(Updater.RELEASES_URL) }
+                } else {
+                    scope.launch { updater.checkAndInstall()?.let(onNeedsPermission) }
+                }
             }
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

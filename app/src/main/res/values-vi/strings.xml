@@ -285,6 +285,11 @@
     <string name="update_installing">Đang chờ bạn xác nhận</string>
     <string name="update_needs_permission">Cho phép cài đặt — chạm để cấp quyền</string>
     <string name="update_failed">Chưa cập nhật được — chạm để thử lại</string>
+    <string name="update_signed_differently">Bản Square này được ký khác với các bản phát hành trên GitHub, nên Android từ chối cập nhật. Hãy gỡ Square một lần, rồi cài bản mới nhất từ trang phát hành. Từ đó trở đi, cập nhật sẽ hoạt động.</string>
+    <string name="update_no_space">Điện thoại không đủ dung lượng để cài bản cập nhật.</string>
+    <string name="update_did_not_install">Android không cài bản cập nhật. Hãy thử lại, hoặc cài từ trang phát hành.</string>
+    <string name="update_open_releases">Mở trang phát hành</string>
+    <string name="update_reinstall">Cài lại từ GitHub — chạm</string>
     <string name="quality">Chất lượng âm thanh</string>
     <string name="backend">Nguồn nhạc</string>
     <string name="backend_spotify">Spotify</string>
@@ -450,6 +455,8 @@
     <string name="download_waiting_wifi_hint">Tải xuống sẽ bắt đầu khi có Wi‑Fi. Để dùng cả dữ liệu di động, hãy tắt “%3$s” trong %1$s → %2$s.</string>
     <string name="download_waiting_network">Đang chờ kết nối</string>
     <string name="download_waiting_engine">Đang chờ Spotify</string>
+    <string name="download_refused_title">Spotify không cho tài khoản này tải xuống</string>
+    <string name="download_refused_account">Spotify không cấp cho tài khoản này các khóa cần để tải xuống, nên không thể tải gì cả. Đây là giới hạn từ Spotify mà ứng dụng không thể can thiệp; bạn có thể thử một tài khoản Premium khác.</string>
     <string name="download_extras">Đang hoàn tất ảnh bìa và lời bài hát</string>
     <string name="download_quality">Chất lượng tải xuống</string>
     <string name="download_quality_note">Chất lượng âm thanh của bản tải xuống. Không có chế độ tự động cho tùy chọn này: bài hát tải một lần và được lưu trữ lâu dài trên máy, nên không nên phụ thuộc vào tốc độ mạng nhất thời tại thời điểm tải.</string>
@@ -776,4 +783,22 @@
     <string name="jam_join_failed">Không thể tham gia Jam</string>
     <string name="jam_scan">Quét mã Jam</string>
     <string name="jam_of">Jam của %1$s</string>
+    <string name="lyrics_syllable">Theo từng âm tiết</string>
+    <string name="lyrics_sync_mode">Đồng bộ</string>
+    <string name="lyrics_sync_syllable">Âm tiết</string>
+    <string name="lyrics_sync_word">Từ</string>
+    <string name="lyrics_sync_line">Dòng</string>
+    <string name="lyrics_overlapping">Dòng chồng nhau</string>
+    <string name="lyrics_overlapping_summary">Giữ sáng cùng lúc các dòng song ca và dòng chồng nhau</string>
+    <string name="lyrics_presets">Kiểu hoạt ảnh</string>
+    <string name="lyrics_preset_default">Mặc định</string>
+    <string name="lyrics_preset_energy">Sôi động</string>
+    <string name="lyrics_preset_dreamy">Ánh sáng mơ màng</string>
+    <string name="lyrics_preset_minimal">Tối giản</string>
+    <string name="lyrics_inactive_blur">Làm mờ các dòng khác</string>
+    <string name="lyrics_glow_intensity">Phát sáng</string>
+    <string name="lyrics_glow_radius">Bán kính phát sáng</string>
+    <string name="lyrics_jump">Nhảy</string>
+    <string name="lyrics_size">Cỡ lời bài hát</string>
+    <string name="lyrics_recenter">Quay lại bài hát</string>
 </resources>

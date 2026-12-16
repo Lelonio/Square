@@ -152,6 +152,69 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_LYRICS_STYLE, value.name).apply()
     }
 
+    /** How animated lyrics synchronize: per-syllable letters, per-word, or whole-line. */
+    enum class LyricsSyncMode { SYLLABLE, WORD, LINE }
+
+    private val _lyricsSyncMode = MutableStateFlow(
+        LyricsSyncMode.entries.firstOrNull { it.name == prefs.getString(KEY_LYRICS_SYNC_MODE, null) }
+            ?: LyricsSyncMode.SYLLABLE,
+    )
+    val lyricsSyncMode: StateFlow<LyricsSyncMode> = _lyricsSyncMode.asStateFlow()
+
+    fun setLyricsSyncMode(value: LyricsSyncMode) {
+        _lyricsSyncMode.value = value
+        prefs.edit().putString(KEY_LYRICS_SYNC_MODE, value.name).apply()
+    }
+
+    private val _lyricsMultiActive = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_MULTI_ACTIVE, true))
+    val lyricsMultiActive: StateFlow<Boolean> = _lyricsMultiActive.asStateFlow()
+
+    fun setLyricsMultiActive(value: Boolean) {
+        _lyricsMultiActive.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_MULTI_ACTIVE, value).apply()
+    }
+
+    private val _lyricsInactiveBlur = MutableStateFlow(prefs.getFloat(KEY_LYRICS_INACTIVE_BLUR, 6.0f))
+    val lyricsInactiveBlur: StateFlow<Float> = _lyricsInactiveBlur.asStateFlow()
+
+    private val _lyricsGlowIntensity = MutableStateFlow(prefs.getFloat(KEY_LYRICS_GLOW_INTENSITY, 1.0f))
+    val lyricsGlowIntensity: StateFlow<Float> = _lyricsGlowIntensity.asStateFlow()
+
+    private val _lyricsGlowRadius = MutableStateFlow(prefs.getFloat(KEY_LYRICS_GLOW_RADIUS, 1.0f))
+    val lyricsGlowRadius: StateFlow<Float> = _lyricsGlowRadius.asStateFlow()
+
+    private val _lyricsJumpStrength = MutableStateFlow(prefs.getFloat(KEY_LYRICS_JUMP_STRENGTH, 1.0f))
+    val lyricsJumpStrength: StateFlow<Float> = _lyricsJumpStrength.asStateFlow()
+
+    private val _lyricsSize = MutableStateFlow(prefs.getFloat(KEY_LYRICS_SIZE, 1.0f))
+    val lyricsSize: StateFlow<Float> = _lyricsSize.asStateFlow()
+
+    fun setLyricsVisuals(
+        inactiveBlur: Float = _lyricsInactiveBlur.value,
+        glowIntensity: Float = _lyricsGlowIntensity.value,
+        glowRadius: Float = _lyricsGlowRadius.value,
+        jumpStrength: Float = _lyricsJumpStrength.value,
+        lyricsSize: Float = _lyricsSize.value,
+    ) {
+        val blur = inactiveBlur.coerceIn(0f, 16f)
+        val glow = glowIntensity.coerceIn(0f, 2.5f)
+        val radius = glowRadius.coerceIn(0f, 3.0f)
+        val jump = jumpStrength.coerceIn(0f, 2.5f)
+        val size = lyricsSize.coerceIn(0.5f, 1.5f)
+        _lyricsInactiveBlur.value = blur
+        _lyricsGlowIntensity.value = glow
+        _lyricsGlowRadius.value = radius
+        _lyricsJumpStrength.value = jump
+        _lyricsSize.value = size
+        prefs.edit()
+            .putFloat(KEY_LYRICS_INACTIVE_BLUR, blur)
+            .putFloat(KEY_LYRICS_GLOW_INTENSITY, glow)
+            .putFloat(KEY_LYRICS_GLOW_RADIUS, radius)
+            .putFloat(KEY_LYRICS_JUMP_STRENGTH, jump)
+            .putFloat(KEY_LYRICS_SIZE, size)
+            .apply()
+    }
+
     /** How YouTube Music's sound is chosen; see [youtubeQuality]. */
     enum class YouTubeQuality { AUTO, HIGH, LOW }
 
@@ -517,6 +580,13 @@ class PreferencesStore(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_YOUTUBE_QUALITY = "youtube_quality"
         const val KEY_LYRICS_STYLE = "lyrics_style"
+        const val KEY_LYRICS_SYNC_MODE = "lyrics_sync_mode"
+        const val KEY_LYRICS_MULTI_ACTIVE = "lyrics_multi_active"
+        const val KEY_LYRICS_INACTIVE_BLUR = "lyrics_inactive_blur"
+        const val KEY_LYRICS_GLOW_INTENSITY = "lyrics_glow_intensity"
+        const val KEY_LYRICS_GLOW_RADIUS = "lyrics_glow_radius"
+        const val KEY_LYRICS_JUMP_STRENGTH = "lyrics_jump_strength"
+        const val KEY_LYRICS_SIZE = "lyrics_size_v2"
         const val KEY_PURE_BLACK = "pure_black"
         const val KEY_SERIF_ARTIST_NAMES = "serif_artist_names"
         const val KEY_LYRICS_FOLDER = "lyrics_folder"

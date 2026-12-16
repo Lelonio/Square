@@ -63,10 +63,10 @@ object LrcLib {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
 
         json.optString("syncedLyrics").takeIf { it.isNotBlank() }?.let { synced ->
-            return parseLrc(synced)
+            return LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
         }
         json.optString("plainLyrics").takeIf { it.isNotBlank() }?.let { plain ->
-            return parsePlain(plain)
+            return LyricifyParser.parsePlainLyrics(plain) ?: parsePlain(plain)
         }
         return null
     }
@@ -102,12 +102,12 @@ object LrcLib {
             if (synced != null) {
                 if (diff <= 4.0 && diff < minDiff) {
                     minDiff = diff
-                    bestSynced = parseLrc(synced)
+                    bestSynced = LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
                 } else if (bestSynced == null) {
-                    bestSynced = parseLrc(synced)
+                    bestSynced = LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
                 }
             } else if (plain != null && bestPlain == null && diff <= 5.0) {
-                bestPlain = parsePlain(plain)
+                bestPlain = LyricifyParser.parsePlainLyrics(plain) ?: parsePlain(plain)
             }
         }
 

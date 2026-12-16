@@ -285,6 +285,11 @@
     <string name="update_installing">확인을 기다리는 중</string>
     <string name="update_needs_permission">설치 허용 — 탭하세요</string>
     <string name="update_failed">지금은 안 됨 — 탭하여 다시 시도</string>
+    <string name="update_signed_differently">이 Square는 GitHub 릴리스와 다르게 서명되어 Android가 업데이트를 거부합니다. Square를 한 번 삭제한 뒤 릴리스 페이지에서 최신 버전을 설치하세요. 그 후로는 업데이트가 됩니다.</string>
+    <string name="update_no_space">업데이트를 설치할 저장 공간이 부족합니다.</string>
+    <string name="update_did_not_install">Android가 업데이트를 설치하지 않았습니다. 다시 시도하거나 릴리스 페이지에서 설치하세요.</string>
+    <string name="update_open_releases">릴리스 열기</string>
+    <string name="update_reinstall">GitHub에서 다시 설치 — 탭</string>
     <string name="quality">음질</string>
     <string name="backend">소스</string>
     <string name="backend_spotify">Spotify</string>
@@ -450,6 +455,8 @@
     <string name="download_waiting_wifi_hint">다운로드는 Wi‑Fi에서 시작됩니다. 모바일 데이터로도 받으려면 %1$s → %2$s에서 “%3$s”을(를) 끄세요.</string>
     <string name="download_waiting_network">연결 대기 중</string>
     <string name="download_waiting_engine">Spotify 대기 중</string>
+    <string name="download_refused_title">Spotify가 이 계정의 다운로드를 허용하지 않습니다</string>
+    <string name="download_refused_account">Spotify가 이 계정에 다운로드에 필요한 키를 제공하지 않아 아무것도 다운로드할 수 없습니다. 앱에서 해결할 수 있는 문제가 아니며, 다른 Premium 계정은 작동할 수 있습니다.</string>
     <string name="download_extras">커버와 가사 마무리 중</string>
     <string name="download_quality">다운로드 음질</string>
     <string name="download_quality_note">다운로드를 보관할 음질입니다. 여기에는 자동 설정이 없습니다. 다운로드는 한 번 받아 계속 보관하므로, 그 순간 연결 상태가 허용한 음질이어서는 안 됩니다.</string>
@@ -776,4 +783,22 @@
     <string name="jam_join_failed">Jam에 참여할 수 없어요</string>
     <string name="jam_scan">Jam 코드 스캔</string>
     <string name="jam_of">%1$s님의 Jam</string>
+    <string name="lyrics_syllable">음절 단위</string>
+    <string name="lyrics_sync_mode">싱크</string>
+    <string name="lyrics_sync_syllable">음절</string>
+    <string name="lyrics_sync_word">단어</string>
+    <string name="lyrics_sync_line">줄</string>
+    <string name="lyrics_overlapping">겹치는 줄</string>
+    <string name="lyrics_overlapping_summary">듀엣과 겹치는 줄을 함께 강조</string>
+    <string name="lyrics_presets">애니메이션 프리셋</string>
+    <string name="lyrics_preset_default">기본</string>
+    <string name="lyrics_preset_energy">에너지 넘치게</string>
+    <string name="lyrics_preset_dreamy">몽환적인 빛</string>
+    <string name="lyrics_preset_minimal">미니멀</string>
+    <string name="lyrics_inactive_blur">다른 줄 흐리게</string>
+    <string name="lyrics_glow_intensity">빛</string>
+    <string name="lyrics_glow_radius">빛 반경</string>
+    <string name="lyrics_jump">점프</string>
+    <string name="lyrics_size">가사 크기</string>
+    <string name="lyrics_recenter">곡으로 돌아가기</string>
 </resources>

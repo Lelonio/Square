@@ -154,6 +154,15 @@ const PLAYBACK_WAITING: Duration = Duration::from_secs(90);
 /// which could not help.
 const ACCOUNT_AFTER: Duration = Duration::from_secs(70);
 
+/// LOCAL PATCH: whether this session has been given any key at all, by
+/// playback or a download.
+///
+/// What tells a burst of refusals, which ends, from an account that is refused
+/// everything; downloads ask, since they make the same call without playback.
+pub fn ever_granted() -> bool {
+    EVER_GRANTED.load(Ordering::SeqCst)
+}
+
 /// Sets where refusals are reported; see [ON_PLAYBACK_REFUSAL]. Only the first
 /// call counts.
 pub fn on_playback_refusal(hook: fn(i64)) {

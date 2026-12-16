@@ -285,6 +285,11 @@
     <string name="update_installing">等待你确认</string>
     <string name="update_needs_permission">允许安装 — 点按</string>
     <string name="update_failed">暂不 — 点按重试</string>
+    <string name="update_signed_differently">此 Square 副本的签名与 GitHub 上的发布版本不同，因此 Android 拒绝更新。请先卸载一次 Square，然后从发布页面安装最新版本。之后即可正常更新。</string>
+    <string name="update_no_space">手机空间不足，无法安装更新。</string>
+    <string name="update_did_not_install">Android 未安装此更新。请重试，或从发布页面安装。</string>
+    <string name="update_open_releases">打开发布页面</string>
+    <string name="update_reinstall">从 GitHub 重新安装 — 点按</string>
     <string name="quality">音频质量</string>
     <string name="backend">来源</string>
     <string name="backend_spotify">Spotify</string>
@@ -452,6 +457,8 @@
     <string name="download_waiting_wifi_hint">下载将在 Wi‑Fi 上开始。如需使用移动数据，请在 %1$s → %2$s 中关闭“%3$s”。</string>
     <string name="download_waiting_network">等待连接</string>
     <string name="download_waiting_engine">等待 Spotify</string>
+    <string name="download_refused_title">Spotify 不允许此账户下载</string>
+    <string name="download_refused_account">Spotify 不向此账户提供下载所需的密钥，因此无法下载任何内容。这不是应用能修复的问题；另一个高级账户可能可行。</string>
     <string name="download_extras">正在补全封面和歌词</string>
     <string name="download_quality">下载质量</string>
     <string name="download_quality_note">下载文件保留的音质。这里没有自动选项：下载只进行一次，之后便会保留，因此不应仅因当时的网络状况而降低下载音质。</string>
@@ -778,4 +785,22 @@
     <string name="jam_join_failed">无法加入 Jam</string>
     <string name="jam_scan">扫描 Jam 二维码</string>
     <string name="jam_of">%1$s 的 Jam</string>
+    <string name="lyrics_syllable">逐音节</string>
+    <string name="lyrics_sync_mode">同步</string>
+    <string name="lyrics_sync_syllable">音节</string>
+    <string name="lyrics_sync_word">单词</string>
+    <string name="lyrics_sync_line">行</string>
+    <string name="lyrics_overlapping">重叠的行</string>
+    <string name="lyrics_overlapping_summary">让对唱和重叠的行同时高亮</string>
+    <string name="lyrics_presets">动画预设</string>
+    <string name="lyrics_preset_default">默认</string>
+    <string name="lyrics_preset_energy">活力</string>
+    <string name="lyrics_preset_dreamy">梦幻光晕</string>
+    <string name="lyrics_preset_minimal">极简</string>
+    <string name="lyrics_inactive_blur">模糊其他行</string>
+    <string name="lyrics_glow_intensity">光晕</string>
+    <string name="lyrics_glow_radius">光晕半径</string>
+    <string name="lyrics_jump">跳动</string>
+    <string name="lyrics_size">歌词大小</string>
+    <string name="lyrics_recenter">回到歌曲</string>
 </resources>

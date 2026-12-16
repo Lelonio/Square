@@ -111,14 +111,18 @@ fun GlassPullDownButton(
         }
         androidx.compose.runtime.DisposableEffect(trigger) { onDispose { trigger.iconContent = null } }
     }
+    val latestBounds = androidx.compose.runtime.remember { arrayOf(IntRect.Zero) }
     Box(modifier.then(sizeModifier)) {
         LiquidButton(
-            onClick = onOpen,
+            onClick = {
+                onAnchor(latestBounds[0])
+                onOpen()
+            },
             backdrop = backdrop,
             ownGlass = trigger != null,
             modifier = sizeModifier
                 .then(if (trigger != null) Modifier.glassMenuTrigger(trigger) else Modifier)
-                .onGloballyPositioned { onAnchor(it.boundsInRoot().toIntRect()) }
+                .onGloballyPositioned { latestBounds[0] = it.boundsInRoot().toIntRect() }
                 .then(
                     if (semanticLabel != null) {
                         Modifier.semantics { contentDescription = semanticLabel }

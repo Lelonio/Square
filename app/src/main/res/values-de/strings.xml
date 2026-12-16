@@ -284,6 +284,11 @@
     <string name="update_installing">Warte auf deine Bestätigung</string>
     <string name="update_needs_permission">Installation erlauben — tippen</string>
     <string name="update_failed">Gerade nicht — zum Wiederholen tippen</string>
+    <string name="update_signed_differently">Diese Kopie von Square ist anders signiert als die Releases auf GitHub, deshalb verweigert Android das Update. Deinstalliere Square einmal und installiere dann die neueste Version von der Releases-Seite. Danach funktionieren Updates wieder.</string>
+    <string name="update_no_space">Nicht genug Speicherplatz, um das Update zu installieren.</string>
+    <string name="update_did_not_install">Android hat das Update nicht installiert. Versuche es erneut oder installiere es von der Releases-Seite.</string>
+    <string name="update_open_releases">Releases öffnen</string>
+    <string name="update_reinstall">Von GitHub neu installieren — tippen</string>
     <string name="quality">Audioqualität</string>
     <string name="backend">Quelle</string>
     <string name="backend_spotify">Spotify</string>
@@ -449,6 +454,8 @@
     <string name="download_waiting_wifi_hint">Die Downloads starten im WLAN. Um auch mobile Daten zu nutzen, deaktiviere „%3$s“ unter %1$s → %2$s.</string>
     <string name="download_waiting_network">Wartet auf eine Verbindung</string>
     <string name="download_waiting_engine">Wartet auf Spotify</string>
+    <string name="download_refused_title">Spotify lässt dieses Konto nicht herunterladen</string>
+    <string name="download_refused_account">Spotify gibt diesem Konto nicht die Schlüssel, die Downloads brauchen, daher kann nichts heruntergeladen werden. Das liegt nicht an der App; mit einem anderen Premium-Konto kann es funktionieren.</string>
     <string name="download_extras">Cover und Songtexte werden ergänzt</string>
     <string name="download_quality">Downloadqualität</string>
     <string name="download_quality_note">In welcher Qualität ein Download gespeichert wird. Hier gibt es kein Automatisch: ein Download passiert einmal und bleibt, also sollte er nicht die Kopie sein, die die Verbindung gerade zuließ.</string>
@@ -741,4 +748,22 @@
     <string name="jam_join_failed">Beitritt zum Jam nicht möglich</string>
     <string name="jam_scan">Jam-Code scannen</string>
     <string name="jam_of">Jam von %1$s</string>
+    <string name="lyrics_syllable">Silbe für Silbe</string>
+    <string name="lyrics_sync_mode">Synchronisierung</string>
+    <string name="lyrics_sync_syllable">Silbe</string>
+    <string name="lyrics_sync_word">Wort</string>
+    <string name="lyrics_sync_line">Zeile</string>
+    <string name="lyrics_overlapping">Überlappende Zeilen</string>
+    <string name="lyrics_overlapping_summary">Duett- und überlappende Zeilen gemeinsam hervorheben</string>
+    <string name="lyrics_presets">Animationsvorlagen</string>
+    <string name="lyrics_preset_default">Standard</string>
+    <string name="lyrics_preset_energy">Energiegeladen</string>
+    <string name="lyrics_preset_dreamy">Verträumtes Leuchten</string>
+    <string name="lyrics_preset_minimal">Minimal</string>
+    <string name="lyrics_inactive_blur">Unschärfe auf anderen Zeilen</string>
+    <string name="lyrics_glow_intensity">Leuchten</string>
+    <string name="lyrics_glow_radius">Leuchtradius</string>
+    <string name="lyrics_jump">Sprung</string>
+    <string name="lyrics_size">Textgröße</string>
+    <string name="lyrics_recenter">Zurück zum Song</string>
 </resources>
