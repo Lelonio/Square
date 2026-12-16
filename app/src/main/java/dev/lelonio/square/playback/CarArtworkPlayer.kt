@@ -72,7 +72,13 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
      * keeps the metadata, song and timeline these callbacks carry, not what
      * the getters above answer.
      */
-    private inner class CarListener(private val inner: Player.Listener) : Player.Listener by inner {
+    //
+    // Every callback is passed on by hand. Player.Listener's methods are all
+    // Java defaults, and Kotlin's `by` delegation does not forward those: the
+    // session heard the three rewritten here and nothing else, so the app's
+    // player stayed on pause over music that was playing.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    private inner class CarListener(private val inner: Player.Listener) : Player.Listener {
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
             inner.onMediaMetadataChanged(out(mediaMetadata))
 
@@ -81,6 +87,60 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) =
             inner.onTimelineChanged(out(timeline), reason)
+
+        override fun onEvents(player: Player, events: Player.Events) = inner.onEvents(player, events)
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = inner.onTracksChanged(tracks)
+        override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) =
+            inner.onPlaylistMetadataChanged(mediaMetadata)
+        override fun onIsLoadingChanged(isLoading: Boolean) = inner.onIsLoadingChanged(isLoading)
+        override fun onLoadingChanged(isLoading: Boolean) = inner.onLoadingChanged(isLoading)
+        override fun onAvailableCommandsChanged(availableCommands: Player.Commands) =
+            inner.onAvailableCommandsChanged(availableCommands)
+        override fun onTrackSelectionParametersChanged(parameters: androidx.media3.common.TrackSelectionParameters) =
+            inner.onTrackSelectionParametersChanged(parameters)
+        override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) =
+            inner.onPlayerStateChanged(playWhenReady, playbackState)
+        override fun onPlaybackStateChanged(playbackState: Int) = inner.onPlaybackStateChanged(playbackState)
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) =
+            inner.onPlayWhenReadyChanged(playWhenReady, reason)
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) =
+            inner.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
+        override fun onIsPlayingChanged(isPlaying: Boolean) = inner.onIsPlayingChanged(isPlaying)
+        override fun onRepeatModeChanged(repeatMode: Int) = inner.onRepeatModeChanged(repeatMode)
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) =
+            inner.onShuffleModeEnabledChanged(shuffleModeEnabled)
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) = inner.onPlayerError(error)
+        override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) =
+            inner.onPlayerErrorChanged(error)
+        override fun onPositionDiscontinuity(reason: Int) = inner.onPositionDiscontinuity(reason)
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) = inner.onPositionDiscontinuity(oldPosition, newPosition, reason)
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) =
+            inner.onPlaybackParametersChanged(playbackParameters)
+        override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) =
+            inner.onSeekBackIncrementChanged(seekBackIncrementMs)
+        override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) =
+            inner.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+        override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) =
+            inner.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
+        override fun onAudioSessionIdChanged(audioSessionId: Int) = inner.onAudioSessionIdChanged(audioSessionId)
+        override fun onAudioAttributesChanged(audioAttributes: androidx.media3.common.AudioAttributes) =
+            inner.onAudioAttributesChanged(audioAttributes)
+        override fun onVolumeChanged(volume: Float) = inner.onVolumeChanged(volume)
+        override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) =
+            inner.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+        override fun onDeviceInfoChanged(deviceInfo: androidx.media3.common.DeviceInfo) =
+            inner.onDeviceInfoChanged(deviceInfo)
+        override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) = inner.onDeviceVolumeChanged(volume, muted)
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = inner.onVideoSizeChanged(videoSize)
+        override fun onSurfaceSizeChanged(width: Int, height: Int) = inner.onSurfaceSizeChanged(width, height)
+        override fun onRenderedFirstFrame() = inner.onRenderedFirstFrame()
+        override fun onCues(cues: List<androidx.media3.common.text.Cue>) = inner.onCues(cues)
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) = inner.onCues(cueGroup)
+        override fun onMetadata(metadata: androidx.media3.common.Metadata) = inner.onMetadata(metadata)
     }
 
     override fun addListener(listener: Player.Listener) {
