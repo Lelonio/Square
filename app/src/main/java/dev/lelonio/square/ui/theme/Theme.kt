@@ -159,8 +159,13 @@ fun SquareTheme(
         MaterialTheme(
             colorScheme = scheme,
             typography = if (systemFont) SystemTypography else SpotTypography,
-            content = content,
-        )
+        ) {
+            // Inside the theme, which hands out its ripple.
+            CompositionLocalProvider(
+                androidx.compose.foundation.LocalIndication provides dev.lelonio.square.ui.glass.PressFeel,
+                content = content,
+            )
+        }
     }
 }
 

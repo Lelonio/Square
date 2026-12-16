@@ -723,6 +723,9 @@ fun PlaylistScreen(
         ),
         typography = MaterialTheme.typography,
     ) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.LocalIndication provides dev.lelonio.square.ui.glass.PressFeel,
+    ) {
     Box(Modifier.fillMaxSize()) {
         // The page, without the things that sample it.
         //
@@ -1742,6 +1745,7 @@ fun PlaylistScreen(
             }
         }
 
+    }
     }
     }
     }
@@ -3274,7 +3278,7 @@ private fun TrackRow(
                     Modifier
                 } else {
                     // A long press opens the song's menu, the same as the dots.
-                    Modifier.pressable(onClick, shape = shape, pressedScale = 0.985f, onLongClick = onMenu)
+                    Modifier.pressable(onClick, shape = shape, pressedScale = 0.97f, onLongClick = onMenu)
                 },
             )
             .graphicsLayer { alpha = dim }
