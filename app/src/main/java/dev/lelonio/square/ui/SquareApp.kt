@@ -239,7 +239,7 @@ private val expandSpec = dev.lelonio.square.ui.player.PlayerMotion
  * then set moving.
  */
 private suspend fun Animatable<Float, AnimationVector1D>.openPlayer() {
-    if (value <= AJAR) {
+    if (!dev.lelonio.square.ui.perf.FrameRate.keepPlayer && value <= AJAR) {
         if (value != AJAR) snapTo(AJAR)
         androidx.compose.runtime.withFrameNanos {}
         androidx.compose.runtime.withFrameNanos {}
@@ -2388,7 +2388,7 @@ fun SquareApp(
                             // Resolved here rather than inside the play
                             // callbacks: those are not composables.
                             val source = page.sourceLabel()
-                            SquareTheme(seed = detailAccent) {
+                            SquareTheme(seed = detailAccent, animate = false) {
                                 val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
                                 // Asked for once the page knows it is the
                                 // account's own and every song is in.

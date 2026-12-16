@@ -938,6 +938,9 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
             dev.lelonio.square.ui.player.MixAurora(
                 Modifier.matchParentSize(),
                 shape = dev.lelonio.square.ui.glass.shapes.ContinuousCapsule,
+                // Still: moving inside the page's layer, it had every pane of
+                // glass on Home drawn again 120 times a second at rest.
+                animated = false,
             )
             // Chosen, it is lit as the other chips are, over its light.
             if (selected) {

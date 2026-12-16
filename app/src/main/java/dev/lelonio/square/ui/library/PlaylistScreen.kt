@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -501,6 +502,12 @@ fun PlaylistScreen(
     val pageFade = remember(state.uri) { androidx.compose.animation.Animatable(pageTarget) }
     LaunchedEffect(pageFade, pageTarget) {
         if (pageFade.targetValue != pageTarget) {
+            // Once the page has landed: the colour is read in composition, and
+            // a tint arriving mid-zoom recomposed the whole screen every frame.
+            if (dev.lelonio.square.ui.PageMorph.moving()) {
+                androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
+                    .first { !it }
+            }
             pageFade.animateTo(pageTarget, androidx.compose.animation.core.tween(PAGE_TINT_FADE_MS))
         }
     }
@@ -3956,4 +3963,4 @@ private val ROW_ART = 44.dp
 private val COVER_ART = 46.dp
 
 /** How long a page takes to turn to a colour that arrived late. */
-private const val PAGE_TINT_FADE_MS = 400
+private const val PAGE_TINT_FADE_MS = 180

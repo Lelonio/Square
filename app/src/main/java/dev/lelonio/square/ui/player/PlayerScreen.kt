@@ -560,13 +560,21 @@ fun PlayerScreen(
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
     }
     var clipAllowed by remember { mutableStateOf(false) }
-    if (opened) clipAllowed = true
     // Let go again once shut: the player can stay made while it is (see
     // NowPlayingSheet), and the clip must not play on where nobody sees it.
     val shut by remember {
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
     }
-    if (shut) clipAllowed = false
+    LaunchedEffect(opened, shut) {
+        if (shut) {
+            clipAllowed = false
+        } else if (opened) {
+            // A moment after landing, so the last frame of the opening does
+            // not wait on the decoder and its surface being set up.
+            kotlinx.coroutines.delay(140)
+            clipAllowed = true
+        }
+    }
 
     // The Canvas gets a layer of its own so the glass over it refracts the clip
     // rather than the app's blurred artwork. It is combined with the app
@@ -1001,47 +1009,31 @@ fun PlayerScreen(
                         .fillMaxSize()
                         .morphPicture(coverFlies),
                 )
-                // And the light still moves, in the cover's own colours: it is
-                // what the glass above has to bend. Only *under* the picture,
-                // though — beams sweeping across a photograph wash it out, and
-                // the part of this screen that needs something alive in it is
-                // the colour field below, where the controls sit.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            // Where the picture ends, in this box's own terms:
-                            // it is as tall as the screen is wide, times four
-                            // thirds. Measured rather than guessed, since the
-                            // slot is whatever the phone leaves it.
-                            val ends = (size.width / DETAIL_ASPECT / size.height)
-                                .coerceIn(0f, 1f)
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    (ends * 0.8f) to Color.Transparent,
-                                    ends to Color.Black,
-                                    1f to Color.Black,
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        },
+                if (coverHeroUrl == null && coverSquareUrl == null &&
+                    state.artworkUrl == null
                 ) {
-                    // Only where there is no picture to expand.
-                    //
-                    // The reference puts no invented light on this screen at
-                    // all: what fills it above and below the cover is the cover
-                    // itself, blurred and carried past its own edges. Coloured
-                    // beams over that are a second, competing source — and being
-                    // colours *chosen* rather than colours present, they can be
-                    // ones the sleeve does not contain. A crimson cover was
-                    // reading blue at the foot of the screen for exactly that
-                    // reason. So this is now the stand-in for a screen with no
-                    // artwork behind it, and nothing else.
-                    if (coverHeroUrl == null && coverSquareUrl == null &&
-                        state.artworkUrl == null
+                    // The stand-in for a screen with no artwork behind it, and
+                    // nothing else: with a picture, the cover blurred past its
+                    // edges fills the screen, and an empty layer of its own was
+                    // still made for this on every frame.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                val ends = (size.width / DETAIL_ASPECT / size.height)
+                                    .coerceIn(0f, 1f)
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        (ends * 0.8f) to Color.Transparent,
+                                        ends to Color.Black,
+                                        1f to Color.Black,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
                     ) {
                         CoverAura(colors = auraColors, playing = state.isPlaying)
                     }
