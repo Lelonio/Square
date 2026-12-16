@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.regular.Gauge
 import com.adamglin.phosphoricons.regular.Drop
 import com.adamglin.phosphoricons.regular.Aperture
 import com.adamglin.phosphoricons.regular.Swatches
@@ -155,6 +156,16 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                             label = stringResource(entry.label),
                             selected = entry == profile,
                         ) { store.setProfile(entry) }
+                    }
+                    if (liquid) {
+                        SettingsDivider()
+                        GlassSwitch(
+                            label = stringResource(R.string.glass_clear_player),
+                            icon = PhosphorIcons.Regular.Gauge,
+                            checked = config.clearPlayer,
+                            backdrop = backdrop,
+                            onChange = store::setClearPlayer,
+                        )
                     }
                     if (liquid) {
                         SettingsDivider()

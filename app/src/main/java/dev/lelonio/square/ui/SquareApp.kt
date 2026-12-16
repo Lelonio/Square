@@ -3516,6 +3516,7 @@ fun SquareApp(
                               // own and, through the config, to the ones the
                               // glass recipe fills. A colour set by hand in the
                               // settings still wins, as it does everywhere.
+                              dev.lelonio.square.ui.glass.LocalInPlayer provides true,
                               dev.lelonio.square.ui.player.LocalPlayerFilm provides
                                   playerFilm.copy(alpha = 0.5f),
                               dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides

@@ -158,7 +158,7 @@ fun PlayerPanelSection(
         val selectedState = rememberUpdatedState(selected)
         val selectedTabIndex = remember { { selectedState.value } }
 
-        LiquidBottomTabs(
+        dev.lelonio.square.ui.glass.SteadyGlass { LiquidBottomTabs(
             selectedTabIndex = selectedTabIndex,
             onTabSelected = { onSelect(views[it]) },
             backdrop = backdrop,
@@ -214,7 +214,7 @@ fun PlayerPanelSection(
                 label = stringResource(R.string.credits),
                 selected = selected == views.indexOf(PlayerPanel.INFO),
             ) { onSelect(PlayerPanel.INFO) }
-        }
+        } }
 
     }
 }

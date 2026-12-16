@@ -842,4 +842,5 @@
     <string name="lyrics_jump">Jump</string>
     <string name="lyrics_size">Lyrics size</string>
     <string name="lyrics_recenter">Back to the song</string>
+    <string name="glass_clear_player">Faster player glass</string>
 </resources>

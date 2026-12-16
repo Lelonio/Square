@@ -766,4 +766,5 @@
     <string name="lyrics_jump">Sprung</string>
     <string name="lyrics_size">Textgröße</string>
     <string name="lyrics_recenter">Zurück zum Song</string>
+    <string name="glass_clear_player">Schnelleres Glas im Player</string>
 </resources>

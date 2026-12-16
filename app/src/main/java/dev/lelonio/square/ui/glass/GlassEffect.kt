@@ -69,6 +69,12 @@ data class GlassEffectConfig(
      */
     val frost: Boolean = true,
     /**
+     * The player's panes clear, without blur or bending, over a still cover
+     * and in its panels: less work for the graphics. Off, the full glass with
+     * its dark line. See PlayerGlass.
+     */
+    val clearPlayer: Boolean = true,
+    /**
      * The dark glass whatever the page: the player's, which sits on every
      * colour a record can have, and dark reads over all of them.
      */
@@ -631,7 +637,7 @@ fun Modifier.liquidGlass(
             )
             .border(EdgeHighlightWidth, flatRimColor.copy(alpha = flatRim), shape)
     }
-    val backdrop = ownBackdrop ?: LocalAppBackdrop.current
+    val sampled = ownBackdrop ?: LocalAppBackdrop.current
 
     // ponytail: frozen mid-sweep. The drift described at [HighlightAngleMin] was a
     // rememberInfiniteTransition, and because glass surfaces (the nav bar above all)
@@ -679,17 +685,32 @@ fun Modifier.liquidGlass(
     // it. Below Android 13 the chain below is the app's own, as before.
     val upstream = upstreamCapable
     val lightPage = !config.darkGlass && isLightGlassPage()
-    val upstreamSettings = if (config.ios27) {
-        ios27Settings(lightPage, config)
-    } else {
-        config.toLiquidGlassSettings().copy(
-            blur = blurRadiusDp,
-            glassColor = surfaceTintColor.copy(alpha = config.surfaceOpacity.coerceIn(0f, 1f)),
-        )
+    val clear = clearGlass() && upstream
+    val filmless = filmless()
+    val upstreamSettings = (
+        if (config.ios27) {
+            ios27Settings(lightPage, config)
+        } else {
+            config.toLiquidGlassSettings().copy(
+                blur = blurRadiusDp,
+                glassColor = surfaceTintColor.copy(alpha = config.surfaceOpacity.coerceIn(0f, 1f)),
+            )
+        }
+    ).let {
+        if (clear) {
+            it.copy(
+                clear = true,
+                blur = 0f,
+                frost = 0f,
+                glassColor = if (filmless) it.glassColor.copy(alpha = 0f) else it.glassColor,
+            )
+        } else {
+            it
+        }
     }
     // Upstream's blur is a sigma in logical pixels; Android's takes a radius.
     // Under a frost a blur the shader can draw itself has no pass of its own.
-    val upstreamBlurPx = if (
+    val upstreamBlurPx = if (clear ||
         upstreamSettings.effectiveFrost > 0f &&
         upstreamSettings.effectiveBlur * density.density <=
         dev.lelonio.square.ui.glass.morph.LiquidGlassSettings.FROST_GHOST_MAX_SIGMA
@@ -717,6 +738,8 @@ fun Modifier.liquidGlass(
         blurPx
     }
     val chainTint = if (approx27) upstreamSettings.glassColor else surfaceTintColor.copy(alpha = config.surfaceOpacity)
+
+    val backdrop = if (upstreamSettings.clear) ClearBackdrop else sampled
 
     val effectsBlock: BackdropEffectScope.() -> Unit = remember(
         chainSaturation,

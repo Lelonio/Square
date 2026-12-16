@@ -101,6 +101,8 @@ enum class GlassBodyMode { Adaptive, Clear }
 @Immutable
 data class LiquidGlassSettings(
     val visibility: Float = 1f,
+    /** No backdrop behind it at all: its edge and its light over what is there. */
+    val clear: Boolean = false,
     val glassColor: Color = Color(255, 255, 255, 0),
     val thickness: Float = 20f,
     val blur: Float = 5f,

@@ -173,7 +173,8 @@ fun LiquidButton(
     // Upstream's LiquidGlassBlendGroup: inside one, the group draws this
     // button's glass together with its neighbours', so they melt into one
     // another as they meet, and the button draws only what sits on it.
-    val group = if (flat || ownGlass) null else LocalGlassBlendGroup.current
+    val apart = keepsOwnGlass()
+    val group = if (flat || ownGlass || apart) null else LocalGlassBlendGroup.current
     val member = remember(press, isInteractive) { GlassGroupMember(if (isInteractive) press else null) }
     if (group != null) {
         androidx.compose.runtime.DisposableEffect(group, member) {
