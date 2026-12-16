@@ -1,5 +1,14 @@
 package dev.lelonio.square.ui.library
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.zIndex
 import dev.lelonio.square.ui.PageCard
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.ui.text.withLink
@@ -618,7 +627,8 @@ fun PlaylistScreen(
     }
 
     val topPadding = contentPadding.calculateTopPadding()
-    val collapsedHeight = topPadding + COLLAPSED_BAR_HEIGHT
+    // Under the buttons the same room as between them and the status bar.
+    val collapsedHeight = topPadding + BAR_BUTTONS + BAR_BUTTON_INSET
     val heroHeight = HERO_HEIGHT
 
     // The header is not in the list. It sits above it and shrinks as the list is
@@ -631,6 +641,10 @@ fun PlaylistScreen(
     // tracks.
     val collapseRange = with(density) { (heroHeight - collapsedHeight).toPx() }
     var collapsed by remember(state.uri) { mutableFloatStateOf(0f) }
+    // How much further than shut it goes: by what of its title and buttons
+    // would otherwise be left standing in the bar. The rows come with it, so
+    // everything keeps the finger's pace, and a short list gets them out too.
+    val past = remember(collapseRange) { mutableFloatStateOf(0f) }
     LaunchedEffect(state.uri) {
         listState.scrollToItem(0)
     }
@@ -650,11 +664,22 @@ fun PlaylistScreen(
     // How much of a drag the header itself uses up, closing on the way up and
     // opening on the way down. Written once and used twice: by the list's
     // nested scroll, and by a drag that starts on the picture.
+    // How far the page is pulled down past its top; see stretchBy.
+    var stretch by remember(state.uri) { mutableFloatStateOf(0f) }
+    val stretchLimit = with(density) { STRETCH_LIMIT.toPx() }
+    val stretchBy: (Float) -> Unit = { pull ->
+        // Stiffer the further it is out.
+        val give = 0.5f * (1f - stretch / stretchLimit)
+        stretch = (stretch + pull * give).coerceIn(0f, stretchLimit)
+    }
     val takeForHeader: (Float) -> Float = { delta ->
         if (delta < 0f) {
-            val take = (-delta).coerceAtMost(collapseRange - collapsed)
+            // A page pulled down goes back before the header starts to close.
+            val back = (-delta).coerceAtMost(stretch)
+            stretch -= back
+            val take = (-delta - back).coerceAtMost(collapseRange + past.floatValue - collapsed)
             collapsed += take
-            -take
+            -(back + take)
         } else {
             val give = delta.coerceAtMost(collapsed)
             collapsed -= give
@@ -675,7 +700,14 @@ fun PlaylistScreen(
                 source: NestedScrollSource,
             ): Offset {
                 if (available.y <= 0f) return Offset.Zero
-                return Offset(0f, takeForHeader(available.y))
+                val opened = takeForHeader(available.y)
+                // Only under a finger: a fling arriving at the top stops there.
+                val over = available.y - opened
+                if (over > 0f && source == NestedScrollSource.UserInput) {
+                    stretchBy(over)
+                    return Offset(0f, available.y)
+                }
+                return Offset(0f, opened)
             }
         }
     }
@@ -691,7 +723,133 @@ fun PlaylistScreen(
     val headerDrag = rememberScrollableState { delta ->
         val used = takeForHeader(delta)
         val rest = delta - used
-        if (rest != 0f) used + listState.dispatchRawDelta(-rest).let { -it } else used
+        if (rest == 0f) return@rememberScrollableState used
+        val moved = used + listState.dispatchRawDelta(-rest).let { -it }
+        val over = delta - moved
+        if (over > 0f) {
+            stretchBy(over)
+            delta
+        } else {
+            moved
+        }
+    }
+
+    // Let go, a pulled page goes back.
+    LaunchedEffect(state.uri) {
+        androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress || headerDrag.isScrollInProgress }
+            .collectLatest { busy ->
+                if (!busy && stretch > 0f) {
+                    androidx.compose.animation.core.animate(
+                        stretch,
+                        0f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.85f,
+                            stiffness = 260f,
+                        ),
+                    ) { value, _ -> stretch = value }
+                }
+            }
+    }
+
+    // The songs as they are drawn, for the top bar to show them blurred.
+    val rowsLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val barBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // And the cover, which the bar shows on its way up and out from under it.
+    val coverLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // The list's first item and a row of it, to tell how far it has gone.
+    val sizes = remember(state.uri) { intArrayOf(0, 0) }
+    // How tall the picture is, worked out further down.
+    val artTall = remember(state.uri) { intArrayOf(0) }
+    val barBlur = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.barBlur &&
+        android.os.Build.VERSION.SDK_INT >= 31
+    val headLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val head = remember(state.uri, headLayer) { HeadKept(headLayer, collapseRange, past) }
+    val barFootPx = with(density) { collapsedHeight.toPx() }
+    head.beyond = { (collapsed - collapseRange).coerceAtLeast(0f) }
+    // The bar comes as the big title has gone wholly in under its line. A page
+    // without one, an artist's, by how far its head has closed.
+    val barShown = remember(head, barFootPx) {
+        androidx.compose.runtime.derivedStateOf {
+            val at = if (head.titleFoot > 0f) {
+                (head.column.y + head.titleFoot - barFootPx).coerceAtMost(collapseRange)
+            } else {
+                collapseRange * BAR_ARRIVES
+            }
+            collapsed > 0f && collapsed >= at
+        }
+    }
+    val barGround = androidx.compose.runtime.rememberUpdatedState(pageColor)
+    // The buttons at the top are glass over the page, not over the bar: shaded
+    // with it, or they stood lit on it.
+    val barDim = animateFloatAsState(
+        if (barShown.value) 1f else 0f,
+        tween(BAR_FLIGHT_MS),
+        label = "barDim",
+    )
+    val buttonShade: () -> Float = remember(barDim) { { barDim.value * BAR_BUTTON_SHADE } }
+    val barBackground = Modifier.drawBehind {
+        drawRect(barGround.value)
+        if (barBlur) {
+            val small = androidx.compose.ui.unit.IntSize(
+                (size.width / BAR_BLUR_SCALE).toInt().coerceAtLeast(1),
+                (size.height / BAR_BLUR_SCALE).toInt().coerceAtLeast(1),
+            )
+            // Where the list starts on the screen, the bar's own top being 0.
+            val top = collapseRange - collapsed + stretch - collapseFraction() * ROWS_TUCK.toPx()
+            // Read out here: inside the record the scope cannot be asked for
+            // its density, see keepContent.
+            val plain = androidx.compose.ui.unit.Density(this.density, this.fontScale)
+            val heroTall = heroHeight.toPx()
+            barBlurLayer.record(size = small) {
+                val before = drawContext.density
+                drawContext.density = plain
+                // Where the cover has got to: the header carried it up as far
+                // as it closed, and it goes on up with the rows.
+                val index = listState.firstVisibleItemIndex
+                val offset = listState.firstVisibleItemScrollOffset
+                val seen = listState.layoutInfo.visibleItemsInfo
+                if (index == 0) seen.firstOrNull()?.let { sizes[0] = it.size }
+                seen.lastOrNull { it.index > 0 }?.let { sizes[1] = it.size }
+                val rowsGone = if (index == 0) offset else sizes[0] + (index - 1) * sizes[1] + offset
+                val coverTop = -(collapsed + rowsGone) * (1f - PARALLAX) + stretch
+                scale(1f / BAR_BLUR_SCALE, pivot = Offset.Zero) {
+                    if (coverTop > -heroTall) {
+                        translate(top = coverTop) { drawLayer(coverLayer) }
+                    }
+                    if (head.titleFoot > 0f) {
+                        translate(left = head.column.x, top = head.column.y - collapsed - rowsGone + stretch) {
+                            drawLayer(headLayer)
+                        }
+                    }
+                    translate(top = top) { drawLayer(rowsLayer) }
+                }
+                drawContext.density = before
+            }
+            val radius = BAR_BLUR.toPx() / BAR_BLUR_SCALE
+            // Only what passes under is dimmed. The page itself keeps its
+            // colour, so the bar is as dark as what is in it, as on iOS.
+            barBlurLayer.alpha = BAR_CONTENT
+            barBlurLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                radius,
+                radius,
+                androidx.compose.ui.graphics.TileMode.Clamp,
+            )
+            // A layer does not keep to its own size: unclipped, the rows ran
+            // on blurred past the line.
+            clipRect { scale(BAR_BLUR_SCALE, pivot = Offset.Zero) { drawLayer(barBlurLayer) } }
+        }
+        // And a shade over the whole, a little more under the status bar.
+        drawRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = BAR_DIM_TOP), Color.Black.copy(alpha = BAR_DIM_FOOT)),
+            ),
+        )
+        // One pixel of the screen, whatever its density.
+        drawRect(
+            BarLine,
+            topLeft = Offset(0f, size.height - 1f),
+            size = androidx.compose.ui.geometry.Size(size.width, 1f),
+        )
     }
 
     val heroPx = with(density) { heroHeight.roundToPx() }
@@ -722,6 +880,7 @@ fun PlaylistScreen(
     val artHeight = shownAspect
         ?.let { (screenWidth / it).coerceIn(200.dp, heroHeight) }
         ?: heroHeight
+    artTall[0] = with(density) { artHeight.roundToPx() }
 
     /** Where the picture's own bottom edge falls, as a fraction of the screen. */
     val heroFraction = (artHeight / screenHeight).coerceIn(0.3f, 0.95f)
@@ -800,21 +959,32 @@ fun PlaylistScreen(
                 heroPx = heroPx,
                 collapsedPx = collapsedPx,
                 collapse = collapseFraction,
+                stretch = { stretch },
+                record = coverLayer,
+                artPx = with(density) { artHeight.roundToPx() },
                 imageAspect = shownAspect,
                 pending = state.heroPending,
             )
         }
 
-        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+        // Above the list, which is laid before the header and drawn after it.
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalTopBar provides TopBar(barBackground, barShown, head),
+            dev.lelonio.square.ui.glass.LocalButtonShade provides buttonShade,
+        ) {
         Box(
             // A drag that starts on the cover scrolls the page; see headerDrag.
             // Not reversed: the lambda already speaks the gesture's own
             // language — a finger going down is a positive delta, and it opens
             // the header and scrolls the rows back up.
-            Modifier.scrollable(
-                state = headerDrag,
-                orientation = Orientation.Vertical,
-            ),
+            Modifier
+                .zIndex(1f)
+                .graphicsLayer { translationY = stretch }
+                .scrollable(
+                    state = headerDrag,
+                    orientation = Orientation.Vertical,
+                ),
         ) {
         if (isArtist) {
             ArtistHeader(
@@ -898,6 +1068,7 @@ fun PlaylistScreen(
         )
         }
         }
+        }
 
         // Only record listBackdrop while a surface that actually samples it
         // (the sort menu or reorder done button) is visible or settling.
@@ -914,6 +1085,27 @@ fun PlaylistScreen(
             state = listState,
             // Recorded only when the sort menu or reorder button needs it.
             modifier = Modifier
+                // Placed from the header's foot less the bar, and padded by the
+                // bar: at rest the first row is under the header, and closed
+                // the list reaches the top of the screen.
+                .layout { measurable, constraints ->
+                    val top = (collapseRange - collapsed + stretch - collapseFraction() * ROWS_TUCK.toPx())
+                        .roundToInt()
+                    val rows = measurable.measure(
+                        constraints.copy(
+                            minHeight = 0,
+                            maxHeight = (constraints.maxHeight - top).coerceAtLeast(0),
+                        ),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) { rows.place(0, top) }
+                }
+                .drawWithContent {
+                    if (barShown.value) {
+                        keepContent(rowsLayer)
+                    } else {
+                        drawContent()
+                    }
+                }
                 .nestedScroll(listBackdropFreeze.connection)
                 .then(
                     if (sortOpen || reorderable || listBackdropRecording) {
@@ -926,7 +1118,10 @@ fun PlaylistScreen(
                     },
                 )
                 .nestedScroll(headerScroll),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                top = collapsedHeight,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
         ) {
             // Behind the "i". On the reference this is a screen of its own;
             // unfolding it under the photograph says the same thing without
@@ -1135,8 +1330,23 @@ fun PlaylistScreen(
                     val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
                     // Faded in as the list arrives; nothing moves after that,
                     // but for the rows a drag passes, which the drag moves.
+                    val ruled = index < visible.lastIndex
+                    val rule = MaterialTheme.colorScheme.onSurface.copy(alpha = RULE_ALPHA * (1f - lift))
+                    val ruleFrom = 18.dp + 12.dp + (if (state.kind == MainViewModel.DetailKind.ALBUM) 30.dp else COVER_ART) + 14.dp
                     Column(
                         (if (reorderable) Modifier else Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null))
+                            // Under all the row holds, a mix's transition too.
+                            .drawWithContent {
+                                drawContent()
+                                if (ruled) {
+                                    val from = ruleFrom.toPx()
+                                    drawRect(
+                                        rule,
+                                        topLeft = Offset(from, size.height - 1f),
+                                        size = androidx.compose.ui.geometry.Size(size.width - from - 30.dp.toPx(), 1f),
+                                    )
+                                }
+                            }
                             .padding(horizontal = (6 * lift).dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * lift)),
@@ -1514,12 +1724,20 @@ fun PlaylistScreen(
         LazyScrollBar(
             state = listState,
             startAfter = "track",
+            // From where the rows start: under the header, or under the bar.
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(
-                    top = contentPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding(),
-                ),
+                .align(Alignment.TopEnd)
+                .layout { measurable, constraints ->
+                    val top = (collapsedPx + collapseRange - collapsed + stretch).roundToInt()
+                    val thumb = measurable.measure(
+                        constraints.copy(
+                            minHeight = 0,
+                            maxHeight = (constraints.maxHeight - top).coerceAtLeast(0),
+                        ),
+                    )
+                    layout(thumb.width, constraints.maxHeight) { thumb.place(0, top) }
+                }
+                .padding(bottom = contentPadding.calculateBottomPadding()),
         )
 
         // The chrome over the picture, outside the page's own ink.
@@ -1534,6 +1752,7 @@ fun PlaylistScreen(
         // phone like the rest of the chrome: a white pane with dark icons.
         androidx.compose.runtime.CompositionLocalProvider(
             dev.lelonio.square.ui.theme.LocalInkOverride provides null,
+            dev.lelonio.square.ui.glass.LocalButtonShade provides buttonShade,
         ) {
 
         // Share and everything else, in one capsule opposite the back button.
@@ -1847,6 +2066,7 @@ private fun DetailHeader(
     /** The page plays as a Spotify Mix; the Play button wears its ring. */
     mixOn: Boolean = false,
 ) {
+    val bar = LocalTopBar.current
     val density = LocalDensity.current
     val heroPx = with(density) { heroHeight.roundToPx() }
     val collapsedPx = with(density) { collapsedHeight.roundToPx() }
@@ -1868,12 +2088,21 @@ private fun DetailHeader(
                 // Gone by the time the header is half closed: below that there
                 // is no room for a cover and a two-line title, and watching them
                 // be squeezed is worse than watching them leave.
-                .graphicsLayer {
-                    alpha = (1f - collapse() * 2f).coerceIn(0f, 1f)
-                    // Faded per drawing rather than through a buffer: a
-                    // buffer is cut to this column, and a round button grown
-                    // under a finger was cut flat along the bottom (#179).
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                // Not faded: it goes up with the page and under the bar, which
+                // shows it blurred like everything else passing there.
+                .onGloballyPositioned {
+                    bar.head.column = it.positionInParent()
+                    bar.head.height = it.size.height
+                    bar.head.past?.floatValue =
+                        (it.positionInParent().y + it.size.height - bar.head.range).coerceAtLeast(0f)
+                }
+                // Past shut the header stays its height, so these go on by
+                // themselves. Inside the measuring above, which is to see them
+                // where they stand.
+                .graphicsLayer { translationY = -bar.head.beyond() }
+                .drawWithContent {
+                    val layer = bar.head.layer
+                    if (layer != null) keepContent(layer) else drawContent()
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1891,6 +2120,10 @@ private fun DetailHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(top = 16.dp)
+                    // Where the letters end, for the bar to come by.
+                    .onGloballyPositioned {
+                        bar.head.titleFoot = it.positionInParent().y + it.size.height
+                    }
                     .pageTitle(
                         MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         ink,
@@ -2156,16 +2389,42 @@ private fun CollapsedBar(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bar = LocalTopBar.current
+    val shown = bar.shown.value
+    // In its own time, not the finger's: it comes and goes whole.
+    val arrived by animateFloatAsState(
+        if (shown) 1f else 0f,
+        // Going, it takes its time.
+        tween(
+            if (shown) BAR_FLIGHT_MS else BAR_LEAVE_MS,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "barTitle",
+    )
+    val range = with(LocalDensity.current) { (HERO_HEIGHT - collapsedHeight).toPx() }
     Row(
         modifier
             .fillMaxWidth()
             .height(collapsedHeight)
-            .padding(top = topPadding)
+            // Where it ends up, from the start: the header it sits in is still
+            // closing when it arrives.
+            .graphicsLayer {
+                translationY = -kotlin.math.round(range * (1f - collapse()))
+                alpha = arrived
+            }
+            .then(bar.background)
+            // Play and its neighbours are under it by now, and not to be hit.
+            .then(if (shown) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
+            // The title on the buttons' line, not in the middle of the bar.
+            .padding(top = topPadding + 8.dp, bottom = collapsedHeight - topPadding - BAR_BUTTONS)
             // Wide enough on both sides to clear the glass controls, which stay
             // where they are for the whole of the page rather than handing over
             // to a bar of their own; see below.
             .padding(horizontal = 68.dp)
-            .graphicsLayer { alpha = (collapse() * 2f - 1f).coerceIn(0f, 1f) },
+            .graphicsLayer { translationY = (1f - arrived) * BAR_TITLE_RISE.toPx()
+                val grown = BAR_TITLE_FROM + (1f - BAR_TITLE_FROM) * arrived
+                scaleX = grown
+                scaleY = grown },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The name, and nothing else.
@@ -2211,6 +2470,12 @@ private fun HeroArt(
     heroPx: Int,
     collapsedPx: Int,
     collapse: () -> Float,
+    /** How far the page is pulled past its top, in pixels. */
+    stretch: () -> Float,
+    /** Where the picture is kept as drawn, for the top bar; see there. */
+    record: androidx.compose.ui.graphics.layer.GraphicsLayer,
+    /** How tall the picture itself is within the header. */
+    artPx: Int,
     /** The picture's own proportions, where the catalogue gave them. */
     imageAspect: Float? = null,
     pending: Boolean = false,
@@ -2253,7 +2518,39 @@ private fun HeroArt(
         softenTo = if (imageAspect != null) 1f else 0.96f,
         modifier = Modifier.pageHero()
             .fillMaxWidth()
-            .heroCollapse(heroPx, collapsedPx, collapse),
+            // Grown from the top by as much as the page is pulled.
+            .graphicsLayer {
+                val grown = 1f + stretch() / heroPx
+                scaleX = grown
+                scaleY = grown
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+            }
+            .heroCollapse(heroPx, collapsedPx, collapse)
+            // The picture follows the list at half its pace, the whole way up.
+            .graphicsLayer {
+                translationY = (heroPx - collapsedPx) * collapse() * PARALLAX
+            }
+            // And gives way to the page where it is seen to end: at its own
+            // foot, or where the header cuts it off once it has lagged past.
+            .drawWithContent {
+                drawContent()
+                val drift = (heroPx - collapsedPx) * collapse() * PARALLAX
+                val end = minOf(artPx.toFloat(), heroPx - drift)
+                val fade = FOOT_FADE.toPx()
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(pageColor.copy(alpha = 0f), pageColor),
+                        startY = end - fade,
+                        endY = end,
+                    ),
+                    topLeft = Offset(0f, end - fade),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height - end + fade),
+                )
+            }
+            // Innermost, so it is the picture itself, unmoved and uncut.
+            .drawWithContent {
+                keepContent(record)
+            },
     )
 }
 
@@ -3114,6 +3411,97 @@ private const val TRACK_OUTLINES = 8
 /** What the hero shrinks to: a bar, under the status bar's own inset. */
 private val COLLAPSED_BAR_HEIGHT = 56.dp
 
+/** The round buttons at the top and their inset from the status bar. */
+private val BAR_BUTTON_INSET = 8.dp
+private val BAR_BUTTONS = BAR_BUTTON_INSET + 42.dp
+
+/**
+ * Draws the content by way of [layer], which keeps it to be drawn again.
+ *
+ * With a density of its own inside: these records sit within others (the
+ * page's backdrop, the list's), where Compose's scope ends up asking itself
+ * for its density until the stack runs out. The glass does the same; see
+ * recordLayer.
+ */
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.keepContent(
+    layer: androidx.compose.ui.graphics.layer.GraphicsLayer,
+) {
+    val plain = androidx.compose.ui.unit.Density(this.density, this.fontScale)
+    layer.record {
+        val before = drawContext.density
+        drawContext.density = plain
+        try {
+            this@keepContent.drawContent()
+        } finally {
+            drawContext.density = before
+        }
+    }
+    drawLayer(layer)
+}
+
+/** What the top bar is drawn on, and whether it is to be there. */
+private class TopBar(
+    val background: Modifier,
+    val shown: androidx.compose.runtime.State<Boolean>,
+    val head: HeadKept,
+)
+
+/** The header's title and buttons as drawn, and where they stand in it. */
+private class HeadKept(
+    val layer: androidx.compose.ui.graphics.layer.GraphicsLayer?,
+    /** How far the header closes to be shut. */
+    val range: Float = 0f,
+    /** And how much further it has to go for these to be out. */
+    val past: androidx.compose.runtime.MutableFloatState? = null,
+) {
+    var column by mutableStateOf(Offset.Zero)
+
+    /** The foot of the big title within them; below 0 where there is none. */
+    var titleFoot by mutableFloatStateOf(-1f)
+    var height by mutableIntStateOf(0)
+
+    /** How far past shut the header is now. */
+    var beyond: () -> Float = { 0f }
+
+}
+
+private val LocalTopBar = androidx.compose.runtime.compositionLocalOf {
+    TopBar(Modifier, androidx.compose.runtime.mutableStateOf(false), HeadKept(null))
+}
+
+/** How far the header has closed when the bar and its title come. */
+private const val BAR_ARRIVES = 0.6f
+
+/** How much a glass button in the bar is shaded. */
+private const val BAR_BUTTON_SHADE = 0.32f
+
+
+/** How much nearer the bar the first row comes as the header shuts. */
+private val ROWS_TUCK = 16.dp
+private const val BAR_FLIGHT_MS = 280
+private const val BAR_LEAVE_MS = 450
+/** The title comes up a short way, growing to its size as it does. */
+private val BAR_TITLE_RISE = 10.dp
+private const val BAR_TITLE_FROM = 0.9f
+
+/** The bar's blur: the same whatever the glass is set to. */
+private val BAR_BLUR = 4.dp
+private const val BAR_BLUR_SCALE = 2f
+private const val BAR_DIM_TOP = 0.16f
+private const val BAR_DIM_FOOT = 0.06f
+
+/** How strong what passes under the bar still shows. */
+private const val BAR_CONTENT = 0.45f
+private val BarLine = Color(0x80C7C7CC)
+
+/** The line between two songs. */
+private const val RULE_ALPHA = 0.14f
+
+/** How much of the list's pace the cover keeps behind, and how far it stretches. */
+private const val PARALLAX = 0.45f
+private val STRETCH_LIMIT = 150.dp
+private val FOOT_FADE = 56.dp
+
 /** How many rows a growing page is given to a frame, and how many before the rest. */
 private const val ROWS_PER_FRAME = 2
 private const val STAGED_ROWS = 10
@@ -3312,7 +3700,7 @@ private fun TrackRow(
                 },
             )
             .graphicsLayer { alpha = dim }
-            .padding(horizontal = 12.dp, vertical = if (numbered) 7.dp else 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (numbered) 5.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The record, not the row number. A list of covers is scanned by

@@ -156,6 +156,14 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                             selected = entry == profile,
                         ) { store.setProfile(entry) }
                     }
+                    SettingsDivider()
+                    GlassSwitch(
+                        label = stringResource(R.string.glass_bar_blur),
+                        icon = PhosphorIcons.Regular.Rows,
+                        checked = config.barBlur,
+                        backdrop = backdrop,
+                        onChange = store::setBarBlur,
+                    )
                     if (liquid) {
                         SettingsDivider()
                         GlassSwitch(

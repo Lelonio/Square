@@ -68,6 +68,8 @@ data class GlassEffectConfig(
      * the frost costs about as much again as the rest of the glass.
      */
     val frost: Boolean = true,
+    /** Songs blurred as they pass under a page's top bar; off, the bar is solid. */
+    val barBlur: Boolean = true,
     /**
      * The dark glass whatever the page: the player's, which sits on every
      * colour a record can have, and dark reads over all of them.
