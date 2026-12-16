@@ -1,0 +1,155 @@
+package dev.lelonio.square.playback
+
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.ForwardingTimeline
+
+/**
+ * The player as the media session sees it: the same player, with every cover
+ * a [CarArtwork] address instead of a web one (#137).
+ *
+ * Rewritten here rather than where the songs are made: five players set covers
+ * in a dozen places, and this is the one door they all go out through. Covers
+ * coming back in (a queue a controller sends) are turned back into web
+ * addresses, so the players never hold anything but what they made.
+ *
+ * Each rewrite is remembered for the object it was made from: the session asks
+ * for the same metadata and timeline many times a second, and answering from
+ * memory keeps that as cheap as it was.
+ */
+@UnstableApi
+class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
+
+    private val items = IdentityMemo<MediaItem, MediaItem>(ITEMS)
+    private val metadatas = IdentityMemo<MediaMetadata, MediaMetadata>(METADATAS)
+    private val timelines = IdentityMemo<Timeline, Timeline>(TIMELINES)
+    private val listeners = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
+
+    // ------------------------------------------------------------- going out
+
+    private fun out(metadata: MediaMetadata): MediaMetadata {
+        val uri = metadata.artworkUri ?: return metadata
+        if (uri.scheme != "http" && uri.scheme != "https") return metadata
+        return metadatas.get(metadata) {
+            metadata.buildUpon().setArtworkUri(CarArtwork.toCar(uri)).build()
+        }
+    }
+
+    private fun out(item: MediaItem?): MediaItem? {
+        item ?: return null
+        val metadata = out(item.mediaMetadata)
+        if (metadata === item.mediaMetadata) return item
+        return items.get(item) { item.buildUpon().setMediaMetadata(metadata).build() }
+    }
+
+    private fun out(timeline: Timeline): Timeline {
+        if (timeline.isEmpty) return timeline
+        return timelines.get(timeline) { CarTimeline(timeline) }
+    }
+
+    private inner class CarTimeline(timeline: Timeline) : ForwardingTimeline(timeline) {
+        override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window {
+            super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+            window.mediaItem = out(window.mediaItem) ?: window.mediaItem
+            return window
+        }
+    }
+
+    override fun getMediaMetadata(): MediaMetadata = out(super.getMediaMetadata())
+
+    override fun getCurrentMediaItem(): MediaItem? = out(super.getCurrentMediaItem())
+
+    override fun getMediaItemAt(index: Int): MediaItem = out(super.getMediaItemAt(index)) ?: super.getMediaItemAt(index)
+
+    override fun getCurrentTimeline(): Timeline = out(super.getCurrentTimeline())
+
+    /**
+     * What the session hears from the player, rewritten the same way: it
+     * keeps the metadata, song and timeline these callbacks carry, not what
+     * the getters above answer.
+     */
+    private inner class CarListener(private val inner: Player.Listener) : Player.Listener by inner {
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
+            inner.onMediaMetadataChanged(out(mediaMetadata))
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
+            inner.onMediaItemTransition(out(mediaItem), reason)
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) =
+            inner.onTimelineChanged(out(timeline), reason)
+    }
+
+    override fun addListener(listener: Player.Listener) {
+        val wrapped = synchronized(listeners) { listeners.getOrPut(listener) { CarListener(listener) } }
+        super.addListener(wrapped)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        val wrapped = synchronized(listeners) { listeners.remove(listener) } ?: return
+        super.removeListener(wrapped)
+    }
+
+    // ------------------------------------------------------------- coming in
+
+    private fun back(item: MediaItem): MediaItem {
+        val uri = item.mediaMetadata.artworkUri ?: return item
+        val web = CarArtwork.toWeb(uri)
+        if (web === uri) return item
+        return item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(web).build())
+            .build()
+    }
+
+    private fun back(items: List<MediaItem>): List<MediaItem> = items.map(::back)
+
+    override fun setMediaItem(mediaItem: MediaItem) = super.setMediaItem(back(mediaItem))
+    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) =
+        super.setMediaItem(back(mediaItem), startPositionMs)
+    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) =
+        super.setMediaItem(back(mediaItem), resetPosition)
+    override fun setMediaItems(mediaItems: List<MediaItem>) = super.setMediaItems(back(mediaItems))
+    override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) =
+        super.setMediaItems(back(mediaItems), resetPosition)
+    override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) =
+        super.setMediaItems(back(mediaItems), startIndex, startPositionMs)
+    override fun addMediaItem(mediaItem: MediaItem) = super.addMediaItem(back(mediaItem))
+    override fun addMediaItem(index: Int, mediaItem: MediaItem) = super.addMediaItem(index, back(mediaItem))
+    override fun addMediaItems(mediaItems: List<MediaItem>) = super.addMediaItems(back(mediaItems))
+    override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) =
+        super.addMediaItems(index, back(mediaItems))
+    override fun replaceMediaItem(index: Int, mediaItem: MediaItem) =
+        super.replaceMediaItem(index, back(mediaItem))
+    override fun replaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>) =
+        super.replaceMediaItems(fromIndex, toIndex, back(mediaItems))
+
+    /** A small most-recently-used memory, by the very object rather than its value. */
+    private class IdentityMemo<K : Any, V : Any>(private val capacity: Int) {
+        private class Key(val of: Any) {
+            override fun equals(other: Any?) = other is Key && other.of === of
+            override fun hashCode() = System.identityHashCode(of)
+        }
+
+        private val map = object : LinkedHashMap<Key, V>(capacity, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, V>?) = size > capacity
+        }
+
+        fun get(of: K, make: () -> V): V = synchronized(map) {
+            map.getOrPut(Key(of), make)
+        }
+    }
+
+    private companion object {
+        /** A queue's worth of songs, as a timeline hands them out one by one. */
+        const val ITEMS = 512
+        const val METADATAS = 512
+        const val TIMELINES = 4
+    }
+}
+
+/** The player behind the session's, for code that needs to know which one it is. */
+@get:androidx.annotation.OptIn(UnstableApi::class)
+val Player.unwrapped: Player get() = (this as? CarArtworkPlayer)?.wrappedPlayer ?: this

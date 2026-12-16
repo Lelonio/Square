@@ -210,6 +210,12 @@
             android:name=".update.InstallReceiver"
             android:exported="false" />
 
+        <!-- Covers for Android Auto, which reads them from the app; see CarArtwork. -->
+        <provider
+            android:name=".playback.CarArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true" />
+
         <!-- The crash report, handed to whatever app it is shared to; see Report. -->
         <provider
             android:name="androidx.core.content.FileProvider"

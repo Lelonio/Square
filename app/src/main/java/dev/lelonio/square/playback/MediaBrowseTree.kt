@@ -219,7 +219,7 @@ class MediaBrowseTree(
             .setAvailableSessionCommands(commands)
             .setMediaButtonPreferences(
                 layoutFor(
-                    session.player,
+                    session.player.unwrapped,
                     shadeAndCar = session.isMediaNotificationController(controller),
                 ),
             )
@@ -232,7 +232,7 @@ class MediaBrowseTree(
         customCommand: SessionCommand,
         args: Bundle,
     ): ListenableFuture<SessionResult> {
-        val player = session.player
+        val player = session.player.unwrapped
         when (customCommand.customAction) {
             dev.lelonio.square.data.SmartShuffle.COMMAND -> {
                 return scope.future {
@@ -284,7 +284,7 @@ class MediaBrowseTree(
     }
 
     private fun toggleLike(session: MediaSession) {
-        val player = session.player
+        val player = session.player.unwrapped
         val uri = player.currentMediaItem?.mediaId ?: return
         if (!likeable(uri)) return
         val youtube = uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX)
@@ -366,7 +366,7 @@ class MediaBrowseTree(
      * replaced with something nobody chose.
      */
     private fun startRadio(session: MediaSession) {
-        val player = session.player
+        val player = session.player.unwrapped
         val uri = player.currentMediaItem?.mediaId ?: return
         val youtube = uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX) ||
             uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.VIDEO_PREFIX)
@@ -650,7 +650,8 @@ class MediaBrowseTree(
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setMediaType(mediaType)
-                .setArtworkUri(artworkUri)
+                // Only the car browses here; it reads covers from the app (#137).
+                .setArtworkUri(CarArtwork.toCar(artworkUri))
                 .build(),
         )
         .build()
@@ -658,7 +659,14 @@ class MediaBrowseTree(
     private fun playable(parentId: String, track: CatalogTrack): MediaItem =
         MediaItem.Builder()
             .setMediaId(trackId(parentId, track.uri))
-            .setMediaMetadata(metadata(track).build())
+            // A browse result, shown by the car: its cover from the app (#137).
+            // Songs queued to play are built by metadata() alone and keep the
+            // web address.
+            .setMediaMetadata(
+                metadata(track)
+                    .setArtworkUri(CarArtwork.toCar(track.artworkUrl?.let(Uri::parse)))
+                    .build(),
+            )
             .build()
 
     private fun metadata(track: CatalogTrack): MediaMetadata.Builder =
