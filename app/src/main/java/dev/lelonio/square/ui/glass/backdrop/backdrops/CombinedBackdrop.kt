@@ -150,9 +150,17 @@ internal interface VersionedBackdrop {
     fun primaryLayerBackdrop(): LayerBackdrop?
 }
 
+/**
+ * A backdrop's content version, or null when it cannot be known.
+ *
+ * Only a single layer's. A combined backdrop's parts do not all count up when
+ * what they show changes: given a version made of theirs, the player's buttons
+ * kept the glass of the tab they were last drawn over when another opened, the
+ * same buttons black over the queue and grey over the cover. Null keeps them
+ * drawn afresh, as before.
+ */
 internal fun backdropVersionOf(backdrop: Backdrop): Int? = when (backdrop) {
     is LayerBackdrop -> backdrop.contentVersion
-    is VersionedBackdrop -> backdrop.combinedVersion
     else -> null
 }
 
