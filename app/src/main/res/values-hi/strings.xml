@@ -763,4 +763,6 @@
     <string name="lyrics_jump">उछाल</string>
     <string name="lyrics_size">बोल का आकार</string>
     <string name="lyrics_recenter">गाने पर वापस जाएँ</string>
+    <string name="lyrics_in_notification">सूचना में पंक्ति</string>
+    <string name="lyrics_in_notification_summary">गाई जा रही पंक्ति को सूचना और लॉक स्क्रीन पर शीर्षक के नीचे दिखाएँ</string>
 </resources>

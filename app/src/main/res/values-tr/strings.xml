@@ -755,4 +755,6 @@
     <string name="lyrics_jump">Zıplama</string>
     <string name="lyrics_size">Şarkı sözü boyutu</string>
     <string name="lyrics_recenter">Şarkıya dön</string>
+    <string name="lyrics_in_notification">Bildirimde satır</string>
+    <string name="lyrics_in_notification_summary">Söylenen satırı bildirimde ve kilit ekranında başlığın altında göster</string>
 </resources>

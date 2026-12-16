@@ -174,6 +174,15 @@ class PreferencesStore(context: Context) {
         prefs.edit().putBoolean(KEY_LYRICS_MULTI_ACTIVE, value).apply()
     }
 
+    /** The line being sung shown under the title in the notification and lock screen. */
+    private val _lyricsInNotification = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_IN_NOTIFICATION, true))
+    val lyricsInNotification: StateFlow<Boolean> = _lyricsInNotification.asStateFlow()
+
+    fun setLyricsInNotification(value: Boolean) {
+        _lyricsInNotification.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_IN_NOTIFICATION, value).apply()
+    }
+
     private val _lyricsInactiveBlur = MutableStateFlow(prefs.getFloat(KEY_LYRICS_INACTIVE_BLUR, 6.0f))
     val lyricsInactiveBlur: StateFlow<Float> = _lyricsInactiveBlur.asStateFlow()
 
@@ -582,6 +591,7 @@ class PreferencesStore(context: Context) {
         const val KEY_LYRICS_STYLE = "lyrics_style"
         const val KEY_LYRICS_SYNC_MODE = "lyrics_sync_mode"
         const val KEY_LYRICS_MULTI_ACTIVE = "lyrics_multi_active"
+        const val KEY_LYRICS_IN_NOTIFICATION = "lyrics_in_notification"
         const val KEY_LYRICS_INACTIVE_BLUR = "lyrics_inactive_blur"
         const val KEY_LYRICS_GLOW_INTENSITY = "lyrics_glow_intensity"
         const val KEY_LYRICS_GLOW_RADIUS = "lyrics_glow_radius"

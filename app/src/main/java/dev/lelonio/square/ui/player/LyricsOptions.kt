@@ -107,6 +107,8 @@ fun LyricsOptionsPanel(
     onSyncMode: (LyricsSyncMode) -> Unit = {},
     multiActiveLines: Boolean = true,
     onMultiActiveLines: (Boolean) -> Unit = {},
+    inNotification: Boolean = true,
+    onInNotification: (Boolean) -> Unit = {},
     visualSettings: LyricVisualSettings = LyricVisualSettings.DEFAULT,
     onVisualSettings: (LyricVisualSettings) -> Unit = {},
     onChoose: (Lyrics) -> Unit,
@@ -257,6 +259,13 @@ fun LyricsOptionsPanel(
                     )
                 }
             }
+
+            SwitchRow(
+                title = stringResource(R.string.lyrics_in_notification),
+                summary = stringResource(R.string.lyrics_in_notification_summary),
+                checked = inNotification,
+                onChange = onInNotification,
+            )
 
             if (style == LyricsStyle.ANIMATED) {
                 Heading(stringResource(R.string.lyrics_sync_mode), top = 12.dp)
@@ -450,6 +459,31 @@ private fun VisualSliderRow(
             accentColor = MaterialTheme.colorScheme.primary,
             trackColor = GlassInk.copy(alpha = 0.22f),
             modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = GlassInk)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = GlassInkDim)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = GlassInk,
+                uncheckedThumbColor = GlassInk,
+                uncheckedTrackColor = GlassInk.copy(alpha = 0.2f),
+            ),
         )
     }
 }

@@ -769,4 +769,6 @@
     <string name="lyrics_jump">Salto</string>
     <string name="lyrics_size">Tamaño de la letra</string>
     <string name="lyrics_recenter">Volver a la canción</string>
+    <string name="lyrics_in_notification">Línea en la notificación</string>
+    <string name="lyrics_in_notification_summary">Mostrar la línea que se canta bajo el título en la notificación y en la pantalla de bloqueo</string>
 </resources>

@@ -776,4 +776,6 @@
     <string name="lyrics_jump">Прыжок</string>
     <string name="lyrics_size">Размер текста</string>
     <string name="lyrics_recenter">Вернуться к песне</string>
+    <string name="lyrics_in_notification">Строка в уведомлении</string>
+    <string name="lyrics_in_notification_summary">Показывать исполняемую строку под названием в уведомлении и на экране блокировки</string>
 </resources>

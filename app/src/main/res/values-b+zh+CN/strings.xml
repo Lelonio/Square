@@ -803,4 +803,6 @@
     <string name="lyrics_jump">跳动</string>
     <string name="lyrics_size">歌词大小</string>
     <string name="lyrics_recenter">回到歌曲</string>
+    <string name="lyrics_in_notification">通知中显示歌词</string>
+    <string name="lyrics_in_notification_summary">在通知和锁屏的标题下方显示正在演唱的歌词</string>
 </resources>

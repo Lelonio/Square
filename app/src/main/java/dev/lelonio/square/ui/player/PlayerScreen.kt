@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -1629,6 +1631,7 @@ fun PlayerScreen(
                                 }
 
                                 Stage.LYRICS -> LyricsStage(
+                                    artworkUrl = state.artworkUrl,
                                     lyrics = lyrics,
                                     loading = lyricsLoading,
                                     query = lyricsQuery,
@@ -2031,11 +2034,16 @@ fun PlayerScreen(
                             val shownPosition = remember(positionMs) {
                                 derivedStateOf { scrubMs ?: positionMs.value }
                             }
+                            // Where the chorus comes back, to jump to; see Chorus.
+                            val chorus = remember(lyrics) {
+                                dev.lelonio.square.backend.lyrics.Chorus.starts(lyrics)
+                            }
                             GlassProgressBar(
                                 positionMs = positionMs,
                                 durationMs = state.durationMs,
                                 onSeek = onSeek,
                                 onScrub = { scrubMs = it },
+                                marks = chorus,
                                 accentColor = GlassInk,
                                 trackColor = GlassInk.copy(alpha = 0.28f),
                                 // The cover's own layer, which carries its
@@ -3180,14 +3188,34 @@ private fun LyricsStage(
      * depth effect for a lyric glanced at between the controls.
      */
     alone: Boolean = false,
+    /** For the picture a held line is sent as; see LyricCard. */
+    artworkUrl: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val accent = MaterialTheme.colorScheme.primary
+    val shareLine: (String) -> Unit = { text ->
+        val q = query
+        shareScope.launch {
+            runCatching {
+                LyricCard.share(
+                    context = context,
+                    line = text,
+                    title = q?.title.orEmpty(),
+                    artist = q?.artist.orEmpty(),
+                    artworkUrl = artworkUrl,
+                    accent = accent.toArgb(),
+                )
+            }
+        }
+    }
     val preferences = remember(context) {
         (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
     }
     val style by preferences.lyricsStyle.collectAsStateWithLifecycle()
     val syncMode by preferences.lyricsSyncMode.collectAsStateWithLifecycle()
     val multiActiveLines by preferences.lyricsMultiActive.collectAsStateWithLifecycle()
+    val lyricsInNotification by preferences.lyricsInNotification.collectAsStateWithLifecycle()
     val inactiveBlur by preferences.lyricsInactiveBlur.collectAsStateWithLifecycle()
     val glowIntensity by preferences.lyricsGlowIntensity.collectAsStateWithLifecycle()
     val glowRadius by preferences.lyricsGlowRadius.collectAsStateWithLifecycle()
@@ -3315,6 +3343,8 @@ private fun LyricsStage(
                 onSyncMode = preferences::setLyricsSyncMode,
                 multiActiveLines = multiActiveLines,
                 onMultiActiveLines = preferences::setLyricsMultiActive,
+                inNotification = lyricsInNotification,
+                onInNotification = preferences::setLyricsInNotification,
                 visualSettings = visualSettings,
                 onVisualSettings = { s ->
                     preferences.setLyricsVisuals(
@@ -3374,6 +3404,7 @@ private fun LyricsStage(
                             syncMode = syncMode,
                             multiActiveLines = multiActiveLines,
                             backdrop = backdrop,
+                            onShareLine = shareLine,
                             onSeek = seekHeard,
                             modifier = Modifier.fillMaxSize(),
                         )
