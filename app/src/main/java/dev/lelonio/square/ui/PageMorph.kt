@@ -336,6 +336,14 @@ object PageMorph {
         val still: () -> Boolean = remember { { moving() } }
         val heldStill: () -> Boolean = remember(frozen) { { moving() || frozen() } }
 
+        // A page shown inside another, as every record's is inside the one the
+        // navigation moves: while the movement is not its own, what the outer
+        // page was given and is told goes straight through it. It put nothing
+        // in place of the cover tapped, and the head of the page stood empty
+        // until the large picture had arrived.
+        val outerCover = LocalPageCover.current
+        val outerTarget = LocalPageTarget.current
+
         Box(
             Modifier
                 .fillMaxSize()
@@ -452,8 +460,8 @@ object PageMorph {
                     CompositionLocalProvider(
                         LocalGlassFrozen provides heldStill,
                         LocalGlassHeldWhileMoving provides still,
-                        LocalPageCover provides picture,
-                        LocalPageTarget provides target,
+                        LocalPageCover provides if (owns()) picture else outerCover,
+                        LocalPageTarget provides if (owns()) target else outerTarget ?: target,
                     ) { content() }
                 }
             }
