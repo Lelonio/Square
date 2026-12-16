@@ -4476,13 +4476,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var pageOnScreen = false
 
+    /** How many detail screens are composed: two while one replaces another. */
+    private var detailScreens = 0
+
+    /** A page has been asked for whose screen is not up yet. */
+    private var screenAwaited = false
+
     /** Told by the screen itself; see the detail route. */
     fun detailShown() {
+        detailScreens++
+        screenAwaited = false
         pageOnScreen = true
+    }
+
+    /** The navigation has moved on, though its page may still be on its way out. */
+    fun detailLeft() {
+        pageOnScreen = false
     }
 
     /** And when it goes, so does everything behind it. */
     fun detailClosed() {
+        detailScreens = (detailScreens - 1).coerceAtLeast(0)
+        // A page opened while this one was still shrinking away owns what is
+        // open now: clearing it here left that one empty, its load cancelled.
+        if (detailScreens > 0 || screenAwaited) return
         pageOnScreen = false
         playlistJob?.cancel()
         _playlist.value = PlaylistState()
@@ -4643,6 +4660,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             deviceFiles = LocalLibrary.tracks(getApplication())
             val shown = _playlist.value
             if (shown.tracks.any { LocalLibrary.isSpotifyLocal(it.uri) }) publishPlaylist(shown)
+        }
+        // Opened from outside any page: nothing is behind it, and its screen
+        // is still to come.
+        if (!pageOnScreen) {
+            screenAwaited = true
+            clearPageHistory()
         }
         // What is on screen now, if it is a different page and a real one. The
         // list is kept whole rather than re-resolved on the way back: an artist
