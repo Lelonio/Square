@@ -122,6 +122,10 @@ class DownloadService : android.app.Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        // The progress one goes with the service, whatever ended it: one left
+        // behind sat in the shade for good, "Finishing covers and lyrics" over
+        // a queue that was no longer running.
+        getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         super.onDestroy()
     }
 
@@ -143,6 +147,9 @@ class DownloadService : android.app.Service() {
     }
 
     private fun notify(status: DownloadQueue.Status) {
+        // Out of the foreground the service is on its way out, and a post now
+        // would outlive it.
+        if (!foreground) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         // Posting is allowed to fail: without the notification permission there
         // is no notification, and the download is none the worse for it.
