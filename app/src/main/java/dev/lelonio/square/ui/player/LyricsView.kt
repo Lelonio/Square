@@ -464,6 +464,21 @@ fun SyllableSyncLine(
         }
     }
 
+    // The pieces of one word, kept together. Apple times syllables, not words:
+    // "Christmas" comes as "Christ" and "mas", with no space between them, and
+    // each was its own item in the row, so the line could wrap in the middle
+    // of the word (#268). A piece that does not end in a space runs into the
+    // next one, and the row may only break where one does.
+    val wordGroups = remember(wordPieces) {
+        val groups = mutableListOf<MutableList<Pair<LyricWord, String>>>()
+        var joined = false
+        wordPieces.forEach { piece ->
+            if (joined) groups.last() += piece else groups += mutableListOf(piece)
+            joined = piece.second.isNotEmpty() && !piece.second.last().isWhitespace()
+        }
+        groups
+    }
+
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -471,13 +486,17 @@ fun SyllableSyncLine(
         horizontalArrangement = Arrangement.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        wordPieces.forEach { (word, piece) ->
-            KaraokeWordItem(
-                word = word,
-                piece = piece,
-                progressProvider = progressProvider,
-                isBackground = isBackground,
-            )
+        wordGroups.forEach { group ->
+            Row(modifier = Modifier.wrapContentWidth()) {
+                group.forEach { (word, piece) ->
+                    KaraokeWordItem(
+                        word = word,
+                        piece = piece,
+                        progressProvider = progressProvider,
+                        isBackground = isBackground,
+                    )
+                }
+            }
         }
     }
 }
