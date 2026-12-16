@@ -1,5 +1,10 @@
 package dev.lelonio.square.ui.library
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.positionInParent
@@ -667,13 +672,34 @@ fun PlaylistScreen(
     // How far the page is pulled down past its top; see stretchBy.
     var stretch by remember(state.uri) { mutableFloatStateOf(0f) }
     val stretchLimit = with(density) { STRETCH_LIMIT.toPx() }
+    // Pulled far enough and let go, the page stays open with the cover large,
+    // over most of the screen: the songs and the buttons at the top away, the title and
+    // what plays it at the foot. 0 the page, 1 the cover.
+    var full by remember(state.uri) { mutableFloatStateOf(0f) }
+    var fullOn by remember(state.uri) { mutableStateOf(false) }
+    // The finger, which is what decides: a fling neither pulls nor closes.
+    var touching by remember(state.uri) { mutableStateOf(false) }
+    var releases by remember(state.uri) { mutableIntStateOf(0) }
+    // What is left of a gesture that has already opened or shut the cover.
+    var spent by remember(state.uri) { mutableStateOf(false) }
+    var pulled by remember(state.uri) { mutableStateOf(false) }
+    var fromTop by remember(state.uri) { mutableStateOf(false) }
+    val fullTravel = with(density) { FULL_TRAVEL.toPx() }
+    val mayFill by androidx.compose.runtime.rememberUpdatedState(!isArtist && !reordering && !searching)
     val stretchBy: (Float) -> Unit = { pull ->
         // Stiffer the further it is out.
         val give = 0.5f * (1f - stretch / stretchLimit)
-        stretch = (stretch + pull * give).coerceIn(0f, stretchLimit)
+        if (touching) stretch = (stretch + pull * give).coerceIn(0f, stretchLimit)
     }
     val takeForHeader: (Float) -> Float = { delta ->
-        if (delta < 0f) {
+        if (fullOn || spent) {
+            // Dragged up, the cover gives the page back under the finger.
+            if (fullOn && touching) {
+                full = (full + delta / fullTravel).coerceIn(0f, 1f)
+                pulled = true
+            }
+            delta
+        } else if (delta < 0f) {
             // A page pulled down goes back before the header starts to close.
             val back = (-delta).coerceAtMost(stretch)
             stretch -= back
@@ -687,7 +713,7 @@ fun PlaylistScreen(
         }
     }
 
-    val headerScroll = remember(collapseRange) {
+    val headerScroll = remember(state.uri, collapseRange) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y >= 0f) return Offset.Zero
@@ -734,19 +760,56 @@ fun PlaylistScreen(
         }
     }
 
-    // Let go, a pulled page goes back.
+    // Let go, a pulled page goes back at once, or on to the cover.
+    val onTouch: () -> Unit = {
+        touching = true
+        spent = false
+        pulled = false
+        fromTop = !fullOn && collapsed == 0f &&
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+    }
+    val onRelease: () -> Unit = {
+        if (fullOn) {
+            if (pulled) fullOn = full > FULL_KEEP
+            spent = true
+        } else if (fromTop && mayFill && stretch >= stretchLimit * FULL_AT) {
+            fullOn = true
+            spent = true
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
+        touching = false
+        releases++
+    }
+    androidx.activity.compose.BackHandler(enabled = fullOn) {
+        fullOn = false
+        releases++
+    }
     LaunchedEffect(state.uri) {
-        androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress || headerDrag.isScrollInProgress }
-            .collectLatest { busy ->
-                if (!busy && stretch > 0f) {
-                    androidx.compose.animation.core.animate(
-                        stretch,
-                        0f,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.85f,
-                            stiffness = 260f,
-                        ),
-                    ) { value, _ -> stretch = value }
+        // A finger back down stops either where it is, and takes over.
+        androidx.compose.runtime.snapshotFlow { releases to touching }
+            .collectLatest { (_, down) ->
+                if (down) return@collectLatest
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        androidx.compose.animation.core.animate(
+                            full,
+                            if (fullOn) 1f else 0f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.9f,
+                                stiffness = 300f,
+                            ),
+                        ) { value, _ -> full = value.coerceIn(0f, 1f) }
+                    }
+                    launch {
+                        androidx.compose.animation.core.animate(
+                            stretch,
+                            0f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.85f,
+                                stiffness = 300f,
+                            ),
+                        ) { value, _ -> stretch = value.coerceAtLeast(0f) }
+                    }
                 }
             }
     }
@@ -855,6 +918,23 @@ fun PlaylistScreen(
     val heroPx = with(density) { heroHeight.roundToPx() }
     val collapsedPx = with(density) { collapsedHeight.roundToPx() }
 
+    // How far the header's words and buttons go down with the cover large.
+    var pageTall by remember { mutableIntStateOf(0) }
+    val footPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+    // They stand in the middle of what is left between the large cover's foot
+    // and the bars, however tall the title and description make them. Too
+    // tall for it, they start at the cover and reach a little into the room
+    // kept for the bars, and only past that go up over the cover.
+    val intoBars = with(density) { FULL_INTO_BARS.toPx() }
+    val drop: () -> Float = {
+        val cover = pageTall * FULL_COVER
+        val bars = pageTall - footPx
+        val spare = bars - cover - head.height
+        val top = minOf(cover + (spare / 2f).coerceAtLeast(0f), bars + intoBars - head.height)
+        full * (top - head.column.y).coerceAtLeast(0f)
+    }
+    val buttonLift = with(density) { (topPadding + BAR_BUTTONS + BAR_BUTTON_INSET * 3).toPx() }
+
     // Where the page colour starts giving way, as a fraction of the screen: just
     // past the bottom of the header, whatever height this page's header is.
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
@@ -906,7 +986,22 @@ fun PlaylistScreen(
         ),
         typography = MaterialTheme.typography,
     ) {
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { pageTall = it.height }
+            // Only watched, never taken: every gesture still goes where it did.
+            .pointerInput(state.uri) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    onTouch()
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                    onRelease()
+                }
+            },
+    ) {
         // The page, without the things that sample it.
         //
         // The layer must hold nothing that draws from it: recording the whole
@@ -960,6 +1055,10 @@ fun PlaylistScreen(
                 collapsedPx = collapsedPx,
                 collapse = collapseFraction,
                 stretch = { stretch },
+                full = { full },
+                fullScale = {
+                    (pageTall * FULL_COVER / artTall[0].coerceAtLeast(1)).coerceAtLeast(1f)
+                },
                 record = coverLayer,
                 artPx = with(density) { artHeight.roundToPx() },
                 imageAspect = shownAspect,
@@ -980,7 +1079,7 @@ fun PlaylistScreen(
             // the header and scrolls the rows back up.
             Modifier
                 .zIndex(1f)
-                .graphicsLayer { translationY = stretch }
+                .graphicsLayer { translationY = stretch + drop() }
                 .scrollable(
                     state = headerDrag,
                     orientation = Orientation.Vertical,
@@ -1065,6 +1164,16 @@ fun PlaylistScreen(
             },
             searching = searching,
             heroHeight = heroHeight,
+            full = { full },
+            facts = if (state.kind != MainViewModel.DetailKind.SHOW && state.tracks.isNotEmpty()) {
+                stringResource(
+                    R.string.songs_and_length,
+                    state.tracks.size,
+                    formatTotal(state.tracks.sumOf { it.durationMs }),
+                )
+            } else {
+                ""
+            },
         )
         }
         }
@@ -1079,6 +1188,18 @@ fun PlaylistScreen(
                 kotlinx.coroutines.delay(400)
                 listBackdropRecording = false
             }
+        }
+
+        // Over the unseen list while the cover has the screen: a drag anywhere
+        // gives the page back, and no song is there to be hit.
+        if (fullOn) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(0.5f)
+                    .scrollable(state = headerDrag, orientation = Orientation.Vertical)
+                    .pointerInput(Unit) { detectTapGestures {} },
+            )
         }
 
         LazyColumn(
@@ -1098,6 +1219,10 @@ fun PlaylistScreen(
                         ),
                     )
                     layout(constraints.maxWidth, constraints.maxHeight) { rows.place(0, top) }
+                }
+                .graphicsLayer {
+                    translationY = drop()
+                    alpha = (1f - full / 0.6f).coerceIn(0f, 1f)
                 }
                 .drawWithContent {
                     if (barShown.value) {
@@ -1727,6 +1852,7 @@ fun PlaylistScreen(
             // From where the rows start: under the header, or under the bar.
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .graphicsLayer { alpha = 1f - full }
                 .layout { measurable, constraints ->
                     val top = (collapsedPx + collapseRange - collapsed + stretch).roundToInt()
                     val thumb = measurable.measure(
@@ -1828,6 +1954,7 @@ fun PlaylistScreen(
             modifier = Modifier
                 .padding(top = contentPadding.calculateTopPadding() + 8.dp, end = 14.dp)
                 .align(Alignment.TopEnd)
+                .offset { IntOffset(0, -(full * buttonLift).roundToInt()) }
                 // Gone by the time the field is a third open, and faded before
                 // that. Out of the layout rather than merely invisible: an
                 // invisible group still takes every touch aimed at the field.
@@ -1909,6 +2036,7 @@ fun PlaylistScreen(
             modifier = Modifier
                 .padding(top = contentPadding.calculateTopPadding() + 8.dp, start = 14.dp)
                 .align(Alignment.TopStart)
+                .offset { IntOffset(0, -(full * buttonLift).roundToInt()) }
                 .size(42.dp),
             contentHeight = 42.dp,
             contentPadding = 0.dp,
@@ -2065,11 +2193,16 @@ private fun DetailHeader(
     heroHeight: Dp = HERO_HEIGHT,
     /** The page plays as a Spotify Mix; the Play button wears its ring. */
     mixOn: Boolean = false,
+    /** 0 on the page, 1 with the cover large, where more is written under it. */
+    full: () -> Float = { 0f },
+    /** How many songs and how long; empty where there is nothing to say. */
+    facts: String = "",
 ) {
     val bar = LocalTopBar.current
     val density = LocalDensity.current
     val heroPx = with(density) { heroHeight.roundToPx() }
     val collapsedPx = with(density) { collapsedHeight.roundToPx() }
+    val large by remember { androidx.compose.runtime.derivedStateOf { full() > 0.5f } }
 
     Box(
         Modifier
@@ -2084,7 +2217,7 @@ private fun DetailHeader(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 20.dp)
+                .padding(bottom = HEADER_FOOT)
                 // Gone by the time the header is half closed: below that there
                 // is no room for a cover and a two-line title, and watching them
                 // be squeezed is worse than watching them leave.
@@ -2119,7 +2252,7 @@ private fun DetailHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(top = 16.dp)
+                    .gapAbove(16.dp, 2.dp, full)
                     // Where the letters end, for the bar to come by.
                     .onGloballyPositioned {
                         bar.head.titleFoot = it.positionInParent().y + it.size.height
@@ -2191,14 +2324,14 @@ private fun DetailHeader(
             )
 
             Text(
-                text = when {
+                text = listOf(when {
                     isDaylist -> stringResource(R.string.daylist_schedule)
                     isDailyMix -> stringResource(R.string.daily_mix_schedule)
                     isWeekly -> stringResource(R.string.weekly_schedule)
                     ago.isNotEmpty() -> stringResource(R.string.updated_ago, ago)
                     year.isNotEmpty() -> stringResource(kind.label) + " · " + year
                     else -> stringResource(kind.label)
-                },
+                }, if (large) facts else "").filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = ink.copy(alpha = 0.66f),
@@ -2209,7 +2342,7 @@ private fun DetailHeader(
             // which is exactly how the reference lays out a list: a round
             // control either side of one wide button that says what it does.
             Row(
-                Modifier.padding(top = 18.dp),
+                Modifier.gapAbove(18.dp, 12.dp, full),
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2316,7 +2449,8 @@ private fun DetailHeader(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .padding(top = 14.dp, start = 8.dp, end = 8.dp)
+                            .gapAbove(14.dp, 8.dp, full)
+                            .padding(start = 8.dp, end = 8.dp)
                             .graphicsLayer { alpha = arrived.value },
                     )
                 }
@@ -2338,6 +2472,14 @@ private fun DetailHeader(
         )
     }
 }
+
+/** Room above, [page] on the page and [large] with the cover large. */
+private fun Modifier.gapAbove(page: Dp, large: Dp, full: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val gap = androidx.compose.ui.unit.lerp(page, large, full().coerceIn(0f, 1f)).roundToPx()
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height + gap) { placeable.place(0, gap) }
+    }
 
 /**
  * Grows a control out of its own right-hand edge.
@@ -2472,6 +2614,9 @@ private fun HeroArt(
     collapse: () -> Float,
     /** How far the page is pulled past its top, in pixels. */
     stretch: () -> Float,
+    /** 0 on the page, 1 with the cover large, and how much larger that is. */
+    full: () -> Float,
+    fullScale: () -> Float,
     /** Where the picture is kept as drawn, for the top bar; see there. */
     record: androidx.compose.ui.graphics.layer.GraphicsLayer,
     /** How tall the picture itself is within the header. */
@@ -2483,6 +2628,13 @@ private fun HeroArt(
     // The picture and its fade are the same everywhere the app shows a cover
     // large — here and in the player; see HeroBackdrop. What belongs to this
     // screen alone is the collapse, so that is all that is left here.
+    // Large, the cover stays clear nearly to its foot. In a few steps: the
+    // fade is made again for each.
+    val large by remember {
+        androidx.compose.runtime.derivedStateOf { (full() * FADE_STEPS).roundToInt() / FADE_STEPS.toFloat() }
+    }
+    val softFrom = if (imageAspect != null) 0.58f else 0.44f
+    val softTo = if (imageAspect != null) 1f else 0.96f
     dev.lelonio.square.ui.components.HeroBackdrop(
         artworkUrl = artworkUrl,
         title = name,
@@ -2506,7 +2658,7 @@ private fun HeroArt(
         // number has the photograph half gone by its middle. What is wanted is
         // a picture that reads as a picture and gives way in its last stretch —
         // which is what the player does, and the reference with it.
-        softenFrom = if (imageAspect != null) 0.58f else 0.44f,
+        softenFrom = androidx.compose.ui.util.lerp(softFrom, FULL_SOFTEN_FROM, large),
         // Finished before the edge, not on it: a picture that is one percent
         // still there where it stops has a border, and that border is the line.
         // A long tail. The reference still has the curtain faintly behind its
@@ -2515,12 +2667,13 @@ private fun HeroArt(
         // giving way. Past the picture's own foot the fade has nothing left to
         // thin, so the length has to come from starting it earlier and taking
         // it all the way to the edge.
-        softenTo = if (imageAspect != null) 1f else 0.96f,
+        softenTo = androidx.compose.ui.util.lerp(softTo, 1f, large),
         modifier = Modifier.pageHero()
             .fillMaxWidth()
             // Grown from the top by as much as the page is pulled.
             .graphicsLayer {
-                val grown = 1f + stretch() / heroPx
+                val grown = (1f + stretch() / heroPx) *
+                    androidx.compose.ui.util.lerp(1f, fullScale(), full())
                 scaleX = grown
                 scaleY = grown
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -3500,6 +3653,21 @@ private const val RULE_ALPHA = 0.14f
 /** How much of the list's pace the cover keeps behind, and how far it stretches. */
 private const val PARALLAX = 0.45f
 private val STRETCH_LIMIT = 150.dp
+
+/**
+ * How much of that a pull needs for the cover to stay, how far a drag takes it
+ * back, and how much of it must be left for it to stay after one.
+ */
+private const val FULL_AT = 0.45f
+private val FULL_TRAVEL = 300.dp
+private const val FULL_KEEP = 0.85f
+
+/** How much of the screen's height the large cover takes, and where it softens. */
+private const val FULL_COVER = 0.6f
+private const val FULL_SOFTEN_FROM = 0.8f
+private val HEADER_FOOT = 20.dp
+private val FULL_INTO_BARS = 12.dp
+private const val FADE_STEPS = 10
 private val FOOT_FADE = 56.dp
 
 /** How many rows a growing page is given to a frame, and how many before the rest. */
