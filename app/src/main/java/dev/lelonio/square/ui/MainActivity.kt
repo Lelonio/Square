@@ -131,6 +131,15 @@ class MainActivity : ComponentActivity() {
      * do. The aspect ratio is the video's own, so the window is the picture
      * rather than the picture letterboxed inside a window.
      */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        // Every pane of glass takes what is behind it afresh: now, and once
+        // more when the first frames back have been drawn under it.
+        dev.lelonio.square.ui.glass.GlassRefresh.bump()
+        window.decorView.postDelayed({ dev.lelonio.square.ui.glass.GlassRefresh.bump() }, 350L)
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Either kind of video: YouTube's, and the music video Spotify has for

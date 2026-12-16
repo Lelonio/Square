@@ -21,6 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,8 +41,8 @@ private val THUMB_HELD = 36.dp
 /** The height the bar takes in the column, the touch target's. */
 private val BAR_ROOM = 28.dp
 
-/** How close to a chorus mark, as a share of the song, a drag lands on it. */
-private const val SNAP_CLOSE = 0.015f
+/** How near a chorus mark a finger has to be to be taken to it. */
+private val SNAP_REACH = 18.dp
 
 /** The chorus marks: how far under the bar's middle, and how big. */
 private val MARK_BELOW = 9.dp
@@ -97,19 +98,29 @@ fun GlassProgressBar(
         if (durationMs <= 0) emptyList()
         else marks.map { it.toFloat() / durationMs }.filter { it in 0f..1f }
     }
-    // A drag let go within this share of the bar of a mark lands on the mark.
+    // A finger within SNAP_REACH of a mark is taken to it: a tap on a dot
+    // lands on it, and a drag is pulled onto one as it passes, with a tick.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var barWidth by remember { mutableStateOf(0) }
+    var heldOn by remember { mutableStateOf<Float?>(null) }
     val snap: (Float) -> Float = { at ->
-        fractions.minByOrNull { abs(it - at) }?.takeIf { abs(it - at) < SNAP_CLOSE } ?: at
+        val reach = if (barWidth > 0) with(density) { SNAP_REACH.toPx() } / barWidth else 0f
+        val near = fractions.minByOrNull { abs(it - at) }?.takeIf { abs(it - at) < reach }
+        if (near != null && near != heldOn) {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+        }
+        heldOn = near
+        near ?: at
     }
-    val dots = Modifier.drawBehind {
+    val dots = Modifier.onSizeChanged { barWidth = it.width }.drawBehind {
         if (fractions.isEmpty()) return@drawBehind
         val y = size.height / 2f + MARK_BELOW.toPx()
         val radius = MARK_RADIUS.toPx()
-        // Inset as the slider's own track is, by half its resting thumb.
-        val inset = if (backdrop != null) (THUMB_HELD * (14f / 36f) / 2f).toPx() else 0f
-        val span = size.width - inset * 2f
+        // Where the thumb stands for that value: the slider's track is the
+        // whole width.
         for (f in fractions) {
-            drawCircle(trackColor.copy(alpha = 0.9f), radius, Offset(inset + span * f, y))
+            drawCircle(trackColor.copy(alpha = 0.9f), radius, Offset(size.width * f, y))
         }
     }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -143,12 +154,12 @@ fun GlassProgressBar(
             value = { scrubbing ?: progressOf(positionMs.value, durationMs) },
             onValueChange = {
                 settling = null
-                scrubbing = it
+                scrubbing = snap(it)
             },
             onValueChangeFinished = {
-                val target = scrubbing?.let(snap)
+                val target = scrubbing
+                heldOn = null
                 if (target != null && durationMs > 0) {
-                    scrubbing = target
                     onSeek((target * durationMs).toLong())
                     settling = target
                 }

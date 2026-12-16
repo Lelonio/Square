@@ -214,11 +214,15 @@ fun LiquidButton(
                 if (grouped) {
                     Modifier
                         .onGloballyPositioned {
+                            // Every time, not only when it moved against the
+                            // group: the group's glass is drawn again on this,
+                            // and skipped, the buttons kept a picture of what
+                            // had been behind them long before.
+                            member.coordinates = it
                             member.cornerRadiusPx = shape.topStart.toPx(
                                 androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
                                 density,
                             )
-                            member.updateCoordinates(it, group.surface)
                         }
                         .graphicsLayer {
                             if (isInteractive) press.applyTo(this)

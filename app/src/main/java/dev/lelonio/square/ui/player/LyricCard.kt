@@ -60,10 +60,66 @@ object LyricCard {
             .putExtra(Intent.EXTRA_STREAM, uri)
             .putExtra(Intent.EXTRA_TEXT, "${line.trim()}\n— $title, $artist")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // The share sheet draws its preview from the clip, not from the
+        // stream extra: without one it shows a blank tile.
+        send.clipData = android.content.ClipData.newRawUri(null, uri)
         context.startActivity(
             Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
+
+    /** The mark, then the wordmark, standing on [baseline] from [left]. */
+    private fun drawLockup(canvas: Canvas, left: Float, baseline: Float, color: Int) {
+        val markSize = 64f
+        val mark = androidx.core.graphics.PathParser.createPathFromPathData(MARK_PATH)
+        val scale = android.graphics.Matrix().apply {
+            setScale(markSize / 256f, markSize / 256f)
+            postTranslate(left, baseline - markSize)
+        }
+        mark.transform(scale)
+        canvas.drawPath(mark, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+
+        // The wordmark's own drawing: polylines on its grid, square caps.
+        val height = 30f
+        val unit = height / 12f
+        val stroke = unit * 1.15f
+        val originLeft = left + markSize + 22f
+        val top = baseline - markSize / 2f - height / 2f
+        val path = android.graphics.Path()
+        dev.lelonio.square.ui.components.GLYPHS.forEachIndexed { index, lines ->
+            val originX = originLeft + index * 9.5f * unit + stroke / 2f
+            lines.forEach { points ->
+                points.forEachIndexed { at, (gx, gy) ->
+                    val x = originX + gx * unit
+                    val y = top + gy * unit + stroke / 2f
+                    if (at == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+            }
+        }
+        canvas.drawPath(
+            path,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                strokeCap = Paint.Cap.SQUARE
+                strokeJoin = Paint.Join.MITER
+            },
+        )
+    }
+
+    /** The song's colour lifted until it reads over the darkened card. */
+    private fun brighten(color: Int): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color, hsv)
+        hsv[1] = hsv[1].coerceAtMost(0.75f)
+        hsv[2] = hsv[2].coerceAtLeast(0.92f)
+        return android.graphics.Color.HSVToColor(hsv)
+    }
+
+    /** The mark's outline, from res/drawable/ic_app_mark.xml, on its 256 grid. */
+    private const val MARK_PATH =
+        "M240,128v56a8,8,0,0,1,-8,8H128a8,8,0,0,1,-8,-8V80H32v48a8,8,0,0,1,-16,0V72a8,8,0,0,1,8,-8H128a8,8,0,0,1,8,8V176h88V128a8,8,0,0,1,16,0Z"
 
     private suspend fun loadCover(context: Context, url: String): Bitmap? {
         val request = ImageRequest.Builder(context)
@@ -83,6 +139,13 @@ object LyricCard {
         cover: Bitmap?,
         accent: Int,
     ): Bitmap {
+        val inter = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, dev.lelonio.square.R.font.inter)
+        }.getOrNull() ?: Typeface.DEFAULT
+        fun TextPaint.weight(value: Int) {
+            typeface = inter
+            fontVariationSettings = "'wght' $value"
+        }
         val card = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(card)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -118,11 +181,12 @@ object LyricCard {
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
             textSize = 46f
-            typeface = Typeface.DEFAULT_BOLD
+            weight(700)
         }
         val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(190, 255, 255, 255)
             textSize = 38f
+            weight(500)
         }
         val middle = MARGIN + thumb / 2f
         canvas.drawText(
@@ -140,7 +204,8 @@ object LyricCard {
         val width = (WIDTH - MARGIN * 2).toInt()
         val linePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            typeface = Typeface.DEFAULT_BOLD
+            weight(800)
+            letterSpacing = -0.02f
         }
         var size = 104f
         var layout: StaticLayout
@@ -157,17 +222,9 @@ object LyricCard {
         layout.draw(canvas)
         canvas.restore()
 
-        // Whose card it is, small, at the foot.
-        val footPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(150, 255, 255, 255)
-            textSize = 32f
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.12f
-        }
-        canvas.drawText(
-            context.getString(dev.lelonio.square.R.string.app_name).uppercase(),
-            MARGIN, HEIGHT - MARGIN, footPaint,
-        )
+        // Whose card it is, at the foot: the mark and the name as the app
+        // draws them, in the song's own colour.
+        drawLockup(canvas, MARGIN, HEIGHT - MARGIN, brighten(accent))
         return card
     }
 }

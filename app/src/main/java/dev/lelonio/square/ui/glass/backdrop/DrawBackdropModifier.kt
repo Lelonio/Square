@@ -500,6 +500,7 @@ private class DrawBackdropNode(
 
     /** FrameRate.stillsGeneration when this last recorded; see needsRecord. */
     private var recordedStillsGeneration = 0
+    private var recordedRefresh = -1
 
     /** Whether the capture in hand was taken while frozen; see needsRecord. */
     private var recordedWhileFrozen = false
@@ -698,7 +699,10 @@ private class DrawBackdropNode(
 
             // A backdrop came to show a picture, or stopped: take it once.
             val stillsChanged = recordedStillsGeneration != dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
+            // The window came back; see GlassRefresh.
+            val refreshed = dev.lelonio.square.ui.glass.GlassRefresh.generation != recordedRefresh
             val needsRecord = when {
+                refreshed -> true
                 holding && stillsChanged -> true
                 !holding && recordedFromStill && dev.lelonio.square.ui.perf.FrameRate.stills == 0 -> true
                 holding -> false
@@ -770,6 +774,7 @@ private class DrawBackdropNode(
                 )
                 recordedBackdropVersion = version
                 recordedStillsGeneration = dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
+                recordedRefresh = dev.lelonio.square.ui.glass.GlassRefresh.generation
                 recordedFromStill = dev.lelonio.square.ui.perf.FrameRate.stills > 0
                 recordedWhileFrozen = frozenNow
                 recordedBackdropOffset = offset
