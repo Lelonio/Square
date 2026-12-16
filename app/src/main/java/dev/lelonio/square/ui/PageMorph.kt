@@ -175,6 +175,9 @@ object PageMorph {
     /** For what should hold still while a page is under way. */
     fun moving(): Boolean = active && running()
 
+    /** Whether that is a page on its way in. */
+    fun growing(): Boolean = moving() && !leaving
+
     internal fun press(area: PageArea, whole: Boolean, radius: Float) {
         val cover = area.coverBounds() ?: return
         val bounds = if (whole) area.ownBounds() ?: return else cover

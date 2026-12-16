@@ -107,6 +107,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import dev.lelonio.square.ui.player.GlassSurface
 import dev.lelonio.square.ui.components.MENU_WIDTH
 import androidx.compose.ui.unit.IntOffset
@@ -565,6 +566,25 @@ fun PlaylistScreen(
 
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // On a page growing out of its cover the header is made first and the rows
+    // a few to a frame after it: all of it at once was one long frame just as
+    // the page set off. A mid-range phone makes it in one go, as before.
+    var rowBudget by remember(state.uri) {
+        val staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                dev.lelonio.square.ui.PageMorph.growing()
+            }
+        mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
+    }
+    LaunchedEffect(state.uri) {
+        if (rowBudget == Int.MAX_VALUE) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        while (rowBudget < STAGED_ROWS) {
+            androidx.compose.runtime.withFrameNanos { }
+            rowBudget += ROWS_PER_FRAME
+        }
+        rowBudget = Int.MAX_VALUE
+    }
     // Dragged by the handle, in the list's own order only: moved among sorted
     // or searched rows, a track would land somewhere the list does not say.
     val reorderable = reordering && onMoveTrack != null && asContext && !mixed && !isArtist
@@ -980,7 +1000,7 @@ fun PlaylistScreen(
                 }
             }
 
-            if (state.tracks.isNotEmpty()) {
+            if (state.tracks.isNotEmpty() && rowBudget > 0) {
                 item(contentType = "sectionTitle") {
                     SectionHeader(
                         title = stringResource(
@@ -1039,7 +1059,7 @@ fun PlaylistScreen(
             when {
                 // The songs' outline while they come, rather than a spinner
                 // and then the whole list in one frame.
-                state.loading -> items(TRACK_OUTLINES, key = { "track-outline-$it" }, contentType = { "skeleton" }) {
+                state.loading -> items(minOf(TRACK_OUTLINES, rowBudget), key = { "track-outline-$it" }, contentType = { "skeleton" }) {
                     dev.lelonio.square.ui.browse.SkeletonTrackRow(
                         Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(160)),
                     )
@@ -1103,8 +1123,8 @@ fun PlaylistScreen(
                     items = when {
                         reorderable -> dragRows
                         isArtist && !topSongsOpen && query.isBlank() ->
-                            visible.take(TOP_SONGS).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                        else -> visible.mapIndexed { index, track -> "$index ${track.uri}" to track }
+                            visible.take(minOf(TOP_SONGS, rowBudget)).mapIndexed { index, track -> "$index ${track.uri}" to track }
+                        else -> visible.take(rowBudget).mapIndexed { index, track -> "$index ${track.uri}" to track }
                     },
                     key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
@@ -1221,253 +1241,255 @@ fun PlaylistScreen(
                 }
             }
 
-            // How much of it there is, at the end rather than under the title.
-            // That is where the reference puts it, and it is the right place: it
-            // is what you read after the list, not before it.
-            if (!isArtist && state.kind != MainViewModel.DetailKind.SHOW &&
-                state.tracks.isNotEmpty() && query.isBlank()
-            ) {
-                item(contentType = "totals") {
-                    Text(
-                        stringResource(
-                            R.string.songs_and_length,
-                            state.tracks.size,
-                            formatTotal(state.tracks.sumOf { it.durationMs }),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                    )
-                }
-            }
-
-            // What could go in next, under a playlist of the account's own, as
-            // Spotify offers it: after the songs, once they are all in.
-            if (state.mine == true && query.isBlank() && !state.loadingMore &&
-                (suggestions.isNotEmpty() || suggestionsLoading)
-            ) {
-                item(contentType = "suggestionsHeader") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 12.dp, top = 28.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.suggested_songs),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                stringResource(R.string.suggested_songs_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (suggestionsLoading) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(end = 12.dp)
-                                    .size(18.dp),
-                            )
-                        } else {
-                            Text(
-                                stringResource(R.string.refresh_suggestions),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onRefreshSuggestions)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-                itemsIndexed(suggestions, key = { _, track -> "suggested:" + track.uri }, contentType = { _, _ -> "suggestion" }) { index, track ->
-                    // A song like any other: a tap plays it, a swipe queues it
-                    // and a long press opens its menu. Only the button adds it
-                    // here; a tap that added it, as this once did, gave no way
-                    // to hear a suggestion before taking it.
-                    SwipeToQueue(onQueue = { onEnqueue(track) }) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onPlay(suggestions, index, false) },
-                                onLongClick = { onTrackMenu(track) },
-                            )
-                            .padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(
-                            url = track.artworkUrl,
-                            title = track.name,
-                            modifier = Modifier.size(46.dp),
-                            corner = 8.dp,
-                            decodeSize = 46.dp,
+            if (rowBudget == Int.MAX_VALUE) {
+                // How much of it there is, at the end rather than under the title.
+                // That is where the reference puts it, and it is the right place: it
+                // is what you read after the list, not before it.
+                if (!isArtist && state.kind != MainViewModel.DetailKind.SHOW &&
+                    state.tracks.isNotEmpty() && query.isBlank()
+                ) {
+                    item(contentType = "totals") {
+                        Text(
+                            stringResource(
+                                R.string.songs_and_length,
+                                state.tracks.size,
+                                formatTotal(state.tracks.sumOf { it.durationMs }),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
                         )
-                        Column(
+                    }
+                }
+
+                // What could go in next, under a playlist of the account's own, as
+                // Spotify offers it: after the songs, once they are all in.
+                if (state.mine == true && query.isBlank() && !state.loadingMore &&
+                    (suggestions.isNotEmpty() || suggestionsLoading)
+                ) {
+                    item(contentType = "suggestionsHeader") {
+                        Row(
                             Modifier
-                                .weight(1f)
-                                .padding(start = 14.dp),
+                                .fillMaxWidth()
+                                .padding(start = 24.dp, end = 12.dp, top = 28.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                track.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(onClick = { onAddSuggestion(track) }) {
-                            Icon(
-                                PhosphorIcons.Bold.Plus,
-                                contentDescription = stringResource(R.string.add_to_this_playlist),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    }
-                }
-            }
-
-            // Lists like this one, once every song is in: under a list still
-            // filling in, the row would land between its songs.
-            if (!isArtist && state.relatedPlaylists.isNotEmpty() && query.isBlank() &&
-                !state.loadingMore
-            ) {
-                item(contentType = "relatedPlaylists") {
-                    AlbumStrip(
-                        albums = state.relatedPlaylists,
-                        title = stringResource(R.string.related_playlists),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            // Everything the artist is in, under the songs they are known for.
-            //
-            // The tracks come first because that is what an artist page is
-            // opened for: a shelf of covers above them made the reader scroll
-            // past the artist to reach the artist. Albums, then singles, then
-            // the records that are somebody else's, then what Spotify built
-            // around them — the order is how much of the artist is in each.
-            // The source's own rows, in its order and under its headings.
-            if (query.isBlank()) {
-                state.shelves.forEachIndexed { index, shelf ->
-                    item(key = "shelf $index ${shelf.title}", contentType = "shelf") {
-                        val more = shelf.moreUri?.let { uri ->
-                            {
-                                // Named for whose it is, under their picture:
-                                // "Video" alone, on a blank page, said nothing.
-                                onOpenItem(
-                                    dev.lelonio.square.data.SearchItem(
-                                        uri = uri,
-                                        title = "${state.name} · ${shelf.title}",
-                                        subtitle = state.name,
-                                        artworkUrl = state.artworkUrl
-                                            ?: shelf.tracks.firstOrNull()?.artworkUrl
-                                            ?: shelf.items.firstOrNull()?.artworkUrl,
-                                    ),
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.suggested_songs),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    stringResource(R.string.suggested_songs_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (suggestionsLoading) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(18.dp),
+                                )
+                            } else {
+                                Text(
+                                    stringResource(R.string.refresh_suggestions),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(onClick = onRefreshSuggestions)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                 )
                             }
                         }
-                        if (shelf.tracks.isNotEmpty()) {
-                            VideoStrip(
-                                shelf = shelf,
-                                onPlay = { at -> onPlay(shelf.tracks, at, false) },
-                                onMore = more,
+                    }
+                    itemsIndexed(suggestions, key = { _, track -> "suggested:" + track.uri }, contentType = { _, _ -> "suggestion" }) { index, track ->
+                        // A song like any other: a tap plays it, a swipe queues it
+                        // and a long press opens its menu. Only the button adds it
+                        // here; a tap that added it, as this once did, gave no way
+                        // to hear a suggestion before taking it.
+                        SwipeToQueue(onQueue = { onEnqueue(track) }) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { onPlay(suggestions, index, false) },
+                                    onLongClick = { onTrackMenu(track) },
+                                )
+                                .padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(
+                                url = track.artworkUrl,
+                                title = track.name,
+                                modifier = Modifier.size(46.dp),
+                                corner = 8.dp,
+                                decodeSize = 46.dp,
                             )
-                        } else {
-                            AlbumStrip(
-                                albums = shelf.items,
-                                title = shelf.title,
-                                onOpen = onOpenItem,
-                                onMore = more,
-                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(start = 14.dp),
+                            ) {
+                                Text(
+                                    track.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onAddSuggestion(track) }) {
+                                Icon(
+                                    PhosphorIcons.Bold.Plus,
+                                    contentDescription = stringResource(R.string.add_to_this_playlist),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         }
                     }
                 }
-            }
 
-            if (state.albums.isNotEmpty() && query.isBlank()) {
-                item(contentType = "albums") {
-                    AlbumStrip(
-                        albums = state.albums,
-                        title = stringResource(R.string.albums),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.singles.isNotEmpty() && query.isBlank()) {
-                item(contentType = "singles") {
-                    AlbumStrip(
-                        albums = state.singles,
-                        title = stringResource(R.string.singles_and_eps),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.appearsOn.isNotEmpty() && query.isBlank()) {
-                item(contentType = "appearsOn") {
-                    AlbumStrip(
-                        albums = state.appearsOn,
-                        title = stringResource(R.string.appears_on),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.artistPlaylists.isNotEmpty() && query.isBlank()) {
-                item(contentType = "artistPlaylists") {
-                    AlbumStrip(
-                        albums = state.artistPlaylists,
-                        title = stringResource(R.string.artist_playlists),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            // A long playlist arrives a batch at a time and this is the tail of
-            // it still coming. Deliberately quiet: the list above is already
-            // readable and playable, and a spinner in the middle of the screen
-            // would say otherwise.
-            if (state.loadingMore) {
-                item(contentType = "more") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 18.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Lists like this one, once every song is in: under a list still
+                // filling in, the row would land between its songs.
+                if (!isArtist && state.relatedPlaylists.isNotEmpty() && query.isBlank() &&
+                    !state.loadingMore
+                ) {
+                    item(contentType = "relatedPlaylists") {
+                        AlbumStrip(
+                            albums = state.relatedPlaylists,
+                            title = stringResource(R.string.related_playlists),
+                            onOpen = onOpenItem,
                         )
-                        Text(
-                            stringResource(R.string.more_tracks_coming),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 10.dp),
+                    }
+                }
+
+                // Everything the artist is in, under the songs they are known for.
+                //
+                // The tracks come first because that is what an artist page is
+                // opened for: a shelf of covers above them made the reader scroll
+                // past the artist to reach the artist. Albums, then singles, then
+                // the records that are somebody else's, then what Spotify built
+                // around them — the order is how much of the artist is in each.
+                // The source's own rows, in its order and under its headings.
+                if (query.isBlank()) {
+                    state.shelves.forEachIndexed { index, shelf ->
+                        item(key = "shelf $index ${shelf.title}", contentType = "shelf") {
+                            val more = shelf.moreUri?.let { uri ->
+                                {
+                                    // Named for whose it is, under their picture:
+                                    // "Video" alone, on a blank page, said nothing.
+                                    onOpenItem(
+                                        dev.lelonio.square.data.SearchItem(
+                                            uri = uri,
+                                            title = "${state.name} · ${shelf.title}",
+                                            subtitle = state.name,
+                                            artworkUrl = state.artworkUrl
+                                                ?: shelf.tracks.firstOrNull()?.artworkUrl
+                                                ?: shelf.items.firstOrNull()?.artworkUrl,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (shelf.tracks.isNotEmpty()) {
+                                VideoStrip(
+                                    shelf = shelf,
+                                    onPlay = { at -> onPlay(shelf.tracks, at, false) },
+                                    onMore = more,
+                                )
+                            } else {
+                                AlbumStrip(
+                                    albums = shelf.items,
+                                    title = shelf.title,
+                                    onOpen = onOpenItem,
+                                    onMore = more,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.albums.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "albums") {
+                        AlbumStrip(
+                            albums = state.albums,
+                            title = stringResource(R.string.albums),
+                            onOpen = onOpenItem,
                         )
+                    }
+                }
+
+                if (state.singles.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "singles") {
+                        AlbumStrip(
+                            albums = state.singles,
+                            title = stringResource(R.string.singles_and_eps),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                if (state.appearsOn.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "appearsOn") {
+                        AlbumStrip(
+                            albums = state.appearsOn,
+                            title = stringResource(R.string.appears_on),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                if (state.artistPlaylists.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "artistPlaylists") {
+                        AlbumStrip(
+                            albums = state.artistPlaylists,
+                            title = stringResource(R.string.artist_playlists),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                // A long playlist arrives a batch at a time and this is the tail of
+                // it still coming. Deliberately quiet: the list above is already
+                // readable and playable, and a spinner in the middle of the screen
+                // would say otherwise.
+                if (state.loadingMore) {
+                    item(contentType = "more") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                stringResource(R.string.more_tracks_coming),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1685,7 +1707,11 @@ fun PlaylistScreen(
         // In the page rather than in a popup of its own: the sort button is up
         // by the header, well clear of the bars that would otherwise be drawn
         // over this, so it can be real glass instead of a dark card.
-        GlassChoiceMenu(
+        // Made the first time it is asked for rather than with the page: shut, it
+        // was still part of the page's first frame.
+        var sortAsked by remember { mutableStateOf(false) }
+        if (sortOpen) sortAsked = true
+        if (sortAsked) GlassChoiceMenu(
             visible = sortOpen,
             anchor = sortAnchor,
             trigger = sortTrigger,
@@ -3087,6 +3113,10 @@ private const val TRACK_OUTLINES = 8
 
 /** What the hero shrinks to: a bar, under the status bar's own inset. */
 private val COLLAPSED_BAR_HEIGHT = 56.dp
+
+/** How many rows a growing page is given to a frame, and how many before the rest. */
+private const val ROWS_PER_FRAME = 2
+private const val STAGED_ROWS = 10
 
 /**
  * Tall enough for a record and everything written under it.
