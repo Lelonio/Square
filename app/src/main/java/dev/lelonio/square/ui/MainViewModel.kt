@@ -3064,7 +3064,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val missing = ready.playlists.filter { it.artworkUrl == null || it.artworkUrl.startsWith("content://") }
         if (missing.isEmpty()) return@launch
 
-        missing.forEach { playlist ->
+        // A playlist with no picture of its own is shown by Spotify as its
+        // first covers put together, and only the Web API hands that picture
+        // over: fifty to a request, so asked for all at once, first. Kept from
+        // one start to the next: an account asked too often is refused.
+        val kept = getApplication<SquareApplication>()
+            .getSharedPreferences("square_playlist_pictures", android.content.Context.MODE_PRIVATE)
+        fun show(covers: Map<String, String>) {
+            val current = _state.value as? UiState.Ready ?: return
+            _state.value = current.copy(
+                playlists = current.playlists.map {
+                    val cover = covers[it.uri]
+                    if (cover != null && it.artworkUrl?.startsWith("file:") != true) {
+                        if (missing.any { gap -> gap.uri == it.uri }) it.copy(artworkUrl = cover) else it
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
+        if (before.isNotEmpty()) show(before)
+        val fresh = accountPlaylistCovers()
+        if (fresh.isNotEmpty()) {
+            kept.edit().apply { fresh.forEach { (uri, url) -> putString(uri, url) } }.apply()
+            show(fresh)
+        }
+        val together = before + fresh
+        coverCache.putAll(together)
+
+        missing.filterNot { it.uri in together }.forEach { playlist ->
             val cover = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
             if (cover.isNullOrEmpty()) return@forEach
             coverCache[playlist.uri] = cover
@@ -3078,6 +3107,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
             )
         }
+    }
+
+    /** The picture of each of the account's playlists, as far as the Web API says. */
+    private suspend fun accountPlaylistCovers(): Map<String, String> {
+        if (!container.webApi.isReady) return emptyMap()
+        val found = HashMap<String, String>()
+        var offset = 0
+        do {
+            val page = runCatching { container.api.playlists(offset = offset) }
+                .onFailure { android.util.Log.w(TAG, "no playlist pictures: ${describe(it)}") }
+                .getOrNull() ?: break
+            page.items.forEach { dto -> dto.images.firstOrNull()?.url?.let { found[dto.uri] = it } }
+            offset += page.items.size
+        } while (page.next != null && page.items.isNotEmpty())
+        return found
     }
 
     /** The account's own Spotify id, once the profile has been read. */
