@@ -1484,7 +1484,12 @@ fun PlaylistScreen(
                                     val from = ruleFrom.toPx()
                                     drawRect(
                                         rule,
-                                        topLeft = Offset(from, size.height - 1f),
+                                        // Half way between the two songs: under
+                                        // the row, or level with the pill.
+                                        topLeft = Offset(
+                                            from,
+                                            size.height - 1f - if (tagged) tagTall[0] / 2 else 0,
+                                        ),
                                         size = androidx.compose.ui.geometry.Size(size.width - from - 30.dp.toPx(), 1f),
                                     )
                                 }
@@ -1553,12 +1558,10 @@ fun PlaylistScreen(
                             dragHandle = handle,
                         )
                     }
-                    }
                     // Between this song and the next, what Spotify's Mix does
                     // there: the transition saved with the playlist, or its
-                    // automatic one where none was. An item of its own, so it
-                    // sits under the row rather than over it, and is not part
-                    // of the row's swipe.
+                    // automatic one where none was. Under the row rather than
+                    // over it, and not part of the row's swipe.
                     if (tagged) {
                         // By the pair, not the row number: the page's list
                         // and the playlist the mix was read from need not
@@ -1567,6 +1570,7 @@ fun PlaylistScreen(
                         val transition = state.mix?.transitions
                             ?.firstOrNull { it.from == track.uri && it.to == next }
                         TransitionTag(transition, Modifier.onSizeChanged { tagTall[0] = it.height })
+                    }
                     }
                     }
                     if (reorderable) {
