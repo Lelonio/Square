@@ -90,6 +90,8 @@ fun LiquidSlider(
 
     val trackBackdrop = rememberLayerBackdrop()
     val dispersion = LocalGlassEffectConfig.current.chromaticAberration
+    val appFrozen = LocalGlassFrozen.current
+    val appHeldWhileMoving = LocalGlassHeldWhileMoving.current
 
     BoxWithConstraints(
         modifier.fillMaxWidth(),
@@ -145,7 +147,15 @@ fun LiquidSlider(
             snapshotFlow { latestValue() }
                 .collectLatest { value ->
                     if (dampedDragAnimation.targetValue != value) {
-                        dampedDragAnimation.updateValue(value)
+                        // Playback's own steps snap; a jump (a seek, a new
+                        // song) still springs. See snapValue.
+                        val span = valueRange.endInclusive - valueRange.start
+                        val step = kotlin.math.abs(value - dampedDragAnimation.targetValue)
+                        if (dampedDragAnimation.pressProgress <= 0f && step <= span * 0.02f) {
+                            dampedDragAnimation.snapValue(value)
+                        } else {
+                            dampedDragAnimation.updateValue(value)
+                        }
                     }
                 }
         }
@@ -221,7 +231,10 @@ fun LiquidSlider(
                 .zIndex(1f),
         )
 
-        Box(Modifier.layerBackdrop(trackBackdrop)) {
+        val thumbFrozen = remember(appFrozen, dampedDragAnimation) {
+            { appFrozen() || dampedDragAnimation.pressProgress <= 0f }
+        }
+        Box(Modifier.layerBackdrop(trackBackdrop, frozen = thumbFrozen)) {
             Box(
                 Modifier
                     .clip(ContinuousCapsule())
@@ -337,7 +350,9 @@ fun LiquidSlider(
                             1f - progress
                         }
                         drawRect(Color.White.copy(alpha = resting))
-                    }
+                    },
+                    frozen = thumbFrozen,
+                    heldWhileMoving = appHeldWhileMoving
                 )
                 // Required rather than asked for: a thumb taller than the
                 // slider it sits on keeps its size and overhangs the track.

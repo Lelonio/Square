@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
@@ -56,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.TransformOrigin
@@ -301,12 +303,20 @@ fun BoxScope.GlassChoiceMenu(
     trigger: GlassMenuTrigger? = null,
     /** Upstream's `menuWidth`: 200 unless the rows need more. */
     width: androidx.compose.ui.unit.Dp = CHOICE_MENU_WIDTH,
+    /**
+     * Whether it frosts deeper than the panes around it, as a menu over a list
+     * has to (#132). Off where it opens among panes of its own kind (the
+     * player's), which it should be one glass with.
+     */
+    frosted: Boolean = true,
+    /** Opens above the control, whatever the room below, to leave what is under it in view. */
+    upward: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The morph uses the large multi-shape AGSL program. If this GPU rejected
     // it, retain the prior glass menu rather than leaving choices unpainted.
     if (!LiquidGlassRenderer.enabled) {
-        CompatibleGlassChoiceMenu(visible, anchor, backdrop, onDismiss, content)
+        CompatibleGlassChoiceMenu(visible, anchor, backdrop, onDismiss, upward, content)
         return
     }
     // liquid_glass_widgets' GlassMenu, ported (glass_menu_internal.dart): the
@@ -320,6 +330,11 @@ fun BoxScope.GlassChoiceMenu(
     // will cover, and an area that grew once the rows were measured read it
     // a second time, leaving the glass missing for the frames that took.
     var rowsHeight by remember { mutableIntStateOf(0) }
+    // The finger on the open menu: the highlight under it, and the pull that
+    // moves the pane; see MenuTouch.
+    val touch = rememberMenuTouch()
+    androidx.compose.runtime.SideEffect { touch.accepting = visible }
+    val highlight = menuHighlight()
     val capture = dev.lelonio.square.ui.glass.morph.rememberLiquidGlassCapture()
     val morph = dev.lelonio.square.ui.glass.morph.rememberGlassMorphController(
         visible && rowsHeight > 0 && capture.ready,
@@ -349,8 +364,12 @@ fun BoxScope.GlassChoiceMenu(
     val alignX = if (tx > screenWidth / 2f) 1f else -1f
     val spaceBelow = screenHeight - (ty + th)
     val spaceAbove = ty
-    val alignY = if (spaceBelow < menuHeight && spaceAbove > menuHeight) 1f else -1f
-    val finalDx = -alignX * (menuWidth - tw) / 2f
+    val alignY = if ((upward || spaceBelow < menuHeight) && spaceAbove > menuHeight) 1f else -1f
+    // Against the control's edge, but never past the screen's: from a control
+    // near the middle the menu ran off the side.
+    val menuLeft = (if (alignX > 0f) tx + tw - menuWidth else tx)
+        .coerceIn(MENU_SCREEN_MARGIN, maxOf(MENU_SCREEN_MARGIN, screenWidth - MENU_SCREEN_MARGIN - menuWidth))
+    val finalDx = menuLeft + menuWidth / 2f - (tx + tw / 2f)
     val finalDy = -alignY * (menuHeight - th) / 2f
 
     if (trigger != null) {
@@ -374,7 +393,6 @@ fun BoxScope.GlassChoiceMenu(
     // The area the glass is drawn over: control and menu, with room for the
     // overshoot, the blend and the shadow.
     val margin = MORPH_MARGIN.value
-    val menuLeft = if (alignX > 0f) tx + tw - menuWidth else tx
     val menuTop = if (alignY < 0f) ty else ty + th - menuHeight
     val area = androidx.compose.ui.geometry.Rect(
         left = minOf(tx, menuLeft) - margin,
@@ -395,16 +413,26 @@ fun BoxScope.GlassChoiceMenu(
             menuHeight = menuHeight,
             finalDx = finalDx,
             finalDy = finalDy,
+            pulled = touch.drag / dpr,
+            stretchX = touch.scaleX,
+            stretchY = touch.scaleY,
         )
     }
 
-    // A fresh reading of the page for each opening, taken before its first
-    // frame is drawn.
-    val wasVisible = remember { booleanArrayOf(false) }
-    androidx.compose.runtime.SideEffect {
-        if (visible && !wasVisible[0]) capture.reset()
-        wasVisible[0] = visible
+    // The control's icon rides in the middle of the window on its way out.
+    if (trigger != null) {
+        androidx.compose.runtime.SideEffect {
+            trigger.ride = {
+                if (morph.ejecting && !morph.isClosing) {
+                    val middle = androidx.compose.ui.geometry.Offset(tx - area.left + tw / 2f, ty - area.top + th / 2f)
+                    (frame().body.center - middle) * dpr
+                } else {
+                    null
+                }
+            }
+        }
     }
+
     val darkPage = !dev.lelonio.square.ui.theme.lightPage()
     Box(
         Modifier
@@ -425,18 +453,38 @@ fun BoxScope.GlassChoiceMenu(
                             if (it.frost > 0f) it.copy(blur = maxOf(it.blur, it.frost), frost = 0f) else it
                         }
                     } else {
-                        config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        if (frosted) {
+                            config.toLiquidGlassSettings(blurScale = MENU_BLUR_SCALE, minBlur = MENU_MIN_BLUR)
+                        } else {
+                            config.toLiquidGlassSettings()
+                        }
                     }
                 },
                 darkPage = darkPage,
-            ) { frame().glass },
+            ) { frame().glass }
+            // The film the control wears, on the shape it turns into: without
+            // it the colour jumped as the one handed over to the other.
+            .drawBehind {
+                val film = trigger?.film ?: return@drawBehind
+                if (film == Color.Unspecified) return@drawBehind
+                val current = frame()
+                if (current.film <= 0f) return@drawBehind
+                drawRoundRect(
+                    color = film.copy(alpha = film.alpha * current.film),
+                    topLeft = current.body.topLeft * this.density,
+                    size = current.body.size * this.density,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(current.radius * this.density),
+                )
+            },
     ) {
         // The rows, inside blob B: laid out at the menu's width against its
         // top right, scaled with the container and clipped to it, as
         // upstream's _buildBodyContent and GlassContainer do.
         androidx.compose.runtime.CompositionLocalProvider(
             dev.lelonio.square.ui.theme.LocalInkOverride provides dev.lelonio.square.ui.theme.AppInk,
+            LocalMenuOpen provides visible,
             LocalChoiceRowMorph provides { frame().rows },
+            LocalMenuTouch provides touch,
         ) {
             Column(
                 Modifier
@@ -447,40 +495,45 @@ fun BoxScope.GlassChoiceMenu(
                         )
                         rowsHeight = placeable.height
                         layout(placeable.width, placeable.height) {
-                            // Against the body's corner on the menu's side, as
-                            // upstream's OverflowBox(alignment: _morphAlignment).
-                            fun columnLeft(body: androidx.compose.ui.geometry.Rect) =
-                                if (alignX > 0f) body.right - menuWidth else body.left
-                            fun columnTop(body: androidx.compose.ui.geometry.Rect) =
-                                if (alignY < 0f) body.top else body.bottom - placeable.height / dpr
+                            // Closed and faded out, the rows are not there to
+                            // be tapped, however long the spring still runs.
+                            if (!visible && !frame().rowsPresent) return@layout
+                            // In the middle of the body, and never larger than
+                            // it: laid at full size in a body still growing, the
+                            // words were cut off at its edges.
                             val body = frame().body
+                            val tall = placeable.height / dpr
                             placeable.placeWithLayer(
-                                x = (columnLeft(body) * dpr).roundToInt(),
-                                y = (columnTop(body) * dpr).roundToInt(),
+                                x = ((body.center.x - menuWidth / 2f) * dpr).roundToInt(),
+                                y = ((body.center.y - tall / 2f) * dpr).roundToInt(),
                             ) {
                                 val current = frame()
-                                val left = columnLeft(current.body)
-                                val top = columnTop(current.body)
+                                val fit = minOf(
+                                    current.body.width / menuWidth,
+                                    current.body.height / tall.coerceAtLeast(1f),
+                                    1f,
+                                ).coerceAtLeast(0.01f)
                                 alpha = if (current.rowsPresent) 1f else 0f
-                                // About the body's centre, in the column's own pixels.
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                                    pivotFractionX = (current.body.center.x - left) / menuWidth,
-                                    pivotFractionY = (current.body.center.y - top) * dpr /
-                                        placeable.height.coerceAtLeast(1),
-                                )
-                                scaleX = current.containerScale
-                                scaleY = current.containerScale
+                                scaleX = fit * current.containerScale * touch.scaleX
+                                scaleY = fit * current.containerScale * touch.scaleY
+                                translationX = touch.drag.x
+                                translationY = touch.drag.y
                                 clip = true
+                                // The body, in the column's own size before it
+                                // is scaled.
+                                val width = current.body.width / fit
+                                val height = current.body.height / fit
                                 shape = RoundRectInColumn(
-                                    left = (current.body.left - left) * dpr,
-                                    top = (current.body.top - top) * dpr,
-                                    width = current.body.width * dpr,
-                                    height = current.body.height * dpr,
-                                    radius = current.radius * dpr,
+                                    left = (menuWidth - width) / 2f * dpr,
+                                    top = (tall - height) / 2f * dpr,
+                                    width = width * dpr,
+                                    height = height * dpr,
+                                    radius = current.radius / fit * dpr,
                                 )
                             }
                         }
                     }
+                    .then(with(touch) { Modifier.menuPane(highlight) })
                     // Upstream's _kBodyVerticalPadding, above and below the rows.
                     .padding(vertical = 12.dp),
                 content = content,
@@ -505,9 +558,15 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
     anchor: IntRect,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
+    upward: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    var menuHeight by remember { mutableIntStateOf(0) }
+    val origin = if (upward) androidx.compose.ui.graphics.TransformOrigin(1f, 1f) else TopEnd
+    val touch = rememberMenuTouch()
+    androidx.compose.runtime.SideEffect { touch.accepting = visible }
+    val highlight = menuHighlight()
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(120)),
@@ -518,13 +577,13 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = scaleIn(tween(180), initialScale = 0.85f, transformOrigin = TopEnd) + fadeIn(tween(120)),
-        exit = scaleOut(tween(130), targetScale = 0.9f, transformOrigin = TopEnd) + fadeOut(tween(110)),
+        enter = scaleIn(tween(180), initialScale = 0.85f, transformOrigin = origin) + fadeIn(tween(120)),
+        exit = scaleOut(tween(130), targetScale = 0.9f, transformOrigin = origin) + fadeOut(tween(110)),
         modifier = Modifier.align(Alignment.TopStart).offset {
             val gap = with(density) { 8.dp.roundToPx() }
             IntOffset(
                 (anchor.right - with(density) { CHOICE_MENU_WIDTH.roundToPx() } + gap).coerceAtLeast(gap),
-                anchor.bottom + gap,
+                if (upward) (anchor.top - gap - menuHeight).coerceAtLeast(gap) else anchor.bottom + gap,
             )
         },
     ) {
@@ -533,6 +592,13 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
         Box(
             Modifier
                 .width(CHOICE_MENU_WIDTH)
+                .onSizeChanged { menuHeight = it.height }
+                .graphicsLayer {
+                    translationX = touch.drag.x
+                    translationY = touch.drag.y
+                    scaleX = touch.scaleX
+                    scaleY = touch.scaleY
+                }
                 .softShadow(shape, elevation = 22.dp, spot = 0.35f)
                 .liquidGlass(
                     config = config,
@@ -547,8 +613,13 @@ private fun BoxScope.CompatibleGlassChoiceMenu(
         ) {
             androidx.compose.runtime.CompositionLocalProvider(
                 dev.lelonio.square.ui.theme.LocalInkOverride provides dev.lelonio.square.ui.theme.AppInk,
+                LocalMenuOpen provides visible,
+                LocalMenuTouch provides touch,
             ) {
-                Column(Modifier.padding(vertical = 4.dp), content = content)
+                Column(
+                    Modifier.then(with(touch) { Modifier.menuPane(highlight) }).padding(vertical = 4.dp),
+                    content = content,
+                )
             }
         }
     }
@@ -567,7 +638,11 @@ class GlassMenuTrigger {
     internal var morph by mutableStateOf<dev.lelonio.square.ui.glass.morph.GlassMorphController?>(null)
     internal var finalDx = 0f
     internal var finalDy = 0f
+    /** Where the icon is carried while the menu comes out, from the control's place in pixels. */
+    internal var ride: (() -> androidx.compose.ui.geometry.Offset?)? = null
     internal var iconScale = 1f
+    /** The film inside the control's glass, where it has one. */
+    internal var film = Color.Unspecified
     internal var iconContent by mutableStateOf<(@Composable () -> Unit)?>(null)
 }
 
@@ -593,6 +668,16 @@ fun Modifier.glassMenuTriggerContent(trigger: GlassMenuTrigger, inMenu: Boolean 
     val raw = morph.value
     val handoff = morph.isClosing && morph.hasHandedOff
     val withGlass = morph.isShowing && !handoff
+    val ride = trigger.ride?.invoke()
+    if (inMenu && withGlass && ride != null) {
+        // At its own size and gone early: grown, or sent on by itself, it
+        // stood outside the glass.
+        val p = raw.coerceIn(0f, 1f)
+        alpha = 1f - smoothFade(p / 0.35f)
+        translationX = ride.x
+        translationY = ride.y
+        return@graphicsLayer
+    }
     alpha = when {
         !withGlass -> if (inMenu) 0f else 1f
         !inMenu -> 0f
@@ -646,6 +731,9 @@ private fun smoothFade(t: Float): Float {
 /** What a row reads while the menu morphs: its opacity and its scale. */
 internal class ChoiceRowMorph(val opacity: Float, val scale: Float)
 
+/** False from the moment a menu is closing: its rows no longer answer. */
+internal val LocalMenuOpen = androidx.compose.runtime.compositionLocalOf { true }
+
 internal val LocalChoiceRowMorph =
     androidx.compose.runtime.compositionLocalOf<() -> ChoiceRowMorph?> { { null } }
 
@@ -657,6 +745,8 @@ private class ChoiceMenuFrame(
     val containerScale: Float,
     val rowsPresent: Boolean,
     val rows: ChoiceRowMorph,
+    /** How much of the control's own film the glass still carries, 0 to 1. */
+    val film: Float,
 )
 
 /** Upstream's GlassMenu geometry for one frame (_buildMorphingOverlay). */
@@ -671,6 +761,10 @@ private fun choiceMenuFrame(
     menuHeight: Float,
     finalDx: Float,
     finalDy: Float,
+    /** Where a finger has pulled the open menu to, and how it is stretched by it. */
+    pulled: androidx.compose.ui.geometry.Offset,
+    stretchX: Float,
+    stretchY: Float,
 ): ChoiceMenuFrame {
     val state = morph.computeState(
         finalDx = finalDx,
@@ -679,8 +773,6 @@ private fun choiceMenuFrame(
     )
     val closing = morph.isClosing
     val clampedValue = morph.value.coerceIn(0f, 1f)
-    // This app's glass is upstream's premium tier.
-    val isPremium = true
 
     val currentHeight = if (state.sizeT < 0f) {
         (th * (1f + state.sizeT * 0.25f)).coerceAtLeast(1f)
@@ -694,7 +786,9 @@ private fun choiceMenuFrame(
     }
 
     val maxRadius = minOf(currentWidth, currentHeight) / 2f
-    val radiusT = dev.lelonio.square.ui.glass.morph.FlutterCurves.easeInExpo(state.sizeT.coerceIn(0f, 1f))
+    // Rounding evenly with the size: turned all at once, early or late, the
+    // corners were a movement of their own.
+    val radiusT = state.sizeT.coerceIn(0f, 1f)
     val currentRadius = lerp(maxRadius, CHOICE_MENU_RADIUS, radiusT)
 
     val effectiveDx: Float
@@ -710,15 +804,45 @@ private fun choiceMenuFrame(
             (finalDy * (state.pathT - state.sizeT)).coerceIn(-maxAnchorDrift, maxAnchorDrift)
     }
 
+    // Opening from rest, the window comes out of the control as in MenuEject;
+    // closing is upstream's way, as before.
+    val out = if (!closing && morph.ejecting) {
+        dev.lelonio.square.ui.glass.morph.menuEject(
+            t = morph.openSeconds,
+            source = androidx.compose.ui.geometry.Rect(tx, ty, tx + tw, ty + th),
+            target = androidx.compose.ui.geometry.Rect(
+                left = tx + tw / 2f + finalDx - menuWidth / 2f,
+                top = ty + th / 2f + finalDy - menuHeight / 2f,
+                right = tx + tw / 2f + finalDx + menuWidth / 2f,
+                bottom = ty + th / 2f + finalDy + menuHeight / 2f,
+            ),
+            targetRadius = CHOICE_MENU_RADIUS,
+        )
+    } else {
+        null
+    }
+
     val bodyLeft = tx + tw / 2f + effectiveDx - currentWidth / 2f
     val bodyTop = ty + th / 2f + effectiveDy - currentHeight / 2f
-    val body = androidx.compose.ui.geometry.Rect(bodyLeft, bodyTop, bodyLeft + currentWidth, bodyTop + currentHeight)
+    val body = out?.body
+        ?: androidx.compose.ui.geometry.Rect(bodyLeft, bodyTop, bodyLeft + currentWidth, bodyTop + currentHeight)
+    val radius = out?.radius ?: currentRadius
+
+    // The glass gives to the pull; the rows are moved with it by their layer.
+    val given = androidx.compose.ui.geometry.Rect(
+        left = body.center.x + pulled.x - body.width * stretchX / 2f,
+        top = body.center.y + pulled.y - body.height * stretchY / 2f,
+        right = body.center.x + pulled.x + body.width * stretchX / 2f,
+        bottom = body.center.y + pulled.y + body.height * stretchY / 2f,
+    )
 
     val shapes = buildList {
         // Blob A, the control's ghost: pushed by the closing bounce, scaled
         // about its centre. Its radius is the control's own, unscaled, as
         // upstream's shape keeps it; the shader clamps it to the size.
-        if (!closing || isPremium) {
+        // One shape on the way out of the control and on the way back: a ghost
+        // of the control beside it read as two.
+        if (out == null && !closing) {
             val cx = tx + state.pushDx + tw / 2f
             val cy = ty + state.pushDy + th / 2f
             val w = tw * state.anchorScale
@@ -732,12 +856,12 @@ private fun choiceMenuFrame(
             )
         }
         // Blob B, the menu body; a sub-pixel body registers nothing.
-        if (currentWidth >= 1f && currentHeight >= 1f) {
+        if (body.width >= 1f && body.height >= 1f) {
             add(
                 dev.lelonio.square.ui.glass.morph.LiquidShape(
                     type = dev.lelonio.square.ui.glass.morph.LiquidShapeType.RoundedRectangle,
-                    bounds = body,
-                    cornerRadius = currentRadius,
+                    bounds = given,
+                    cornerRadius = radius,
                 ),
             )
         }
@@ -759,14 +883,15 @@ private fun choiceMenuFrame(
     return ChoiceMenuFrame(
         glass = dev.lelonio.square.ui.glass.morph.LiquidGlassFrame(
             shapes = shapes,
-            blend = state.blend,
+            blend = if (out != null || closing) 0f else state.blend,
             opacity = overlayOpacity,
         ),
         body = body,
-        radius = currentRadius,
+        radius = radius,
         containerScale = state.containerScale,
         rowsPresent = rowsPresent && overlayOpacity > 0f,
         rows = ChoiceRowMorph(itemOpacity, itemScale),
+        film = if (overlayOpacity > 0f) 1f - smoothFade(state.sizeT / 0.7f) else 0f,
     )
 }
 
@@ -896,7 +1021,8 @@ fun GlassChoiceItem(
         Modifier
             .choiceRowMorph(morph)
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .menuRow(enabled = true, choose = onClick)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(start = 16.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -928,6 +1054,15 @@ fun GlassChoiceItem(
  * turned down, this is a light frost; turned up, the page behind it goes.
  */
 private const val MENU_BLUR_SCALE = 2f
+
+/** The light under the finger, on either side of the app. */
+@Composable
+private fun menuHighlight(): Color = GlassInk.copy(
+    alpha = if (dev.lelonio.square.ui.theme.lightPage()) 0.12f else 0.2f,
+)
+
+/** What a menu keeps clear of the screen's sides: the pages' own margin, so that it ends where their cards do. */
+private const val MENU_SCREEN_MARGIN = 20f
 
 /** Upstream's GlassMenu default width: 200 logical pixels. */
 val CHOICE_MENU_WIDTH = 200.dp

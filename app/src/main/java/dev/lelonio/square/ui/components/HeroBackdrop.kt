@@ -1,8 +1,10 @@
 package dev.lelonio.square.ui.components
 
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,9 +166,16 @@ fun HeroBackdrop(
     // loading at full size.
     val context = LocalContext.current
     val extended = extendPicture && !fadeToPage
-    val art by produceState<ArtSet?>(null, artworkUrl, zoom, extended) {
+    // A page growing out of a cover starts on that cover; see PageMorph.
+    val from = dev.lelonio.square.ui.LocalPageCover.current
+    val art by produceState<ArtSet?>(
+        from?.let { ArtSet(it, null, null, zoom) },
+        artworkUrl,
+        zoom,
+        extended,
+    ) {
         if (artworkUrl == null) {
-            value = null
+            if (from == null) value = null
             return@produceState
         }
         val started = android.os.SystemClock.elapsedRealtime()
@@ -182,11 +191,11 @@ fun HeroBackdrop(
         val large = spotifyLargeUrl(artworkUrl)
         val sharper = large != artworkUrl && !dev.lelonio.square.playback.OfflineMode.active.value
         val sharp = if (sharper) loadArt(context, large, COVER_PX) else null
-        val cover = sharp ?: loadArt(context, artworkUrl, COVER_PX)
+        val cover = (sharp ?: loadArt(context, artworkUrl, COVER_PX))?.let { onGpu(it) }
         val loaded = if (sharp != null) large else artworkUrl
         val coverAt = android.os.SystemClock.elapsedRealtime()
-        value = if (cover == null) {
-            null
+        val loadedArt = if (cover == null) {
+            value.takeIf { from != null }
         } else {
             coroutineScope {
                 val edge = async { if (extended) loadArt(context, loaded, EXTENSION_PX) else null }
@@ -194,6 +203,13 @@ fun HeroBackdrop(
                 ArtSet(cover, edge.await(), blur.await(), zoom)
             }
         }
+        // Wait for PageMorph to finish zooming before starting the 450ms cover
+        // crossfade so the hardware layer cache isn't invalidated mid-animation.
+        if (from != null && dev.lelonio.square.ui.PageMorph.moving()) {
+            androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
+                .first { !it }
+        }
+        value = loadedArt
         android.util.Log.i(
             "SquareArt",
             "hero: cover in ${coverAt - started} ms, copies in " +
@@ -265,7 +281,7 @@ fun HeroBackdrop(
                     },
                 ),
         ) {
-        CoverFill(art = art, modifier = Modifier.fillMaxSize())
+        CoverFill(art = art, instant = from != null, modifier = Modifier.fillMaxSize())
 
         // The moving cover over the still one, which stays underneath as what is
         // shown until the first frame arrives.
@@ -288,7 +304,7 @@ fun HeroBackdrop(
         if (artworkUrl != null) {
             Crossfade(
                 targetState = art,
-                animationSpec = tween(SWAP_MS),
+                animationSpec = tween(if (from != null) 160 else SWAP_MS),
                 label = "coverBlur",
                 modifier = Modifier.fillMaxSize(),
             ) { shown ->
@@ -516,10 +532,14 @@ private val HeroBlur = BlurTransformation(radius = 10, passes = 2)
  * Cross-faded on a change of song, so a new cover arrives the way it did.
  */
 @Composable
-private fun CoverFill(art: ArtSet?, modifier: Modifier = Modifier) {
+private fun CoverFill(
+    art: ArtSet?,
+    instant: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     Crossfade(
         targetState = art,
-        animationSpec = tween(SWAP_MS),
+        animationSpec = if (instant) snap() else tween(SWAP_MS),
         label = "cover",
         modifier = modifier,
     ) { shown ->
@@ -558,6 +578,25 @@ private suspend fun loadArt(
         .build()
     val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
     return (result as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()
+}
+
+/**
+ * The cover, already on the GPU.
+ *
+ * Decoded as an ordinary bitmap, a 1600-pixel cover was sent to the GPU by the
+ * render thread the first time it was drawn: a frame of 180 ms on a
+ * mid-range phone, in the middle of the page opening. A hardware copy is
+ * sent here instead, on the loader's thread. Only for the cover itself,
+ * which is only ever drawn; the copies read back pixel by pixel stay as they
+ * are.
+ */
+private suspend fun onGpu(cover: ImageBitmap): ImageBitmap {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return cover
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        runCatching {
+            cover.asAndroidBitmap().copy(android.graphics.Bitmap.Config.HARDWARE, false)?.asImageBitmap()
+        }.getOrNull()
+    } ?: cover
 }
 
 /**

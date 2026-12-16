@@ -87,15 +87,31 @@ object SpicyLyrics {
         val lines = when (json.optString("Type")) {
             "Syllable" -> json.optJSONArray("Content").objects().mapNotNull { vocal ->
                 val lead = vocal.optJSONObject("Lead") ?: return@mapNotNull null
-                syllableLine(lead)
+                val opposite = vocal.optBoolean("OppositeAligned", false)
+                val bgLines = vocal.optJSONArray("Background").objects().mapNotNull { bg ->
+                    syllableLine(bg, isBackground = true, isOppositeAligned = opposite)
+                }
+                syllableLine(lead, isBackground = false, isOppositeAligned = opposite, backgroundLines = bgLines)
             }
             "Line" -> json.optJSONArray("Content").objects().mapNotNull { line ->
                 val text = line.optString("Text").trim()
                 if (text.isEmpty()) return@mapNotNull null
+                val start = seconds(line, "StartTime")
+                val end = seconds(line, "EndTime")
+                val estWords = if (start != null && end != null && end > start) {
+                    LyricifyParser.estimateWordTimings(text, start, end)
+                } else {
+                    emptyList()
+                }
                 LyricLine(
-                    startTimeMs = seconds(line, "StartTime"),
+                    startTimeMs = start,
+                    endTimeMs = end,
                     text = text,
+                    words = estWords,
                     translation = line.optString("TranslatedText").takeIf { it.isNotBlank() },
+                    isEstimatedWords = estWords.isNotEmpty(),
+                    isBackground = LyricifyParser.isParenthesisBackgroundText(text),
+                    isOppositeAligned = line.optBoolean("OppositeAligned", false),
                 )
             }
             "Static" -> json.optJSONArray("Lines").objects().mapNotNull { line ->
@@ -112,7 +128,12 @@ object SpicyLyrics {
      * A sung line from its syllables: the text with a space after each one that
      * ends a word, and one timed piece per syllable, as TTML gives them.
      */
-    private fun syllableLine(lead: JSONObject): LyricLine? {
+    private fun syllableLine(
+        lead: JSONObject,
+        isBackground: Boolean = false,
+        isOppositeAligned: Boolean = false,
+        backgroundLines: List<LyricLine> = emptyList(),
+    ): LyricLine? {
         val syllables = lead.optJSONArray("Syllables").objects()
         if (syllables.isEmpty()) return null
         val text = StringBuilder()
@@ -126,11 +147,18 @@ object SpicyLyrics {
         }
         val line = text.toString().replace(SPACES, " ").trim()
         if (line.isEmpty()) return null
+        val startMs = seconds(lead, "StartTime") ?: words.firstOrNull()?.startMs
+        val endMs = seconds(lead, "EndTime") ?: words.maxOfOrNull { it.endMs }
         return LyricLine(
-            startTimeMs = seconds(lead, "StartTime") ?: words.firstOrNull()?.startMs,
+            startTimeMs = startMs,
+            endTimeMs = endMs,
             text = line,
             words = words,
             translation = lead.optString("TranslatedText").takeIf { it.isNotBlank() },
+            isSyllablePrecise = words.isNotEmpty(),
+            isBackground = isBackground || LyricifyParser.isParenthesisBackgroundText(line),
+            backgroundLines = backgroundLines,
+            isOppositeAligned = isOppositeAligned,
         )
     }
 

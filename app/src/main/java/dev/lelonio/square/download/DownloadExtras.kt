@@ -53,6 +53,9 @@ object DownloadExtras {
      */
     private const val ART = "apple4"
 
+    /** The most a kept moving cover's variant may stream at; see keepMotion. */
+    private const val MOTION_MAX_BANDWIDTH = 4_500_000L
+
     private var root: File? = null
 
     /** Whether a track is downloaded, and therefore worth keeping extras for. */
@@ -121,12 +124,89 @@ object DownloadExtras {
      * name on each of them. Both urls may be absent — the answer is filed all
      * the same, and its presence is what says this song has been asked about.
      */
-    fun rememberArt(trackUri: String, heroUrl: String?, coverUrl: String?) {
+    fun rememberArt(trackUri: String, heroUrl: String?, coverUrl: String?, motionUrl: String? = null) {
         val answer = JSONObject()
             .put("hero", heroUrl.orEmpty())
             .put("cover", coverUrl.orEmpty())
+            .put("motion", motionUrl.orEmpty())
         remember(ART, trackUri, answer.toString())
     }
+
+    /**
+     * The moving cover filed for a track: its playlist's url, blank where the
+     * record has none, and null where it was never asked about (an answer
+     * filed before moving covers were kept).
+     */
+    fun motion(trackUri: String): String? {
+        val raw = recall(ART, trackUri) ?: return null
+        val answer = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        return if (answer.has("motion")) answer.optString("motion") else null
+    }
+
+    /**
+     * Keeps a moving cover, filed under its playlist's url (see [fileOf] with
+     * "video").
+     *
+     * Apple serves one as HLS, and each of its variants is a single
+     * fragmented MP4 read in byte ranges: the whole of that one file is a
+     * video that plays as it is. The variant taken is the sharpest in H.264
+     * at no more than about four megabits, a few megabytes for a loop of a
+     * few seconds, sharp enough for the width of a phone.
+     */
+    suspend fun keepMotion(playlistUrl: String): File? = withContext(Dispatchers.IO) {
+        if (playlistUrl.isBlank()) return@withContext null
+        val target = fileFor("video", playlistUrl) ?: return@withContext null
+        if (target.exists() && target.length() > 0) return@withContext target
+        runCatching {
+            val master = fetchText(playlistUrl) ?: return@runCatching null
+            val variant = pickVariant(playlistUrl, master) ?: return@runCatching null
+            val media = fetchText(variant) ?: return@runCatching null
+            val file = singleFileOf(variant, media) ?: return@runCatching null
+            val kept = keep(file, "video") ?: return@runCatching null
+            target.parentFile?.mkdirs()
+            if (kept.renameTo(target)) target else null
+        }.getOrNull()
+    }
+
+    private fun fetchText(url: String): String? {
+        val request = okhttp3.Request.Builder().url(url).build()
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null else response.body?.string()
+        }
+    }
+
+    /** The H.264 variant of [master] to keep, as an absolute url. */
+    private fun pickVariant(base: String, master: String): String? {
+        class Variant(val url: String, val bandwidth: Long, val height: Int)
+        val lines = master.lines()
+        val variants = lines.mapIndexedNotNull { index, line ->
+            if (!line.startsWith("#EXT-X-STREAM-INF:")) return@mapIndexedNotNull null
+            if ("avc1" !in line) return@mapIndexedNotNull null
+            val url = lines.drop(index + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                ?: return@mapIndexedNotNull null
+            val bandwidth = Regex("""(?<![-A-Z])BANDWIDTH=(\d+)""").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val height = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            Variant(resolve(base, url.trim()), bandwidth, height)
+        }
+        val fitting = variants.filter { it.bandwidth in 1..MOTION_MAX_BANDWIDTH }
+        return (fitting.maxWithOrNull(compareBy<Variant>({ it.height }, { -it.bandwidth }))
+            ?: variants.minByOrNull { it.bandwidth })?.url
+    }
+
+    /**
+     * The one file a variant's segments are all ranges of, or null when they
+     * are separate files, which cannot be kept as one.
+     */
+    private fun singleFileOf(base: String, media: String): String? {
+        val init = Regex("""#EXT-X-MAP:URI="([^"]+)"""").find(media)?.groupValues?.get(1)
+        val segments = media.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.distinct()
+        val files = (listOfNotNull(init) + segments).distinct()
+        if (files.size != 1) return null
+        return resolve(base, files.single())
+    }
+
+    private fun resolve(base: String, ref: String): String =
+        runCatching { java.net.URI(base).resolve(ref).toString() }.getOrDefault(ref)
 
     /** The tall picture and the sleeve kept for a track, either of them null. */
     fun art(trackUri: String): Pair<String?, String?>? {

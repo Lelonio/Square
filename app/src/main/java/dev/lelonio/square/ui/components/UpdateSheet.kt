@@ -76,6 +76,13 @@ fun UpdateSheet(
     onDismiss: () -> Unit,
     backdrop: Backdrop,
     visible: Boolean,
+    /** Why the last try did not install, said in place of starting another; null when it did not fail. */
+    failure: String? = null,
+    /**
+     * Set when the way out is a fresh install from the releases page rather
+     * than another try here; the main button opens it.
+     */
+    onOpenReleases: (() -> Unit)? = null,
 ) {
     // Upstream's GlassSheet. Not to be put away by a tap beside it or a drag
     // while a download is running, since there would be nothing to come back
@@ -136,11 +143,22 @@ fun UpdateSheet(
                             modifier = Modifier.padding(top = 10.dp),
                         )
                     } else {
+                        failure?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = GlassInk,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                            )
+                        }
                         SheetButtons(
                             cancel = onDismiss,
                             cancelLabel = stringResource(R.string.later),
-                            confirmLabel = stringResource(R.string.update_now),
-                            confirm = onInstall,
+                            confirmLabel = stringResource(
+                                if (onOpenReleases != null) R.string.update_open_releases else R.string.update_now,
+                            ),
+                            confirm = onOpenReleases ?: onInstall,
                         )
                     }
     }

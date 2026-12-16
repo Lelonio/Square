@@ -208,10 +208,14 @@ fun LiquidBottomTabs(
                     } else {
                         gestureState.indexAtDown.fastCoerceIn(0, tabsCount - 1)
                     }
-                    if (!gestureState.dragged && targetIndex == currentIndex) {
-                        onTabSelected(targetIndex)
-                    }
+                    // LOCAL CHANGE: the release itself is the selection, and it
+                    // is reported even on the tab that is already selected.
+                    //
+                    // On a screen that is not a tab — a playlist, the settings,
+                    // search — the bar still shows one of them as selected, and
+                    // that is exactly the tab you press to get back to it.
                     currentIndex = targetIndex
+                    onTabSelected(targetIndex)
                     animateToValue(targetIndex.toFloat())
                     animationScope.launch {
                         offsetAnimation.animateTo(
@@ -253,12 +257,20 @@ fun LiquidBottomTabs(
                     currentIndex = index
                 }
         }
+        // LOCAL CHANGE: only the hand selects a tab; a change from outside
+        // only moves the indicator.
+        //
+        // Upstream reported every change of `currentIndex`, and the caller's own
+        // index is one of those changes. Tapping two tabs quickly sent the
+        // navigation to A and then B; A arrived, the bar reported A again, B
+        // arrived, the bar reported B again, and the two echoes chased each
+        // other for ever: an endless swing of the indicator and a bar that had
+        // to be force-closed. A drag or press reports itself in onDragStopped.
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { currentIndex }
                 .drop(1)
                 .collectLatest { index ->
                     dampedDragAnimation.animateToValue(index.toFloat())
-                    onTabSelected(index)
                 }
         }
 

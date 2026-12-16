@@ -1,5 +1,10 @@
 package dev.lelonio.square.ui.home
 
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.lelonio.square.ui.pageFade
+import dev.lelonio.square.ui.LocalPageArea
+import dev.lelonio.square.ui.PageArea
+import dev.lelonio.square.ui.PageCard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -114,6 +120,12 @@ private enum class Feed(@StringRes val label: Int, val chip: dev.lelonio.square.
      * and episodes come from a home of their own, asked for when the chip is.
      */
     PODCASTS(R.string.podcasts, null),
+    /**
+     * The year's Wrapped, as Spotify's app has it under its chip: the stories
+     * up top, then the account's Wrapped playlist and Spotify's hub for the
+     * year. Only while there is a Wrapped to show.
+     */
+    WRAPPED(R.string.wrapped_chip, null),
 }
 
 /**
@@ -187,6 +199,10 @@ fun HomeScreen(
     podcastShelves: List<dev.lelonio.square.data.HomeShelf> = emptyList(),
     podcastsLoading: Boolean = false,
     onWantPodcasts: () -> Unit = {},
+    /** Spotify's Wrapped hub, for the chip of it; asked for with [onWantWrapped]. */
+    wrappedShelves: List<dev.lelonio.square.data.HomeShelf> = emptyList(),
+    wrappedLoading: Boolean = false,
+    onWantWrapped: () -> Unit = {},
     /** An episode tile: played, not opened. */
     onPlayEpisode: (CatalogPlaylist, String) -> Unit = { _, _ -> },
 ) {
@@ -254,14 +270,38 @@ fun HomeScreen(
             // Only the chips that have something under them, and none at all
             // when Spotify's home did not answer: the page is then this app's
             // own sections, which is one view with nothing to filter.
-            val chips = remember(shelves) {
-                listOf(Feed.ALL) + Feed.entries.filter { entry ->
+            // The year's Wrapped, read once from Spotify; its chip shows only
+            // once it has come back with something.
+            val wrapped = dev.lelonio.square.data.SpotifyWrapped.stories
+                .collectAsStateWithLifecycle().value.orEmpty()
+            val chips = remember(shelves, wrapped.isNotEmpty()) {
+                // Right after "All", where Spotify's app puts its own.
+                listOf(Feed.ALL) + listOfNotNull(Feed.WRAPPED.takeIf { wrapped.isNotEmpty() }) + Feed.entries.filter { entry ->
                     entry.chip != null &&
                         shelves.any { dev.lelonio.square.data.TabContents.chipOf(it) == entry.chip }
                 } + listOfNotNull(Feed.PODCASTS.takeIf { shelves.isNotEmpty() })
             }
             val filter = chips.firstOrNull { it.name == filterName } ?: Feed.ALL
-            LaunchedEffect(filter) { if (filter == Feed.PODCASTS) onWantPodcasts() }
+            var wrappedOpen by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                // The engine's token comes a moment after the home does on a
+                // cold start; asked for too early, it is not there yet.
+                repeat(30) {
+                    if (dev.lelonio.square.data.SpotifyWrapped.stories.value != null) return@LaunchedEffect
+                    val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        dev.lelonio.square.nativecore.NativeBridge.accessToken()
+                    }
+                    if (token != null) {
+                        dev.lelonio.square.data.SpotifyWrapped.load(token)
+                        return@LaunchedEffect
+                    }
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+            LaunchedEffect(filter) {
+                if (filter == Feed.PODCASTS) onWantPodcasts()
+                if (filter == Feed.WRAPPED) onWantWrapped()
+            }
             // Read once here rather than inside the rows: the label travels
             // with the play so the player can say where the song came from,
             // and that is a plain string by the time it leaves this screen.
@@ -340,6 +380,26 @@ fun HomeScreen(
                     friends = friends,
                     onOpenFriends = onOpenFriends,
                 )
+                if (wrappedOpen) {
+                    WrappedStories(
+                        stories = wrapped,
+                        onPlay = { song ->
+                            onPlayFeed(
+                                listOf(
+                                    CatalogTrack(
+                                        uri = song.uri,
+                                        name = song.name,
+                                        artist = song.artist,
+                                        artworkUrl = song.cover,
+                                    ),
+                                ),
+                                0,
+                                "Wrapped",
+                            )
+                        },
+                        onDismiss = { wrappedOpen = false },
+                    )
+                }
 
                 AnimatedContent(
                     targetState = filter,
@@ -377,6 +437,7 @@ fun HomeScreen(
                         // cutting them off square. DstIn needs a layer of its
                         // own, or the mask would erase the page behind the list
                         // as well.
+                        .pageFade { if (collapse > 0.01f) FADE_FRACTION * collapse else 0f }
                         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                         .drawWithContent {
                             drawContent()
@@ -423,15 +484,26 @@ fun HomeScreen(
                 // placeholder the page arrived in two halves and shifted under
                 // whatever was being read.
                 run {
+                    // The Wrapped's own door, above its shelves.
+                    if (filter == Feed.WRAPPED && wrapped.isNotEmpty()) {
+                        item(key = "wrapped-hero") {
+                            WrappedHero(
+                                background = wrapped.first().background,
+                                onOpen = { wrappedOpen = true },
+                            )
+                        }
+                    }
                     val visible = when (filter) {
                         Feed.ALL -> shelves
                         Feed.PODCASTS -> podcastShelves
+                        Feed.WRAPPED -> wrappedShelves
                         else -> shelves.filter { dev.lelonio.square.data.TabContents.chipOf(it) == filter.chip }
                     }
                     // Their outline while they come, and a fade as they land
                     // rather than the rows appearing in one frame.
                     if (visible.isEmpty() &&
-                        ((shelvesLoading && filter == Feed.ALL) || (podcastsLoading && filter == Feed.PODCASTS))
+                        ((shelvesLoading && filter == Feed.ALL) || (podcastsLoading && filter == Feed.PODCASTS) ||
+                            (wrappedLoading && filter == Feed.WRAPPED))
                     ) {
                         items(SHELF_OUTLINES, key = { "shelf-outline-$it" }, contentType = { "skeleton" }) {
                             Box(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(200))) {
@@ -520,7 +592,7 @@ fun HomeScreen(
                     // looked at, so each release gets the width of the page and
                     // the cover carries it.
                     items(
-                        feed.newReleases.take(FEED_SIZE),
+                        feed.newReleases.distinctBy { it.uri }.take(FEED_SIZE),
                         key = { it.uri },
                         contentType = { "releases" },
                     ) { item ->
@@ -817,20 +889,156 @@ private fun Header(
 }
 
 @Composable
-private fun FilterRow(selected: Feed, chips: List<Feed>, backdrop: Backdrop, onSelect: (Feed) -> Unit) {
+private fun FilterRow(
+    selected: Feed,
+    chips: List<Feed>,
+    backdrop: Backdrop,
+    onSelect: (Feed) -> Unit,
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(chips, key = { it.name }) { entry ->
-            dev.lelonio.square.ui.components.FilterChip(
-                backdrop = backdrop,
-                label = stringResource(entry.label),
-                selected = entry == selected,
-                onClick = { onSelect(entry) },
+            if (entry == Feed.WRAPPED) {
+                WrappedChip(backdrop, selected = entry == selected) { onSelect(entry) }
+            } else {
+                dev.lelonio.square.ui.components.FilterChip(
+                    backdrop = backdrop,
+                    label = stringResource(entry.label),
+                    selected = entry == selected,
+                    onClick = { onSelect(entry) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The way into the year's Wrapped: a chip lit from inside by the same moving
+ * light as the play button of a mix, so it reads as an occasion rather than
+ * one more filter.
+ */
+@Composable
+private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Unit) {
+    // The page's ink, as the other chips: white on a light page was lost
+    // against the aurora's pale light.
+    val light = dev.lelonio.square.ui.theme.lightPage()
+    val ink = if (light) Color.Black else Color.White
+    dev.lelonio.square.ui.glass.LiquidButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        interactionScale = 1.03f,
+        stretch = 0.3f,
+        contentHeight = 33.dp,
+        contentPadding = 0.dp,
+    ) {
+        Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
+            // Static aurora on the Home filter chip: animating inside pageBackdrop
+            // re-recorded the full screen and every glass shader at 120fps at idle.
+            dev.lelonio.square.ui.player.MixAurora(
+                Modifier.matchParentSize(),
+                shape = dev.lelonio.square.ui.glass.shapes.ContinuousCapsule,
+                animated = false,
+            )
+            // Chosen, it is lit as the other chips are, over its light.
+            if (selected) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(ink.copy(alpha = if (light) 0.1f else 0.22f), dev.lelonio.square.ui.glass.shapes.ContinuousCapsule),
+                )
+            }
+            Text(
+                stringResource(R.string.wrapped_chip),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = ink.copy(alpha = 0.9f),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 14.dp),
             )
         }
+    }
+}
+
+/**
+ * The door to the stories at the top of the Wrapped chip, as Spotify's app
+ * has it: the intro's own animation behind the year's title and a button.
+ */
+@Composable
+private fun WrappedHero(background: dev.lelonio.square.data.SpotifyWrapped.Animation?, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val year = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+    Box(
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .fillMaxWidth()
+            .height(220.dp)
+            .clip(shape)
+            .background(Color(0xFF121212)),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Spotify's own banner, layer on layer; the intro's animation if it
+        // does not come.
+        var layers by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(Unit) {
+            layers = dev.lelonio.square.data.SpotifyWrapped.banner.all { wrappedLoaded(it) }
+        }
+        // The intro's light, squeezed into the frame; Spotify's grain and
+        // moving edge over it.
+        background?.let { WrappedBackground(it, Modifier.matchParentSize(), squeeze = true) }
+        if (layers == true) {
+            dev.lelonio.square.data.SpotifyWrapped.banner.forEach {
+                WrappedBackground(it, Modifier.matchParentSize(), squeeze = true)
+            }
+        }
+        // A shade behind the words, which sit right on the brightest light.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.35f), Color.Transparent),
+                    ),
+                ),
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                stringResource(R.string.wrapped_title, year),
+                color = Color(0xFFB9BAFF),
+                fontSize = 28.sp,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 16f),
+                ),
+                fontFamily = wrappedFont(800, 150),
+                fontWeight = FontWeight(800),
+            )
+            Text(
+                stringResource(R.string.wrapped_subtitle),
+                color = Color.White,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 12f),
+                ),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Text(
+                stringResource(R.string.wrapped_go),
+                color = Color.Black,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .padding(top = 22.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            )
+        }
+        // The whole banner is the button. On top of everything: the
+        // animation under it is a view of its own that keeps the touches it
+        // gets, so a press handled underneath never arrived.
+        Box(Modifier.matchParentSize().pressable(onOpen, pressedScale = 0.98f))
     }
 }
 
@@ -844,70 +1052,77 @@ private fun FilterRow(selected: Feed, chips: List<Feed>, backdrop: Backdrop, onS
  */
 @Composable
 private fun FeedCard(item: SearchItem, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
     val shape = RoundedCornerShape(28.dp)
-    Box(
-        Modifier
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .fillMaxWidth()
-            .softShadow(shape, elevation = 26.dp, spot = 0.55f)
-            .clip(shape)
-            .pressable(onClick, pressedScale = 0.98f),
-    ) {
-        // The same cover twice, and that is the point.
-        //
-        // Spotify serves album art at 640px and no larger, so a cover stretched
-        // across a 1080px-wide card is upscaled by nearly two and looks soft —
-        // which is exactly the "low quality covers" this replaced. The
-        // background is allowed to be soft, so it takes the full width; the copy
-        // that has to be sharp is drawn well under its native size.
-        //
-        // Softened by decoding it tiny and letting the upscale blur it, rather
-        // than by `Modifier.blur`. That modifier renders into a layer of its own
-        // which is not bound by this box's clip, so it painted a hard black
-        // rectangle past the card's rounded corners and up into the header.
-        Artwork(
-            url = item.artworkUrl,
-            title = item.title,
-            modifier = Modifier.matchParentSize(),
-            corner = 0.dp,
-            decodeSize = 24.dp,
-        )
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.42f)))
-
-        Column(
+    PageCard { card ->
+        Box(
             Modifier
+                .padding(horizontal = 20.dp, vertical = 8.dp)
                 .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .softShadow(shape, elevation = 26.dp, spot = 0.55f)
+                .clip(shape)
+                .then(card)
+                .pressable(onClick, pressedScale = 0.98f),
         ) {
-            Artwork(
-                url = item.artworkUrl,
-                title = item.title,
-                modifier = Modifier
-                    .size(COVER_SIZE)
-                    .softShadow(RoundedCornerShape(18.dp), elevation = 24.dp, spot = 0.5f),
-                corner = 18.dp,
-                decodeSize = COVER_SIZE,
-            )
-            Text(
-                item.title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 18.dp),
-            )
-            if (item.subtitle.isNotBlank()) {
-                Text(
-                    item.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.76f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp),
+            // The same cover twice, and that is the point.
+            //
+            // Spotify serves album art at 640px and no larger, so a cover stretched
+            // across a 1080px-wide card is upscaled by nearly two and looks soft —
+            // which is exactly the "low quality covers" this replaced. The
+            // background is allowed to be soft, so it takes the full width; the copy
+            // that has to be sharp is drawn well under its native size.
+            //
+            // Softened by decoding it tiny and letting the upscale blur it, rather
+            // than by `Modifier.blur`. That modifier renders into a layer of its own
+            // which is not bound by this box's clip, so it painted a hard black
+            // rectangle past the card's rounded corners and up into the header.
+            val behind = remember { PageArea() }
+            CompositionLocalProvider(LocalPageArea provides behind) {
+                Artwork(
+                    url = item.artworkUrl,
+                    title = item.title,
+                    modifier = Modifier.matchParentSize(),
+                    corner = 0.dp,
+                    decodeSize = 24.dp,
                 )
+            }
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.42f)))
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Artwork(
+                    url = item.artworkUrl,
+                    title = item.title,
+                    modifier = Modifier
+                        .size(COVER_SIZE)
+                        .softShadow(RoundedCornerShape(18.dp), elevation = 24.dp, spot = 0.5f),
+                    corner = 18.dp,
+                    decodeSize = COVER_SIZE,
+                )
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 18.dp),
+                )
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        item.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.76f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
             }
         }
     }
@@ -924,96 +1139,106 @@ private const val ARTIST_COLUMNS = 3
  */
 @Composable
 private fun ArtistCell(artist: SearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.pressable(onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Artwork(
-            url = artist.artworkUrl,
-            title = artist.title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .softShadow(CircleShape, elevation = 14.dp),
-            corner = 200.dp,
-            decodeSize = 160.dp,
-        )
-        Text(
-            artist.title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 10.dp),
-        )
+    PageCard { card ->
+        Column(
+            modifier.then(card).pressable(onClick),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Artwork(
+                url = artist.artworkUrl,
+                title = artist.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .softShadow(CircleShape, elevation = 14.dp),
+                corner = 200.dp,
+                decodeSize = 160.dp,
+            )
+            Text(
+                artist.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
     }
 }
 
 /** Round, because that is how every music app has drawn an artist for a decade. */
 @Composable
 private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(110.dp)
-            .pressable(onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Artwork(
-            url = artist.artworkUrl,
-            title = artist.title,
-            modifier = Modifier
-                .size(110.dp)
-                .softShadow(CircleShape, elevation = 14.dp),
-            corner = 55.dp,
-            decodeSize = 110.dp,
-        )
-        Text(
-            artist.title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 10.dp),
-        )
+    dev.lelonio.square.ui.perf.PrefetchPageTint(artist.uri, artist.title)
+    PageCard { card ->
+        Column(
+            Modifier
+                .width(110.dp)
+                .then(card)
+                .pressable(onClick),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Artwork(
+                url = artist.artworkUrl,
+                title = artist.title,
+                modifier = Modifier
+                    .size(110.dp)
+                    .softShadow(CircleShape, elevation = 14.dp),
+                corner = 55.dp,
+                decodeSize = 110.dp,
+            )
+            Text(
+                artist.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
     // A portrait among covers: the one shape difference a shelf of people
     // needs, and the reason an artist row reads as people at a glance.
     val corner = if (playlist.isArtist) 76.dp else 20.dp
-    Column(
-        Modifier
-            .width(152.dp)
-            .pressable(onClick),
-    ) {
-        Artwork(
-            url = playlist.artworkUrl,
-            title = playlist.name,
-            modifier = Modifier
-                .size(152.dp)
-                .softShadow(RoundedCornerShape(corner), elevation = 18.dp),
-            corner = corner,
-        )
-        Text(
-            playlist.name,
-            style = MaterialTheme.typography.titleMedium,
-            // One line where there is something written under it, or the two
-            // together push the next shelf off its own baseline.
-            maxLines = if (playlist.subtitle == null) 2 else 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
-        )
-        playlist.subtitle?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = InkDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+    PageCard { card ->
+        Column(
+            Modifier
+                .width(152.dp)
+                .then(card)
+                .pressable(onClick),
+        ) {
+            Artwork(
+                url = playlist.artworkUrl,
+                title = playlist.name,
+                modifier = Modifier
+                    .size(152.dp)
+                    .softShadow(RoundedCornerShape(corner), elevation = 18.dp),
+                corner = corner,
             )
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                // One line where there is something written under it, or the two
+                // together push the next shelf off its own baseline.
+                maxLines = if (playlist.subtitle == null) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            )
+            playlist.subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                )
+            }
         }
     }
 }
@@ -1130,34 +1355,38 @@ private fun TrackRow(tracks: List<CatalogTrack>, onPlay: (Int) -> Unit) {
 /** An album or a playlist in a carousel: square art, name, who it is by. */
 @Composable
 private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(152.dp)
-            .pressable(onClick),
-    ) {
-        Artwork(
-            url = item.artworkUrl,
-            title = item.title,
-            modifier = Modifier
-                .size(152.dp)
-                .softShadow(RoundedCornerShape(20.dp), elevation = 18.dp),
-            corner = 20.dp,
-        )
-        Text(
-            item.title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
-        )
-        Text(
-            item.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = InkDim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp),
-        )
+    dev.lelonio.square.ui.perf.PrefetchPageTint(item.uri, item.title)
+    PageCard { card ->
+        Column(
+            Modifier
+                .width(152.dp)
+                .then(card)
+                .pressable(onClick),
+        ) {
+            Artwork(
+                url = item.artworkUrl,
+                title = item.title,
+                modifier = Modifier
+                    .size(152.dp)
+                    .softShadow(RoundedCornerShape(20.dp), elevation = 18.dp),
+                corner = 20.dp,
+            )
+            Text(
+                item.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            )
+            Text(
+                item.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            )
+        }
     }
 }
 
@@ -1172,7 +1401,9 @@ private fun <T> Carousel(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(top = 14.dp),
     ) {
-        items(items, key = key) { item(it) }
+        // Spotify can send the same playlist twice in a shelf, and a lazy row
+        // throws on a repeated key: the app crashed at every start.
+        items(items.distinctBy(key), key = key) { item(it) }
     }
 }
 
@@ -1399,6 +1630,7 @@ private fun YouTubeHome(
             // the mask needs a layer of its own.
             modifier = Modifier
                 .fillMaxSize()
+                .pageFade { FADE_FRACTION }
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
@@ -1470,7 +1702,7 @@ private fun YouTubeHome(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpenPlaylist(entry) }
                         }
                     }
@@ -1582,7 +1814,7 @@ fun SourceRowsPage(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(top = 14.dp),
                     ) {
-                        items(row.items, key = { it.uri }) { entry ->
+                        items(row.items.distinctBy { it.uri }, key = { it.uri }) { entry ->
                             PlaylistTile(entry) { onOpen(entry) }
                         }
                     }

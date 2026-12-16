@@ -318,6 +318,25 @@ class Updater(context: Context) {
         _state.value = State.Idle
     }
 
+    private val _confirm = kotlinx.coroutines.flow.MutableStateFlow<Intent?>(null)
+
+    /**
+     * The installer's confirmation, waiting for the app's window to show it.
+     *
+     * Only a window in front may start it: started from the installer's
+     * broadcast it was dropped as a start from the background (#229).
+     */
+    val confirm: kotlinx.coroutines.flow.StateFlow<Intent?> = _confirm
+
+    fun askToConfirm(intent: Intent) {
+        _confirm.value = intent
+    }
+
+    /** Called once the window has started [confirm]. */
+    fun confirmShown() {
+        _confirm.value = null
+    }
+
     /** What was last sent to the installer, to offer again if it did not go in. */
     private var lastOffered: State.Available? = null
 
@@ -334,6 +353,20 @@ class Updater(context: Context) {
         _state.value = lastOffered ?: State.Idle
     }
 
+    /**
+     * The installer refused the update for a reason that trying again would
+     * not change.
+     *
+     * Not offered again, which is what made #229 a loop: an installed copy
+     * signed differently from the releases is refused every time, and each
+     * refusal put the same offer back, to be downloaded and refused again,
+     * with nothing on screen to say why.
+     */
+    fun installFailed(reason: String) {
+        if (_state.value !is State.Installing) return
+        _state.value = State.Failed(reason)
+    }
+
     companion object {
         private const val TAG = "Updater"
 
@@ -341,6 +374,21 @@ class Updater(context: Context) {
 
         /** Told apart from a network failure so the UI can offer the way out. */
         const val REASON_PERMISSION = "permission"
+
+        /**
+         * The installed copy is signed differently from the release, so
+         * Android will not install one over the other. The only way out is to
+         * uninstall once and install from [RELEASES_URL].
+         */
+        const val REASON_SIGNED_DIFFERENTLY = "signed-differently"
+
+        /** Not enough room on the phone to install it. */
+        const val REASON_STORAGE = "storage"
+
+        /** Refused by the installer for any other reason. */
+        const val REASON_INSTALL = "install"
+
+        const val RELEASES_URL = "https://github.com/$REPO/releases/latest"
 
         /**
          * Compares two dotted versions numerically.

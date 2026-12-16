@@ -51,13 +51,60 @@ class AudioFocusController(
         .setOnAudioFocusChangeListener(::onFocusChange)
         .build()
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** The focus still elsewhere after the grace: stopped, to resume on its return. */
+    private val pauseAfterGrace = Runnable {
+        android.util.Log.i("SquareFocus", "focus still away: paused")
+        pausedByFocusLoss = true
+        onPause()
+        // After the pause, so the music does not come back up before it stops.
+        onDuck(false)
+    }
+
+    private fun inCall(): Boolean = when (audioManager.mode) {
+        AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+        AudioManager.MODE_CALL_SCREENING -> true
+        else -> false
+    }
+
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
             // A deliberate disconnect: do not resume when focus comes back.
             pausedByFocusLoss = false
+            android.util.Log.i("SquareFocus", "headphones gone: paused")
+            noisyAt = System.currentTimeMillis()
             onPause()
         }
+    }
+
+    /** When the headphones last went, for [headphonesBack]; 0 when not waiting. */
+    private var noisyAt = 0L
+
+    /**
+     * Headphones that come back a moment after they went play on. Bluetooth
+     * earphones drop off for a few seconds now and then, more with the screen
+     * off and the phone in a pocket, and the music stayed paused on their
+     * return, as if the listener had taken them off.
+     */
+    private val headphonesBack = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+            val at = noisyAt
+            if (at == 0L || !holdsFocus) return
+            if (System.currentTimeMillis() - at > HEADPHONES_BACK_MS) {
+                noisyAt = 0L
+                return
+            }
+            if (added.none { it.isSink && it.type in HEADPHONES }) return
+            noisyAt = 0L
+            android.util.Log.i("SquareFocus", "headphones back: playing on")
+            onResume()
+        }
+    }
+
+    init {
+        audioManager.registerAudioDeviceCallback(headphonesBack, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
     /**
@@ -80,16 +127,21 @@ class AudioFocusController(
 
     /** Release focus when playback stops or the user pauses. */
     fun abandonFocus() {
+        main.removeCallbacks(pauseAfterGrace)
         if (!holdsFocus) return
         audioManager.abandonAudioFocusRequest(request)
         holdsFocus = false
         pausedByFocusLoss = false
+        noisyAt = 0L
         unregisterNoisyReceiver()
     }
 
     private fun onFocusChange(change: Int) {
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
+                // A notification that asked for the whole output and gave it
+                // back inside the grace below: the music was only lowered.
+                main.removeCallbacks(pauseAfterGrace)
                 onDuck(false)
                 if (pausedByFocusLoss) {
                     pausedByFocusLoss = false
@@ -100,6 +152,7 @@ class AudioFocusController(
             // Someone took the output for good — a different player started.
             // Give up focus entirely rather than waiting for a return.
             AudioManager.AUDIOFOCUS_LOSS -> {
+                main.removeCallbacks(pauseAfterGrace)
                 // Unless the listener has said not to. The focus is gone either
                 // way, so it is let go of; the next play asks for it again.
                 if (pauseOnLoss()) {
@@ -112,9 +165,25 @@ class AudioFocusController(
             }
 
             // A call, or another app that will hand focus back.
+            //
+            // Many apps ask for the whole output just to play a notification
+            // sound (WhatsApp, the system's own sounds on some phones), and
+            // the music stopped dead under every one of them, the chime at
+            // full volume in its place. Spotify's app lowers the music for
+            // those instead: so does this, and stops only if the focus has not
+            // come back by the time a notification would have finished. A call
+            // or a ringtone stops it at once, as before.
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                pausedByFocusLoss = true
-                onPause()
+                main.removeCallbacks(pauseAfterGrace)
+                if (inCall()) {
+                    android.util.Log.i("SquareFocus", "focus lost to a call: paused")
+                    pausedByFocusLoss = true
+                    onPause()
+                } else {
+                    android.util.Log.i("SquareFocus", "focus lost for a while: lowered")
+                    onDuck(true)
+                    main.postDelayed(pauseAfterGrace, TRANSIENT_GRACE_MS)
+                }
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> onDuck(true)
@@ -139,5 +208,25 @@ class AudioFocusController(
     }
 
     /** Call from the service's onDestroy. */
-    fun release() = abandonFocus()
+    fun release() {
+        abandonFocus()
+        audioManager.unregisterAudioDeviceCallback(headphonesBack)
+    }
+
+    private companion object {
+        /** How soon headphones must come back for the music to play on; see [headphonesBack]. */
+        const val HEADPHONES_BACK_MS = 20_000L
+
+        /** How long a notification has the whole output before the music stops for it. */
+        const val TRANSIENT_GRACE_MS = 1_500L
+
+        val HEADPHONES = setOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+        )
+    }
 }

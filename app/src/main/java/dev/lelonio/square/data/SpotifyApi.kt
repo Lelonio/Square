@@ -1,5 +1,6 @@
 package dev.lelonio.square.data
 
+import kotlinx.serialization.Required
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.MediaType.Companion.toMediaType
@@ -198,15 +199,7 @@ interface SpotifyApi {
         @Query("fields") fields: String = "id,uri,name,images,description",
     ): PlaylistDto
 
-    /**
-     * Every device the account can currently play on.
-     *
-     * The Web API rather than the access point: librespot's Connect state keeps
-     * the cluster — which is exactly this list — inside its own event loop, with
-     * no public accessor, so reading it there would mean patching the crate.
-     *
-     * Needs `user-read-playback-state`.
-     */
+    /** Spotify Connect devices exposed by the Web API. Needs user-read-playback-state. */
     @GET("v1/me/player/devices")
     suspend fun devices(): DevicesDto
 
@@ -225,6 +218,15 @@ interface SpotifyApi {
      */
     @PUT("v1/me/player/play")
     suspend fun play(@Query("device_id") deviceId: String)
+
+    @PUT("v1/me/player/pause")
+    suspend fun pause(@Query("device_id") deviceId: String)
+
+    @POST("v1/me/player/next")
+    suspend fun next(@Query("device_id") deviceId: String)
+
+    @POST("v1/me/player/previous")
+    suspend fun previous(@Query("device_id") deviceId: String)
 
     /** Starts a list of songs on a named device, at one of them and a time. */
     @PUT("v1/me/player/play")
@@ -260,6 +262,17 @@ interface SpotifyApi {
     suspend fun removeFromPlaylist(
         @Path("id") playlistId: String,
         @Body request: RemoveTracksRequestDto,
+    )
+
+    /**
+     * Moves [ReorderRequestDto.rangeLength] items from
+     * [ReorderRequestDto.rangeStart] to before [ReorderRequestDto.insertBefore],
+     * both counted in the list as it was. `/items`, as for the removal.
+     */
+    @PUT("v1/playlists/{id}/items")
+    suspend fun reorderPlaylist(
+        @Path("id") playlistId: String,
+        @Body request: ReorderRequestDto,
     )
 
     /**
@@ -454,6 +467,13 @@ data class PlaylistDetailsDto(
 data class RemoveTracksRequestDto(@SerialName("items") val tracks: List<TrackUriDto>)
 
 @Serializable
+data class ReorderRequestDto(
+    @SerialName("range_start") val rangeStart: Int,
+    @SerialName("insert_before") val insertBefore: Int,
+    @Required @SerialName("range_length") val rangeLength: Int = 1,
+)
+
+@Serializable
 data class TrackUriDto(val uri: String)
 
 @Serializable
@@ -621,7 +641,7 @@ data class TransferRequestDto(
      * Keeps playing after the move. False would transfer *and* pause, which is
      * never what picking a device from a player means.
      */
-    val play: Boolean = true,
+    @Required val play: Boolean = true,
 )
 
 @Serializable

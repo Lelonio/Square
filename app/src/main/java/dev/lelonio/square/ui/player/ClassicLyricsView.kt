@@ -60,7 +60,7 @@ fun ClassicLyricsView(
 ) {
     val listState = remember(lyrics) { LazyListState() }
     // Read as a derived value, so only a change of line recomposes the list.
-    val activeLine by remember(lyrics) {
+    val activeLine by remember(lyrics, positionMs) {
         derivedStateOf {
             if (!lyrics.synced) -1
             else lyrics.lines.indexOfLast { (it.startTimeMs ?: 0L) <= positionMs.value }
@@ -154,11 +154,13 @@ fun ClassicLyricsView(
 private fun wordRanges(line: LyricLine): List<IntRange?> {
     var cursor = 0
     return line.words.map { word ->
-        val at = line.text.indexOf(word.text, cursor)
+        val token = word.text.trimEnd()
+        if (token.isEmpty()) return@map null
+        val at = line.text.indexOf(token, cursor)
         if (at < 0) {
             null
         } else {
-            cursor = at + word.text.length
+            cursor = at + token.length
             at until cursor
         }
     }

@@ -91,6 +91,7 @@ class DownloadService : android.app.Service() {
         watcher = scope.launch {
             container.downloadQueue.status.collectLatest { status ->
                 if (!status.running) {
+                    if (container.downloadQueue.stoppedForAccount) notifyRefused()
                     stop()
                     return@collectLatest
                 }
@@ -121,6 +122,10 @@ class DownloadService : android.app.Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        // The progress one goes with the service, whatever ended it: one left
+        // behind sat in the shade for good, "Finishing covers and lyrics" over
+        // a queue that was no longer running.
+        getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         super.onDestroy()
     }
 
@@ -142,10 +147,35 @@ class DownloadService : android.app.Service() {
     }
 
     private fun notify(status: DownloadQueue.Status) {
+        // Out of the foreground the service is on its way out, and a post now
+        // would outlive it.
+        if (!foreground) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         // Posting is allowed to fail: without the notification permission there
         // is no notification, and the download is none the worse for it.
         runCatching { manager.notify(NOTIFICATION_ID, build(status)) }
+    }
+
+    /**
+     * Why the downloads stopped, left in the shade after the progress one goes.
+     *
+     * Spotify refuses this account the keys a download needs (see
+     * DownloadQueue.stoppedForAccount). Without this the queue simply ended, and
+     * the songs sat at 0% with nothing saying why.
+     */
+    private fun notifyRefused() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val text = getString(R.string.download_refused_account)
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.download_refused_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .build()
+        runCatching { manager.notify(REFUSED_NOTIFICATION_ID, notification) }
     }
 
     private fun build(status: DownloadQueue.Status): Notification {
@@ -212,6 +242,7 @@ class DownloadService : android.app.Service() {
     companion object {
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
+        private const val REFUSED_NOTIFICATION_ID = 43
         private const val ACTION_STOP = "dev.lelonio.square.action.STOP_DOWNLOADS"
         private const val TAG = "SquareDownloads"
 

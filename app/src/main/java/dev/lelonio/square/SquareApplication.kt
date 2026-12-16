@@ -34,6 +34,9 @@ class SquareApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         // First, so a crash anywhere below is written down; see Report.
         dev.lelonio.square.diagnostics.Report.install(this)
+        // Dev builds only: each composable's name in a system trace, while
+        // one is being recorded (atrace -a dev.lelonio.square).
+        if (BuildConfig.GLASS_FLAGS) traceCompositions()
         // Dev builds only: the glass's switches from adb, e.g.
         //   adb shell am broadcast -a dev.lelonio.square.GLASS --ez frost false
         if (BuildConfig.GLASS_FLAGS) {
@@ -42,7 +45,45 @@ class SquareApplication : Application(), ImageLoaderFactory {
                 object : android.content.BroadcastReceiver() {
                     override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                         if (intent.hasExtra("frost")) glass.setFrost(intent.getBooleanExtra("frost", true))
+                        if (intent.hasExtra("lite")) {
+                            dev.lelonio.square.ui.perf.FrameRate.liteEnabled = intent.getBooleanExtra("lite", false)
+                        }
+                        if (intent.hasExtra("diag")) {
+                            dev.lelonio.square.ui.perf.FrameRate.diag = intent.getStringExtra("diag").orEmpty()
+                        }
+                        if (intent.hasExtra("cache")) {
+                            dev.lelonio.square.ui.perf.FrameRate.cacheLayers = intent.getBooleanExtra("cache", true)
+                        }
+                        if (intent.hasExtra("tscale")) {
+                            dev.lelonio.square.ui.perf.FrameRate.travelScale = intent.getFloatExtra("tscale", 0.5f)
+                        }
+                        if (intent.hasExtra("pics")) {
+                            dev.lelonio.square.ui.perf.FrameRate.pagePicturesEnabled = intent.getBooleanExtra("pics", true)
+                        }
+                        if (intent.hasExtra("keep")) {
+                            dev.lelonio.square.ui.perf.FrameRate.keepPlayer = intent.getBooleanExtra("keep", true)
+                        }
+                        if (intent.hasExtra("aurora")) {
+                            dev.lelonio.square.ui.perf.FrameRate.auroraMoving = intent.getBooleanExtra("aurora", true)
+                        }
+                        if (intent.hasExtra("cachedpane")) {
+                            dev.lelonio.square.ui.perf.FrameRate.cachedMorphPane = intent.getBooleanExtra("cachedpane", true)
+                        }
+                        if (intent.hasExtra("freeze")) {
+                            dev.lelonio.square.ui.perf.FrameRate.freezeAll = intent.getBooleanExtra("freeze", false)
+                        }
+                        // Whether heavy animations hold the screen at 60 Hz; see FrameRate.
+                        if (intent.hasExtra("hold60")) {
+                            dev.lelonio.square.ui.perf.FrameRate.enabled = intent.getBooleanExtra("hold60", true)
+                        }
                         if (intent.hasExtra("ios27")) glass.setIos27(intent.getBooleanExtra("ios27", true))
+                        // TRANSPARENT, BLUR, LIQUID, or "own" for the saved one.
+                        if (intent.hasExtra("style")) {
+                            glass.tryStyle(
+                                dev.lelonio.square.ui.glass.GlassStyle.entries
+                                    .firstOrNull { it.name == intent.getStringExtra("style") },
+                            )
+                        }
                         // As a GPU that refuses the library's shader leaves it,
                         // until the app is started again.
                         if (intent.hasExtra("upstream") && !intent.getBooleanExtra("upstream", true)) {
@@ -77,6 +118,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
         // exist by then and either can announce a default that would be saved
         // over what the listener had set.
         dev.lelonio.square.playback.AudioEffects.load(this)
+        dev.lelonio.square.playback.soloist.ContextSort.init(this)
         dev.lelonio.square.playback.Equalizer.load(this)
 
         // Where the extras live, and which tracks are worth keeping them for.
@@ -234,6 +276,11 @@ class SquareApplication : Application(), ImageLoaderFactory {
         dev.lelonio.square.data.Gateway(pathfinderKeys)
     }
 
+    /** The account's library, gateway first; see [dev.lelonio.square.data.SpotifyLibrary]. */
+    val spotifyLibrary: dev.lelonio.square.data.SpotifyLibrary by lazy {
+        dev.lelonio.square.data.SpotifyLibrary(gateway) { api }
+    }
+
     /** Which stretcher works out speed and pitch. */
     val effectQuality: dev.lelonio.square.data.EffectQualityStore by lazy {
         dev.lelonio.square.data.EffectQualityStore(this)
@@ -319,6 +366,10 @@ class SquareApplication : Application(), ImageLoaderFactory {
         )
     }
 
+    internal val connectWebApi: SpotifyApi by lazy {
+        ApiFactory.create(tokens = webApi.tokens, baseClient = sharedHttpClient)
+    }
+
     /** Checks the project's own releases; there is no store to do it. */
     val updater: dev.lelonio.square.update.Updater by lazy {
         dev.lelonio.square.update.Updater(this)
@@ -353,6 +404,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
     val youtubeBackend: dev.lelonio.square.backend.youtube.YouTubeBackend by lazy {
         // Songs already found for the videos in lists; see SongCounterparts.
         dev.lelonio.square.backend.youtube.SongCounterparts.init(filesDir)
+        dev.lelonio.square.download.YouTubeDownloads.init(filesDir)
         dev.lelonio.square.backend.youtube.YouTubeBackend(youtubeAccount)
     }
 
@@ -368,4 +420,19 @@ class SquareApplication : Application(), ImageLoaderFactory {
             dev.lelonio.square.backend.BackendId.SPOTIFY -> spotifyBackend
             dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC -> youtubeBackend
         }
+}
+
+@OptIn(androidx.compose.runtime.InternalComposeTracingApi::class)
+private fun traceCompositions() {
+    androidx.compose.runtime.Composer.setTracer(
+        object : androidx.compose.runtime.CompositionTracer {
+            override fun isTraceInProgress(): Boolean = android.os.Trace.isEnabled()
+
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+                android.os.Trace.beginSection(info.substringBefore(" (").substringAfterLast('.').take(120))
+            }
+
+            override fun traceEventEnd() = android.os.Trace.endSection()
+        },
+    )
 }

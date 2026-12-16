@@ -76,7 +76,25 @@ class LayerBackdrop internal constructor(
     /** Called by the recording node after a successful record. */
     internal fun contentRecorded() {
         contentVersion++
+        recordingValid = true
     }
+
+    /**
+     * Marks the cached recording stale so the next draw records once even while
+     * frozen, then holds that fresh capture for the rest of the travel.
+     */
+    internal fun invalidateRecording() {
+        recordingValid = false
+    }
+
+    private var recordingValid: Boolean = false
+
+    /**
+     * True once the source has been recorded at least once since the last
+     * invalidation. Freezing before that would leave sampling surfaces replaying
+     * an empty or stale layer.
+     */
+    internal val hasRecording: Boolean get() = contentVersion > 0 && recordingValid
 
     /**
      * Regions declared static THIS generation by [backdropStaticRegion] children,
@@ -102,13 +120,18 @@ class LayerBackdrop internal constructor(
                 region.right >= rect.right && region.bottom >= rect.bottom
         }
 
-    /**
-     * True once the source has been recorded at least once. Freezing before that would
-     * leave sampling surfaces replaying an empty layer.
-     */
-    internal val hasRecording: Boolean get() = contentVersion > 0
-
     private var inverseLayerScope: InverseLayerScope? = null
+
+    /**
+     * LOCAL CHANGE: a still picture of this backdrop, drawn in its place while
+     * set; see dev.lelonio.square.ui.perf.FreezeBackdrop.
+     *
+     * A surface that holds its capture still replays this backdrop's layer by
+     * reference, so anything that changes in it has the renderer make that
+     * surface's whole effect chain again, held or not. A picture is the only
+     * thing a held surface can look at that does not change under it.
+     */
+    var snapshot: androidx.compose.ui.graphics.ImageBitmap? = null
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -130,7 +153,8 @@ class LayerBackdrop internal constructor(
                 }
             translate(-offset.x, -offset.y)
         }) {
-            drawLayer(graphicsLayer)
+            val still = snapshot
+            if (still != null) drawImage(still) else drawLayer(graphicsLayer)
         }
     }
 

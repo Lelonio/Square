@@ -21,7 +21,7 @@ use librespot_playback::{
 };
 use crate::events::{self, EndReason, EventService, Listen};
 use once_cell::sync::OnceCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -450,8 +450,10 @@ pub fn start(
         // back. The pregain is what puts it back — Spotify's own "loud" setting
         // is about three decibels over its normal one, and a couple more brings
         // this level with apps that do no normalisation at all.
-        normalisation: true,
-        normalisation_pregain_db: 5.0,
+        // On, and how much is put back, as the listener sets it; see
+        // [`set_normalisation`]. Five decibels until told otherwise.
+        normalisation: NORMALISATION.load(Ordering::SeqCst),
+        normalisation_pregain_db: PREGAIN_CENTI_DB.load(Ordering::SeqCst) as f64 / 100.0,
         // The limiter, not a flat scale: with five decibels added, the loudest
         // moments of a loud master would otherwise clip.
         normalisation_method: NormalisationMethod::Dynamic,
@@ -955,9 +957,10 @@ fn build_offline_bundle(
         move || Box::new(crate::sink::AndroidSink::new(AudioFormat::S16, generation)),
     );
 
-    // No `Pump::Session`: history is reported over the session, and this one
-    // cannot carry anything. What was heard offline is kept by the app and
-    // sent when there is a connection again.
+    // The session for the history too, although it cannot carry anything:
+    // what is heard offline is kept in the outbox (see `events::outbox`) and
+    // sent when a session with a connection takes its place.
+    let _ = events_tx.send(Pump::Session(session.clone()));
     spawn_event_forwarder(rt, player.clone(), events_tx.clone(), generation);
     SPIRC_LOST.store(false, Ordering::SeqCst);
 
@@ -1038,6 +1041,13 @@ fn spawn_event_forwarder(
                 track_started(&uri_string(track_id));
             }
 
+            // A track loaded again is a new chance at its successor: the same
+            // song twice in a row in the queue, or one played again, would
+            // otherwise never have the track after it warmed up.
+            if let PlayerEvent::Loading { .. } = &event {
+                preloaded = None;
+            }
+
             // Warm up the next track — but not the instant this one starts.
             //
             // Preloading on the first note meant a run of skips fired a burst
@@ -1090,6 +1100,42 @@ pub fn set_quality(bitrate_kbps: i32, crossfade_ms: i32) -> EngineResult<()> {
         engine.recipe.player_config.crossfade_duration_ms = crossfade_ms.max(0) as u32;
     }
     reconnect()
+}
+
+/// Whether loudness normalisation is on, as the listener last set it.
+static NORMALISATION: AtomicBool = AtomicBool::new(true);
+/// The normalisation's pregain, in hundredths of a decibel.
+static PREGAIN_CENTI_DB: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(500);
+
+/// Loudness normalisation on or off, and how many decibels over Spotify's
+/// target it brings songs to. What the next player is built with: fixed for
+/// a player's life, like the crossfade, so a change while one runs is heard
+/// once the caller has it built again (see [`set_quality`]).
+/// Whether the song playing goes on after the account's playback leaves this
+/// device, for the app to fade out: see `librespot_connect::KEEP_SOUNDING`.
+pub fn set_keep_sounding(on: bool) {
+    librespot_connect::KEEP_SOUNDING.store(on, Ordering::SeqCst);
+}
+
+pub fn set_normalisation(on: bool, pregain_db: f64) -> EngineResult<()> {
+    let centi = (pregain_db * 100.0).round() as i32;
+    // Heard at once, by the player running now: see the vendored player's
+    // NORMALISATION_ON.
+    librespot_playback::player::NORMALISATION_ON.store(on, Ordering::SeqCst);
+    librespot_playback::player::NORMALISATION_PREGAIN_CENTI_DB.store(centi, Ordering::SeqCst);
+    let was_on = NORMALISATION.swap(on, Ordering::SeqCst);
+    let was_centi = PREGAIN_CENTI_DB.swap(centi, Ordering::SeqCst);
+    if was_on == on && was_centi == centi {
+        return Ok(());
+    }
+    {
+        let mut guard = ENGINE.lock().map_err(|_| "engine mutex poisoned")?;
+        let Some(engine) = guard.as_mut() else { return Ok(()) };
+        engine.recipe.player_config.normalisation = on;
+        engine.recipe.player_config.normalisation_pregain_db = centi as f64 / 100.0;
+    }
+    log::info!("normalisation {} at {:+.1} dB", if on { "on" } else { "off" }, pregain_db);
+    Ok(())
 }
 
 /// Changes the quality of what is asked for next, without rebuilding anything.
@@ -1555,6 +1601,24 @@ fn spawn_event_pump(
                     PlayerEvent::Unavailable { track_id, .. } => {
                         ("unavailable", uri_string(&track_id), 0)
                     }
+                    // Where a seek actually landed, and where the player says
+                    // it really is when that differs from the clock: the app
+                    // moves its progress bar to these rather than waiting up
+                    // to a second for the next "position".
+                    PlayerEvent::Seeked {
+                        track_id,
+                        position_ms,
+                        ..
+                    } => ("seeked", uri_string(&track_id), position_ms as i64),
+                    PlayerEvent::PositionCorrection {
+                        track_id,
+                        position_ms,
+                        ..
+                    } => (
+                        "position_correction",
+                        uri_string(&track_id),
+                        position_ms as i64,
+                    ),
                     // Connect-protocol and volume events are not surfaced yet.
                     _ => continue,
                 };
@@ -1611,9 +1675,11 @@ struct Playing {
 impl History {
     fn new(session: Session, state_dir: String) -> Self {
         let session_id = session.session_id();
-        let events = EventService::new(session);
-        // Whatever the last run was in the middle of when it went away.
+        let events = EventService::new(session, &state_dir);
+        // Whatever the last run was in the middle of when it went away, and
+        // what could not be sent while there was no connection.
         events::pending::flush(&state_dir, &events);
+        events.flush_outbox();
         History {
             events,
             state_dir,
@@ -1636,7 +1702,9 @@ impl History {
     /// point: the network went away, the music did not.
     fn rebind(&mut self, session: Session) {
         let session_id = session.session_id();
-        self.events = EventService::new(session);
+        self.events = EventService::new(session, &self.state_dir);
+        // A session again: what was heard without one goes now.
+        self.events.flush_outbox();
         self.session_id = if session_id.is_empty() {
             events::random_id()
         } else {
@@ -1920,6 +1988,9 @@ static CONTEXT_URI: Mutex<String> = Mutex::new(String::new());
 /// [`preload_after`].
 static QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Where in [`QUEUE`] playback was last known to be; see [`queue_position`].
+static QUEUE_AT: AtomicUsize = AtomicUsize::new(0);
+
 /// How much of the phone the cached audio may take: 512 MB.
 const AUDIO_CACHE_LIMIT: u64 = 512 * 1024 * 1024;
 
@@ -1966,7 +2037,11 @@ fn sweep_stale_downloads(dir: &str) {
 pub const PREMIUM_REQUIRED: &str = "premium account required";
 
 /// How far into a track its successor is fetched, in milliseconds.
-const PRELOAD_AFTER_MS: u32 = 5_000;
+///
+/// Long enough that a run of skips, each landing on a track for a moment,
+/// asks for no keys on the way past; short enough that a track the listener
+/// stays on has its successor in hand before they think of skipping it.
+const PRELOAD_AFTER_MS: u32 = 1_500;
 
 /// Warms up the track after `uri`, so a skip does not start from nothing.
 ///
@@ -1978,15 +2053,31 @@ const PRELOAD_AFTER_MS: u32 = 5_000;
 fn preload_after(player: &Player, uri: &str) {
     let next = {
         let Ok(queue) = QUEUE.lock() else { return };
-        let Some(position) = queue.iter().position(|item| item == uri) else {
+        let Some(position) = queue_position(&queue, uri) else {
             return;
         };
+        QUEUE_AT.store(position, Ordering::SeqCst);
         queue.get(position + 1).cloned()
     };
     let Some(next) = next else { return };
     if let Ok(parsed) = SpotifyUri::from_uri(&next) {
         player.preload(parsed);
     }
+}
+
+/// Where `uri` is in `queue`, read from where the queue was last known to be.
+///
+/// A track can be in a queue more than once, and the first time it appears is
+/// not necessarily the one playing: taking it was preloading the successor of
+/// an earlier copy. The copy at or after the last known place is the one a
+/// listener moving forward has reached; one before it, the one moved back to.
+fn queue_position(queue: &[String], uri: &str) -> Option<usize> {
+    let from = QUEUE_AT.load(Ordering::SeqCst).min(queue.len());
+    queue[from..]
+        .iter()
+        .position(|item| item == uri)
+        .map(|offset| from + offset)
+        .or_else(|| queue[..from].iter().rposition(|item| item == uri))
 }
 
 pub fn current_context() -> String {
@@ -2021,6 +2112,7 @@ pub fn load_queue(
     }
     if let Ok(mut stored) = QUEUE.lock() {
         *stored = uris.clone();
+        QUEUE_AT.store(index as usize, Ordering::SeqCst);
     }
 
     // Offline there is no Connect device to hand a queue to, so there is no
@@ -2038,6 +2130,27 @@ pub fn load_queue(
     if with_bundle(|e| e.spirc.is_none())? || player_only() {
         log::info!("no usable connect device; loading through the player");
         return local_load(&uris, index, start_playing, position_ms);
+    }
+
+    // A song on the phone starts from the phone, at once, and Connect is
+    // told the same thing straight after.
+    //
+    // Through Connect alone the load is resolved on Spotify's side before the
+    // player is asked: on a connection that is there but carries almost
+    // nothing, a downloaded song waited on the network for seconds it did not
+    // need. So the player is given it first. Connect's own load follows as
+    // always and, when it reaches the player, finds that song already playing:
+    // the player carries on where it is (see `hold_position`) and Connect owns
+    // the queue, the commands and the account's view of it from then on.
+    //
+    // Paused too: the app often loads paused and plays a moment later, and
+    // that play reaches the player directly (see `play`).
+    if crate::downloads::has(&wanted) {
+        if let Ok(parsed) = SpotifyUri::from_uri(&wanted) {
+            log::info!("{wanted} is on the phone; starting it before Connect has it");
+            librespot_playback::player::hold_position(&parsed, position_ms);
+            let _ = with_bundle(|e| e.player.load(parsed, start_playing, position_ms));
+        }
     }
 
     let options = LoadRequestOptions {
@@ -2363,7 +2476,28 @@ pub fn seek(position_ms: u32) -> EngineResult<()> {
     if player_only() {
         return with_bundle(|e| e.player.seek(position_ms));
     }
-    with_bundle(|e| e.spirc()?.set_position_ms(position_ms))?.map_err(|e| format!("seek failed: {e}"))
+    // The player first, as for play and pause, and the Connect task told
+    // afterwards that it has been done.
+    //
+    // Through the task alone, a seek waited for whatever the task was busy
+    // with — a state update on a slow line, most often — and the listener
+    // dragged the bar, let go, and went on hearing the old place. Spirc is
+    // told with `player_seeked` rather than `set_position_ms` so it updates
+    // the account without seeking a second time, which would throw away the
+    // audio just fetched for the new place. When a load or a skip is still
+    // waiting in the task, the player is not on the track this seek is meant
+    // for, and the task is left to do the seek itself once it gets there.
+    with_bundle(|e| {
+        let spirc = e.spirc()?;
+        match spirc.direct_seek_ticket() {
+            Some(ticket) => {
+                e.player.seek(position_ms);
+                spirc.player_seeked(position_ms, ticket)
+            }
+            None => spirc.set_position_ms(position_ms),
+        }
+    })?
+    .map_err(|e| format!("seek failed: {e}"))
 }
 
 // Skipping is a Spirc command like the rest, and it was the one left out of
@@ -2544,6 +2678,7 @@ pub fn set_queue_order(uris: Vec<String>, index: u32) -> EngineResult<()> {
 
     if let Ok(mut stored) = QUEUE.lock() {
         *stored = uris;
+        QUEUE_AT.store(at, Ordering::SeqCst);
     }
 
     with_bundle(|e| e.spirc()?.set_queue_tracks(prev, next))?

@@ -50,6 +50,16 @@ class PreferencesStore(context: Context) {
             .putBoolean("track_direction:$uri", value).apply()
     }
 
+    private val _pagesFromCover = MutableStateFlow(prefs.getBoolean("pages_from_cover", true))
+
+    /** Whether a record's page grows out of the cover tapped; see PageMorph. */
+    val pagesFromCover = _pagesFromCover.asStateFlow()
+
+    fun setPagesFromCover(value: Boolean) {
+        _pagesFromCover.value = value
+        prefs.edit().putBoolean("pages_from_cover", value).apply()
+    }
+
     private val _showConnectedDevice = MutableStateFlow(prefs.getBoolean("show_connected_device", true))
     val showConnectedDevice = _showConnectedDevice.asStateFlow()
 
@@ -140,6 +150,69 @@ class PreferencesStore(context: Context) {
     fun setLyricsStyle(value: LyricsStyle) {
         _lyricsStyle.value = value
         prefs.edit().putString(KEY_LYRICS_STYLE, value.name).apply()
+    }
+
+    /** How animated lyrics synchronize: per-syllable letters, per-word, or whole-line. */
+    enum class LyricsSyncMode { SYLLABLE, WORD, LINE }
+
+    private val _lyricsSyncMode = MutableStateFlow(
+        LyricsSyncMode.entries.firstOrNull { it.name == prefs.getString(KEY_LYRICS_SYNC_MODE, null) }
+            ?: LyricsSyncMode.SYLLABLE,
+    )
+    val lyricsSyncMode: StateFlow<LyricsSyncMode> = _lyricsSyncMode.asStateFlow()
+
+    fun setLyricsSyncMode(value: LyricsSyncMode) {
+        _lyricsSyncMode.value = value
+        prefs.edit().putString(KEY_LYRICS_SYNC_MODE, value.name).apply()
+    }
+
+    private val _lyricsMultiActive = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_MULTI_ACTIVE, true))
+    val lyricsMultiActive: StateFlow<Boolean> = _lyricsMultiActive.asStateFlow()
+
+    fun setLyricsMultiActive(value: Boolean) {
+        _lyricsMultiActive.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_MULTI_ACTIVE, value).apply()
+    }
+
+    private val _lyricsInactiveBlur = MutableStateFlow(prefs.getFloat(KEY_LYRICS_INACTIVE_BLUR, 6.0f))
+    val lyricsInactiveBlur: StateFlow<Float> = _lyricsInactiveBlur.asStateFlow()
+
+    private val _lyricsGlowIntensity = MutableStateFlow(prefs.getFloat(KEY_LYRICS_GLOW_INTENSITY, 1.0f))
+    val lyricsGlowIntensity: StateFlow<Float> = _lyricsGlowIntensity.asStateFlow()
+
+    private val _lyricsGlowRadius = MutableStateFlow(prefs.getFloat(KEY_LYRICS_GLOW_RADIUS, 1.0f))
+    val lyricsGlowRadius: StateFlow<Float> = _lyricsGlowRadius.asStateFlow()
+
+    private val _lyricsJumpStrength = MutableStateFlow(prefs.getFloat(KEY_LYRICS_JUMP_STRENGTH, 1.0f))
+    val lyricsJumpStrength: StateFlow<Float> = _lyricsJumpStrength.asStateFlow()
+
+    private val _lyricsSize = MutableStateFlow(prefs.getFloat(KEY_LYRICS_SIZE, 1.0f))
+    val lyricsSize: StateFlow<Float> = _lyricsSize.asStateFlow()
+
+    fun setLyricsVisuals(
+        inactiveBlur: Float = _lyricsInactiveBlur.value,
+        glowIntensity: Float = _lyricsGlowIntensity.value,
+        glowRadius: Float = _lyricsGlowRadius.value,
+        jumpStrength: Float = _lyricsJumpStrength.value,
+        lyricsSize: Float = _lyricsSize.value,
+    ) {
+        val blur = inactiveBlur.coerceIn(0f, 16f)
+        val glow = glowIntensity.coerceIn(0f, 2.5f)
+        val radius = glowRadius.coerceIn(0f, 3.0f)
+        val jump = jumpStrength.coerceIn(0f, 2.5f)
+        val size = lyricsSize.coerceIn(0.5f, 1.5f)
+        _lyricsInactiveBlur.value = blur
+        _lyricsGlowIntensity.value = glow
+        _lyricsGlowRadius.value = radius
+        _lyricsJumpStrength.value = jump
+        _lyricsSize.value = size
+        prefs.edit()
+            .putFloat(KEY_LYRICS_INACTIVE_BLUR, blur)
+            .putFloat(KEY_LYRICS_GLOW_INTENSITY, glow)
+            .putFloat(KEY_LYRICS_GLOW_RADIUS, radius)
+            .putFloat(KEY_LYRICS_JUMP_STRENGTH, jump)
+            .putFloat(KEY_LYRICS_SIZE, size)
+            .apply()
     }
 
     /** How YouTube Music's sound is chosen; see [youtubeQuality]. */
@@ -298,6 +371,20 @@ class PreferencesStore(context: Context) {
     fun setKeepPlayingOnClose(value: Boolean) {
         _keepPlayingOnClose.value = value
         prefs.edit().putBoolean(KEY_KEEP_PLAYING, value).apply()
+    }
+
+    private val _normalisationDb = MutableStateFlow(prefs.getInt(KEY_NORMALISATION_DB, Normalisation.DEFAULT_DB))
+
+    /**
+     * How loud songs are brought to: decibels over Spotify's own target
+     * (-14 LUFS), the same on both engines, or [Normalisation.OFF] for each
+     * song as it was mastered, one loud and the next quiet.
+     */
+    val normalisationDb: StateFlow<Int> = _normalisationDb.asStateFlow()
+
+    fun setNormalisationDb(value: Int) {
+        _normalisationDb.value = value
+        prefs.edit().putInt(KEY_NORMALISATION_DB, value).apply()
     }
 
     private val _pauseForOtherApps = MutableStateFlow(prefs.getBoolean(KEY_PAUSE_FOR_OTHER_APPS, true))
@@ -493,6 +580,13 @@ class PreferencesStore(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_YOUTUBE_QUALITY = "youtube_quality"
         const val KEY_LYRICS_STYLE = "lyrics_style"
+        const val KEY_LYRICS_SYNC_MODE = "lyrics_sync_mode"
+        const val KEY_LYRICS_MULTI_ACTIVE = "lyrics_multi_active"
+        const val KEY_LYRICS_INACTIVE_BLUR = "lyrics_inactive_blur"
+        const val KEY_LYRICS_GLOW_INTENSITY = "lyrics_glow_intensity"
+        const val KEY_LYRICS_GLOW_RADIUS = "lyrics_glow_radius"
+        const val KEY_LYRICS_JUMP_STRENGTH = "lyrics_jump_strength"
+        const val KEY_LYRICS_SIZE = "lyrics_size_v2"
         const val KEY_PURE_BLACK = "pure_black"
         const val KEY_SERIF_ARTIST_NAMES = "serif_artist_names"
         const val KEY_LYRICS_FOLDER = "lyrics_folder"
@@ -501,6 +595,7 @@ class PreferencesStore(context: Context) {
         const val KEY_PREFERRED_LYRICS = "preferred_lyrics_source"
         const val KEY_KEEP_PLAYING = "keep_playing_on_close"
         const val KEY_PAUSE_FOR_OTHER_APPS = "pause_for_other_apps"
+        const val KEY_NORMALISATION_DB = "normalisation_db"
         const val KEY_SPONSOR_BLOCK = "sponsor_block"
         const val KEY_AUTOPLAY_INFINITE = "autoplay_infinite"
         const val KEY_SPOTIFY_DJ = "spotify_dj"
@@ -524,3 +619,15 @@ class PreferencesStore(context: Context) {
  * the song somebody just chose is not kept waiting for it.
  */
 const val SKIP_FADE_MS = 1_000
+
+/** The normalisation amounts; see PreferencesStore.normalisationDb. */
+object Normalisation {
+    /** No normalisation. */
+    const val OFF = -100
+
+    /** Five over Spotify's target: what librespot always played at. */
+    const val DEFAULT_DB = 5
+
+    /** The amounts offered: off, quiet, Spotify's normal, loud, louder. */
+    val STEPS = listOf(OFF, -5, 0, 3, 5)
+}

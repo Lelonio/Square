@@ -40,13 +40,33 @@ import kotlin.concurrent.thread
 object SoloistEngine {
     private const val TAG = "Soloist"
 
-    /** The position Soloist reported, and the moment it was true. */
+    /** Spotify's name for smart shuffle, in the options' modes. */
+    private const val SMART_SHUFFLE_MODE = "RECOMMENDATION"
+
+    /** How long a run started for refused plays is given to sign in before another; see [play]. */
+    private const val RESTART_PATIENCE_MS = 30_000L
+
+    /** How long a new run is given for Spotify to know its device; see [play]. */
+    private const val REGISTER_GRACE_MS = 30_000L
+
+    /**
+     * The position Soloist reported, and the moment it was true. A [speed] of
+     * nothing is a place held still (paused): [now] stays on it.
+     */
     data class Anchor(val positionMs: Long, val atMs: Long, val speed: Double) {
         /**
          * The music gone out when this was taken (later, for a song still
          * behind the one heard); not part of what makes two the same.
+         *
+         * Soloist's moment is read on this phone's clock, as its own is, but
+         * kept to the last few seconds: a moment ahead of the clock (a clock
+         * set meanwhile) or older than what the history holds read the music
+         * at the wrong place, and the time jumped by as much.
          */
-        var audioAtMs: Double = SoloistAudio.playedAt(atMs)
+        @Volatile
+        var audioAtMs: Double = SoloistAudio.playedAt(
+            atMs.coerceIn(System.currentTimeMillis() - ANCHOR_PAST_MS, System.currentTimeMillis()),
+        )
 
         /**
          * Where the song is now: as far on from [positionMs] as the music that
@@ -59,10 +79,42 @@ object SoloistEngine {
          */
         fun now(): Long {
             if (speed == 0.0) return positionMs
-            val gone = SoloistAudio.playedMs() - audioAtMs
+            val gone = SoloistAudio.audiblePlayedMs() - audioAtMs
             return positionMs + gone.coerceAtLeast(0.0).toLong()
         }
+
+        /** Held where the music is now: a pause, the music clock kept to go on from. */
+        internal fun held(): Anchor =
+            if (speed == 0.0) this
+            else Anchor(now(), System.currentTimeMillis(), 0.0).also { it.audioAtMs = SoloistAudio.audiblePlayedMs() }
+
+        /**
+         * Let go on from where it was held, on the music gone out since it was:
+         * whatever the track took in while paused is heard first after it, and
+         * counted.
+         */
+        internal fun running(): Anchor =
+            if (speed != 0.0) this
+            else Anchor(positionMs, System.currentTimeMillis(), 1.0).also { it.audioAtMs = audioAtMs }
     }
+
+    /** How far back a moment of Soloist's is read on the music; see [Anchor.audioAtMs]. */
+    private const val ANCHOR_PAST_MS = 8_000L
+
+    /**
+     * Below this, a new song's place as Soloist first gives it is its start:
+     * Soloist counts the old song's dissolve played meanwhile as the new one's.
+     */
+    private const val SONG_START_MS = 2_000L
+
+    /** How long after its start a dissolve's 'N' may still say where a song began. */
+    private const val DISSOLVE_WINDOW_MS = 15_000L
+
+    /** How long a song keeps looking for where it began; see [audioBegan]. */
+    private const val SONG_WINDOW_MS = 30_000L
+
+    /** A play's song found by its uri alone, not its place; see playContext. */
+    private const val BY_URI = -2
 
     /** A song as Soloist describes it, with what the player shows of it. */
     data class Song(
@@ -91,6 +143,8 @@ object SoloistEngine {
         val durationMs: Long = 0,
         val anchor: Anchor? = null,
         val shuffle: Boolean = false,
+        /** Smart shuffle: Spotify's recommendations mixed into the shuffled context. */
+        val smartShuffle: Boolean = false,
         val repeat: String = "off",
         /** Bumped on every track_changed, so the same URI twice is still news. */
         val trackSerial: Int = 0,
@@ -99,9 +153,159 @@ object SoloistEngine {
         /** Soloist's queue: what played, newest first, and what comes, next first. */
         val previous: List<QueueEntry> = emptyList(),
         val upcoming: List<QueueEntry> = emptyList(),
+        /** The song [anchor] is a place in; a song's first word is taken whatever came before it. */
+        val anchorUri: String? = null,
+        /**
+         * Whether the music of the song named is going out: false from a
+         * change of song until its first sound, while the old song's tail, a
+         * load or a silence is what is heard. Its time does not run meanwhile.
+         */
+        val heard: Boolean = true,
+        /** When Soloist last named a song other than the one before (wall clock). */
+        val songAt: Long = 0,
+        /** When music last began after a gap (a skip, a load, a pause), wall clock; see [audioBegan]. */
+        val beganAt: Long = 0,
+        /** Bumped when where the song began is learned, and its time worked out from there anew. */
+        val beganSerial: Int = 0,
     ) {
+        /** Playing, or meaning to: playing, or waiting for data to play. */
         val playing get() = status == "playing" || status == "buffering"
+
+        /** Waiting for data: a song loading, or the network behind. */
+        val isBuffering get() = status == "buffering"
+
+        /** Playing as Soloist says it, not waiting for anything. */
+        val isActuallyPlaying get() = status == "playing"
     }
+
+    /** Whether a status of Soloist's runs the time (on the music clock) or holds it. */
+    private fun runs(status: String) = status == "playing" || status == "buffering"
+
+    // ------------------------------------------------------ where songs begin
+
+    private val songLock = Any()
+
+    /** Where the music of the song playing began, by [SoloistAudio.playedMs], once known. */
+    private var songMark: Double? = null
+    private var songMarkAt = 0L
+    private var songMarkDissolved = false
+
+    /** Whether the song playing has been placed for good: no later sound is its beginning. */
+    private var songSettled = true
+
+    /** Until when Soloist's word on the song is put on [songMark]; see [fit]. */
+    private var songFitUntil = 0L
+
+    /** When the song playing was named (wall clock). */
+    private var songSince = 0L
+
+    /**
+     * Where the song playing was started from, when that is known: the place
+     * a play sent it to, or its beginning when the one before it ran into it
+     * here. Null for a song whose start Square did not see (taken over from
+     * another device), whose place only Soloist can say.
+     */
+    private var songStartMs: Long? = null
+
+    /** The place the last play sent its song to, until that song is named. */
+    @Volatile
+    private var playStart: Pair<String, Long>? = null
+
+    /** A new song named: where it begins is looked for from its next sound. */
+    private fun songChanged(now: Long, uri: String?) = synchronized(songLock) {
+        val sent = playStart
+        val before = _state.value
+        songStartMs = when {
+            sent != null && sent.first == uri -> sent.second
+            // Run into from the song before, heard here: from its beginning.
+            sent == null && before.heard && before.playing -> 0L
+            else -> null
+        }
+        if (sent?.first == uri) playStart = null
+        songMark = null
+        songMarkAt = 0L
+        songMarkDissolved = false
+        songSettled = false
+        songFitUntil = 0L
+        songSince = now
+    }
+
+    /** The song placed for good, by a seek or a pause: its next sound after a gap is no beginning. */
+    private fun songPlaced() = synchronized(songLock) {
+        songSettled = true
+        songFitUntil = 0L
+    }
+
+    /**
+     * [anchor], a place in a song still being placed, put on the music where
+     * the song began: Soloist reckons its place from when it started the song,
+     * and the old song's tail, a dissolve, or the music thrown away while it
+     * loaded all went out after that, and were counted as the new song's.
+     */
+    private fun fit(anchor: Anchor?): Anchor? {
+        anchor ?: return null
+        val (mark, start) = synchronized(songLock) {
+            (songMark.takeIf { System.currentTimeMillis() < songFitUntil } ?: return anchor) to songStartMs
+        }
+        if (anchor.speed == 0.0) return anchor
+        anchor.audioAtMs = when {
+            // Started from a place Square knows: the song is that place plus
+            // the music heard since its first sound, whatever Soloist's clock
+            // says. A song slow to start (a stream still loading) had Soloist
+            // count the wait as music, and the lyrics ran that far ahead of
+            // the singing for the whole song.
+            start != null && anchor.positionMs >= start -> mark + (anchor.positionMs - start)
+            anchor.positionMs < SONG_START_MS -> mark + anchor.positionMs
+            else -> maxOf(anchor.audioAtMs, mark)
+        }
+        return anchor
+    }
+
+    /**
+     * Soloist's music began after a gap, at [playedMs] of the music clock
+     * ([dissolved]: libpulse's 'N', the first of a song a dissolve led into).
+     * Called by [SoloistAudio] as it happens. The first such sound of a song
+     * just named is where it begins; a dissolve's 'N' corrects a sound that
+     * was still the old song's tail.
+     */
+    internal fun audioBegan(playedMs: Double, dissolved: Boolean) {
+        val now = System.currentTimeMillis()
+        val placed = synchronized(songLock) {
+            val take = when {
+                songSettled -> false
+                songMark == null -> now - songSince < SONG_WINDOW_MS || !_state.value.heard
+                else -> dissolved && !songMarkDissolved && now - songMarkAt < DISSOLVE_WINDOW_MS
+            }
+            if (take) {
+                songMark = playedMs
+                songMarkAt = now
+                songMarkDissolved = dissolved
+                songFitUntil = now + DISSOLVE_WINDOW_MS
+                if (dissolved) songSettled = true
+            }
+            take
+        }
+        _state.update {
+            if (!placed) return@update it.copy(beganAt = now)
+            // The song's own anchor, or the one it was given as it was named.
+            fit(it.anchor?.takeIf { _ -> it.anchorUri == null || it.anchorUri == it.uri })
+            it.copy(heard = true, beganAt = now, beganSerial = it.beganSerial + 1)
+        }
+    }
+
+    /** The dissolve libpulse makes of a change of song now: the skip's flag, else what it was started with. */
+    internal fun dissolveMs(): Long {
+        if (!::app.isInitialized) return confDissolveMs
+        val flagged = runCatching { skipFlag(app).takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() }.getOrNull()
+        return flagged?.takeIf { it > 0 } ?: confDissolveMs
+    }
+
+    /** Whether Square has said the change of song coming is a skip, to be dissolved. */
+    internal fun skipFlagUp(): Boolean = ::app.isInitialized && runCatching { skipFlag(app).exists() }.getOrDefault(false)
+
+    /** The dissolve libpulse makes when no skip says otherwise; see [writeDissolves]. */
+    @Volatile
+    private var confDissolveMs = 0L
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -216,6 +420,7 @@ object SoloistEngine {
         val account: String? = null,
         val expiresInDays: Int? = null,
         val error: String? = null,
+        val launchFailed: Boolean = false,
     )
 
     private val _setup = MutableStateFlow(Setup())
@@ -243,11 +448,13 @@ object SoloistEngine {
         dev.lelonio.square.playback.HiFi.init(app)
         if (process?.isAlive == true || launching) return
         launching = true
+        _setup.update { it.copy(launchFailed = false) }
         thread(name = "soloist-launch") {
             try {
                 launch()
             } catch (t: Throwable) {
                 Log.e(TAG, "start failed", t)
+                _setup.update { it.copy(launchFailed = true) }
             } finally {
                 launching = false
             }
@@ -287,7 +494,37 @@ object SoloistEngine {
     /** Bumped when a restart has brought Soloist back logged in. */
     private val _restarted = MutableStateFlow(0)
     val restarted: StateFlow<Int> = _restarted.asStateFlow()
-    private var restarting = false
+    @Volatile private var restarting = false
+
+    /** When a refused play last started Soloist again; see [play]. */
+    @Volatile private var restartedForPlayAt = 0L
+
+    /** When the running Soloist was started; see [play]. */
+    @Volatile private var runStartedAt = 0L
+
+    /** Counts the plays sent, so an older one still asking gives way; see [play]. */
+    private val playGeneration = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Whether the running Soloist was started normalising; see [setNormalisation]. */
+    @Volatile private var normalisedWith: Boolean? = null
+
+    private fun normalisationDb(app: Context): Int =
+        (app.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.normalisationDb?.value
+            ?: dev.lelonio.square.data.Normalisation.DEFAULT_DB
+
+    private fun gainFor(db: Int): Float =
+        if (db == dev.lelonio.square.data.Normalisation.OFF) 0f else db.toFloat()
+
+    /**
+     * The listener's normalisation amount: the gain over Soloist's own
+     * normalisation at once, and normalisation itself on or off with a new
+     * run, as Soloist reads it only on start (the song carries on).
+     */
+    fun setNormalisation(context: Context, db: Int) {
+        SoloistAudio.output.setFloatGainDb(gainFor(db))
+        val on = db != dev.lelonio.square.data.Normalisation.OFF
+        if (normalisedWith != null && normalisedWith != on) reconfigure(context)
+    }
 
     /** Settings Soloist reads only on start (the crossfade): restarted, the song carries on. */
     fun reconfigure(context: Context) {
@@ -308,6 +545,7 @@ object SoloistEngine {
         val crossfade = dev.lelonio.square.data.CrossfadeStore(context).durationMs()
         val skipFade = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
         val dissolve = if (skipFade > 0) skipFade else crossfade.coerceAtMost(1500)
+        confDissolveMs = dissolve.toLong()
         runCatching { dissolvesFile(context).writeText("${aheadMs(context) - 500} $dissolve\n") }
     }
 
@@ -371,7 +609,10 @@ object SoloistEngine {
         }
         SoloistRuntime.writeResolver(app, dir)
         val crossfadeMs = dev.lelonio.square.data.CrossfadeStore(app).durationMs()
-        SoloistRuntime.writeQuality(dir, quality(app))
+        val normalisationDb = normalisationDb(app)
+        SoloistRuntime.writeQuality(dir, quality(app), normalisationDb != dev.lelonio.square.data.Normalisation.OFF)
+        normalisedWith = normalisationDb != dev.lelonio.square.data.Normalisation.OFF
+        SoloistAudio.output.setFloatGainDb(gainFor(normalisationDb))
         val fifo = File(app.cacheDir, "soloist-pcm")
         SoloistAudio.open(fifo)
 
@@ -382,7 +623,7 @@ object SoloistEngine {
         }
         val builder = ProcessBuilder(
             SoloistRuntime.command(app, dir) + listOf(
-                "-n", "Square",
+                "-n", dev.lelonio.square.playback.ConnectName.forSoloist(app),
                 "-D", File(dir, "data").path,
                 "-C", File(dir, "cache").path,
                 "-z", cacheSizeMb(dir).toString(),
@@ -402,6 +643,7 @@ object SoloistEngine {
         val skipFade = (app as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
         val dissolve = if (skipFade > 0) skipFade else crossfadeMs.coerceAtMost(1500)
         builder.environment()["SQUARE_XFADE_MS"] = dissolve.toString()
+        confDissolveMs = dissolve.toLong()
         // Soloist has no crossfade of its own to turn on (its setting lives in
         // the account's device settings now): Square makes every transition
         // itself, and libpulse keeps this much of the old song ahead for it.
@@ -413,6 +655,7 @@ object SoloistEngine {
 
         val started = builder.start()
         val startedAt = System.currentTimeMillis()
+        runStartedAt = startedAt
         process = started
         launching = false
         _state.update { it.copy(running = true) }
@@ -490,6 +733,13 @@ object SoloistEngine {
     @Volatile
     private var offlineRestartAt = 0L
 
+    /** A restart for a failed sign-in already waiting; see [afterFailedSignIn]. */
+    @Volatile
+    private var retryPending = false
+
+    /** How long after a sign-in the network failed Soloist is started again. */
+    private const val OFFLINE_RETRY_MS = 10_000L
+
     /**
      * Soloist started while the phone kept the app off the network (asleep,
      * just installed) never signs in afterwards: its resolver stays without an
@@ -497,13 +747,19 @@ object SoloistEngine {
      * again a little later, with the network's servers read anew.
      */
     private fun afterFailedSignIn() {
-        if (_state.value.loggedIn) return
+        if (_state.value.loggedIn || retryPending) return
         val now = System.currentTimeMillis()
-        if (now - offlineRestartAt < 60_000) return
-        offlineRestartAt = now
-        Log.w(TAG, "sign-in failed on the network: starting Soloist again shortly")
+        // A second failure within the minute (the network still gone when
+        // the first retry ran) is tried again once the minute is up, not
+        // dropped: dropped, Soloist stayed signed out for good, and with it
+        // the phone was missing from every device list.
+        val wait = maxOf(OFFLINE_RETRY_MS, offlineRestartAt + 60_000 - now)
+        retryPending = true
+        Log.w(TAG, "sign-in failed on the network: starting Soloist again in ${wait / 1000} s")
         thread(name = "soloist-retry") {
-            Thread.sleep(10_000)
+            Thread.sleep(wait)
+            retryPending = false
+            offlineRestartAt = System.currentTimeMillis()
             if (!_state.value.loggedIn && process?.isAlive == true && isWanted(app)) restart(app)
         }
     }
@@ -633,13 +889,14 @@ object SoloistEngine {
             // it (a seek, a song starting, a transition): the anchor every
             // position on screen is worked out from.
             "position_sync" -> {
-                anchor(event.optJSONObject("position"))?.let { at ->
-                    _state.update { it.copy(anchor = at) }
+                anchor(event.optJSONObject("position"))?.let { told ->
+                    _state.update { it.copy(anchor = held(fit(told), it.status), anchorUri = it.uri) }
                 }
             }
             "playback_state", "state", "get_state" -> {
                 signedIn(event)
                 val item = event.optJSONObject("item")
+                val uri = item?.optString("uri")?.takeIf(String::isNotEmpty)
                 // Soloist's position runs on its own clock from its last
                 // reckoning, not on the music: at a tempo set in Square it
                 // falls behind what is heard, and after a song change it runs
@@ -647,39 +904,78 @@ object SoloistEngine {
                 // before it is heard. Only its reckonings (position_sync) and a
                 // song's first word are anchors; between them the music's own
                 // clock is right, and this one only ever set the lyrics off.
+                val changed = uri != _state.value.uri
+                val now = System.currentTimeMillis()
+                if (changed) songChanged(now, uri)
+                if (uri != null && uri in ownList) ownPlayed.add(uri)
                 val told = anchor(event.optJSONObject("position"))
-                val sameSong = item?.optString("uri") == _state.value.uri
-                val trusted = told != null && (!sameSong || _state.value.anchor == null)
                 val options = event.optJSONObject("options")
                 _state.update {
+                    val status = event.optString("status", it.status)
+                    // A song's first word, whatever came before: a song named a
+                    // moment before by track_changed has no anchor of its own
+                    // yet, and the old song's, kept, ran on into the new one.
+                    val trusted = told != null && (changed || it.anchor == null || it.anchorUri != uri)
+                    val anchor = when {
+                        trusted -> fit(told)
+                        changed -> null
+                        else -> it.anchor
+                    }
                     it.copy(
                         loggedIn = true,
-                        status = event.optString("status", it.status),
-                        uri = item?.optString("uri")?.takeIf(String::isNotEmpty),
+                        status = status,
+                        uri = uri,
                         song = item?.let(::song)?.takeIf { s -> s.uri.isNotEmpty() },
                         contextUri = event.optJSONObject("context")?.optString("uri")?.takeIf(String::isNotEmpty),
                         durationMs = duration(item),
-                        anchor = if (trusted) told else it.anchor,
+                        anchor = held(anchor, status),
+                        anchorUri = if (anchor != null) uri else null,
+                        heard = heardAfter(it, changed, status),
+                        songAt = if (changed) now else it.songAt,
                         active = event.optBoolean("is_active", it.active),
                         shuffle = options?.optBoolean("shuffle", it.shuffle) ?: it.shuffle,
+                        smartShuffle = options?.let(::smart) ?: it.smartShuffle,
                         repeat = options?.optString("repeat", it.repeat) ?: it.repeat,
                     )
                 }
+                afterStatus()
             }
             "track_changed" -> {
                 val item = event.optJSONObject("item")
+                val uri = item?.optString("uri")?.takeIf(String::isNotEmpty)
+                val changed = uri != _state.value.uri
+                val now = System.currentTimeMillis()
+                if (changed) songChanged(now, uri)
                 _state.update {
                     it.copy(
-                        uri = item?.optString("uri")?.takeIf(String::isNotEmpty),
+                        uri = uri,
                         song = item?.let(::song)?.takeIf { s -> s.uri.isNotEmpty() },
                         durationMs = duration(item),
                         trackSerial = it.trackSerial + 1,
+                        // Another song: the last one's place is no place in
+                        // it. Kept, the new song began where the old one was,
+                        // and Soloist's first word on it, which comes next and
+                        // looked like the same song's, was not taken. It
+                        // starts from its beginning, as its first sound puts it
+                        // (see fit), until Soloist's word on it, which is
+                        // taken whatever it says. The same song again
+                        // (repeated, or played anew) keeps its place until
+                        // Soloist says where it starts.
+                        anchor = if (changed) held(Anchor(0, now, 1.0), it.status) else it.anchor,
+                        anchorUri = null,
+                        heard = heardAfter(it, changed, it.status),
+                        songAt = if (changed) now else it.songAt,
                     )
                 }
                 askQueue()
             }
-            "playback_changed" -> _state.update { it.copy(status = event.optString("status", it.status)) }
-            "position_sync" -> anchor(event.optJSONObject("position"))?.let { a -> _state.update { it.copy(anchor = a) } }
+            "playback_changed" -> {
+                _state.update {
+                    val status = event.optString("status", it.status)
+                    it.copy(status = status, anchor = held(it.anchor, status), heard = heardAfter(it, false, status))
+                }
+                afterStatus()
+            }
             "device_changed" -> _state.update { it.copy(active = event.optBoolean("is_active", it.active)) }
             "context_changed" -> _state.update {
                 it.copy(contextUri = event.optJSONObject("context")?.optString("uri")?.takeIf(String::isNotEmpty))
@@ -688,6 +984,7 @@ object SoloistEngine {
                 _state.update {
                     it.copy(
                         shuffle = options.optBoolean("shuffle", it.shuffle),
+                        smartShuffle = smart(options) ?: it.smartShuffle,
                         repeat = options.optString("repeat", it.repeat),
                     )
                 }
@@ -697,6 +994,7 @@ object SoloistEngine {
                 val upcoming = entries(event.optJSONArray("upcoming"))
                 _state.update { it.copy(previous = previous, upcoming = upcoming) }
                 Log.i(TAG, "queue: ${previous.size} before, ${upcoming.size} next (${upcoming.take(3).joinToString { it.source + " " + it.song.name }})")
+                dropStaleHandQueue(previous, upcoming)
                 // A broadcast is cut at ten either way; the whole of it is asked
                 // for once it has changed.
                 if (previous.size >= 10 || upcoming.size >= 10) askQueue()
@@ -705,7 +1003,71 @@ object SoloistEngine {
         }
     }
 
+    /**
+     * [anchor] as [status] has it: held where the music is while paused, and
+     * let go on from there when it plays again. Buffering runs on: the music
+     * libpulse holds ahead goes on being heard through a short wait, and the
+     * music clock stops by itself when it runs out.
+     */
+    private fun held(anchor: Anchor?, status: String): Anchor? = when {
+        anchor == null -> null
+        runs(status) -> anchor.running()
+        else -> anchor.held()
+    }
+
+    /**
+     * Whether the song named is heard: a song just named only once its first
+     * sound has gone out, unless it is going out already (a song that follows
+     * the last one without a gap, which the player holds back itself).
+     */
+    private fun heardAfter(was: State, changed: Boolean, status: String): Boolean {
+        if (!changed && was.heard) return true
+        return status == "playing" && !SoloistAudio.gapOpen
+    }
+
+    /** After Soloist's status: a song heard and then paused is placed for good. */
+    private fun afterStatus() {
+        val now = _state.value
+        if (now.heard && !runs(now.status)) songPlaced()
+    }
+
     private var queueAsked = 0L
+
+    /** Until when a list handed over from librespot may still bring a stale queue; see [dropHandQueueSoon]. */
+    @Volatile
+    private var handQueueStaleUntil = 0L
+
+    /**
+     * A list coming over from librespot is about to start here.
+     *
+     * The songs queued by hand are in that list already, those not yet heard
+     * after the song it starts at. Soloist's own queue still holds them, too,
+     * and also the ones librespot played: a queued song played from a
+     * download was handed over before Soloist ever reached it, so Soloist
+     * never let go of it. Started again here, Soloist went to that song
+     * first, which was handed back to librespot, and the skip off it came
+     * back to Soloist and the same song: a loop. So once the list is here,
+     * Soloist's hand queue is emptied.
+     */
+    fun dropHandQueueSoon() {
+        handQueueStaleUntil = System.currentTimeMillis() + 15_000
+    }
+
+    private fun dropStaleHandQueue(previous: List<QueueEntry>, upcoming: List<QueueEntry>) {
+        if (System.currentTimeMillis() > handQueueStaleUntil) return
+        if (!_state.value.active) return
+        // A broadcast cut at ten: the whole queue follows, and is what is sent back.
+        if (upcoming.size == 10) return
+        val stale = upcoming.filter { it.source == "queue" && !isOwn(it) }
+        if (stale.isEmpty()) return
+        handQueueStaleUntil = 0
+        val kept = upcoming - stale.toSet()
+        stale.forEach { queuedByHand.remove(it.song.uri) }
+        Log.i(TAG, "hand queue taken out after a list came over: ${stale.size} songs")
+        thread(name = "soloist-hand-queue") {
+            if (setQueue(previous.reversed(), kept)) expectQueue(kept)
+        }
+    }
 
     /** The whole queue, not the ten a broadcast carries. At most once a second. */
     fun askQueue() {
@@ -721,8 +1083,27 @@ object SoloistEngine {
             val item = entry.optJSONObject("item") ?: return@mapNotNull null
             val described = song(item)
             if (described.uri.isEmpty()) return@mapNotNull null
-            QueueEntry(entry.optString("uid", "$i:${described.uri}"), entry.optString("source"), described)
+            val source = entry.optString("source")
+            val provider = entry.optJSONObject("metadata")?.optString("provider").orEmpty()
+            if (source !in seenSources) {
+                seenSources.add(source)
+                Log.i(TAG, "queue source seen: $source (provider $provider, keys ${entry.keys().asSequence().toList()})")
+            }
+            if (RECOMMENDED in source || provider == RECOMMENDED) recommended.add(described.uri)
+            QueueEntry(entry.optString("uid", "$i:${described.uri}"), source, described)
         }
+
+    /** Sources of queue entries already said in the log, for what smart shuffle adds. */
+    private val seenSources = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Songs smart shuffle put in (Spotify's recommendations, not the
+     * context's own): kept past the queue, so the one playing is known for
+     * one too. Spotify marks them so, as its web player reads them.
+     */
+    val recommended: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
+    private const val RECOMMENDED = "enhanced_recommendation"
 
     /** A song out of Soloist's entity envelope. */
     private fun song(item: JSONObject): Song {
@@ -776,8 +1157,58 @@ object SoloistEngine {
     fun pause() = command("pause")
     fun next() = command("skip_next")
     fun previous() = command("skip_prev")
-    fun seek(positionMs: Long) = command("seek", "position_ms" to positionMs)
+    fun seek(positionMs: Long) {
+        // A place chosen: the music after the seek's flush is that place, not
+        // the song's beginning.
+        songPlaced()
+        command("seek", "position_ms" to positionMs)
+    }
     fun setShuffle(on: Boolean) = command("set_shuffle", "enabled" to on)
+
+    /**
+     * Smart shuffle as the listener last chose it, kept from one context to
+     * the next (a play turns it off on Soloist); see SoloistPlayer.send.
+     */
+    @Volatile var smartWanted = false
+
+    /** Whether [options] (Soloist's word on them) have smart shuffle on; null when they do not say. */
+    private fun smart(options: JSONObject): Boolean? =
+        options.optJSONObject("modes")?.optString("context_enhancement")?.takeIf(String::isNotEmpty)
+            ?.let { it == SMART_SHUFFLE_MODE }
+
+    /**
+     * Shuffle, smart or plain, or off: the Connect `set_options` Spotify's
+     * own players send, which Soloist's local commands have no word for.
+     * Smart shuffle is shuffle with Spotify's recommendations mixed in, the
+     * mode the web player sets as `context_enhancement`. Blocking.
+     */
+    fun setShuffleMode(shuffle: Boolean, smart: Boolean): Boolean {
+        val device = deviceId ?: return false
+        val body = JSONObject().put(
+            "command",
+            JSONObject()
+                .put("endpoint", "set_options")
+                .put("shuffling_context", shuffle || smart)
+                .put("modes", JSONObject().put("context_enhancement", if (smart) SMART_SHUFFLE_MODE else "NONE"))
+                .put("logging_params", JSONObject()),
+        )
+        // Twice: asked while Soloist is still opening a context it was just
+        // sent, the command went unanswered.
+        repeat(2) { attempt ->
+            val sent = runCatching { dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body.toString()) }
+            if (sent.isSuccess) {
+                Log.i(TAG, "shuffle mode set: ${if (smart) "smart" else if (shuffle) "on" else "off"}")
+                if (smart) reshuffleUpcoming()
+                return true
+            }
+            val message = sent.exceptionOrNull()?.message.orEmpty()
+            Log.w(TAG, "shuffle mode not set (try ${attempt + 1}): $message")
+            // Refused outright: no second try changes that.
+            if ("403" in message) return false
+            Thread.sleep(1_000)
+        }
+        return false
+    }
 
     /**
      * Straight to one song of Soloist's queue, as Spotify's apps jump to a song
@@ -793,7 +1224,13 @@ object SoloistEngine {
     }
 
     /** A track into Soloist's own queue, played after the current one. */
-    fun addToQueue(uri: String) = command("add_to_queue", "uri" to uri)
+    fun addToQueue(uri: String): Unit {
+        queuedByHand.add(uri)
+        command("add_to_queue", "uri" to uri)
+    }
+
+    /** Songs put in the queue by hand, never smart shuffle's however Soloist labels them. */
+    val queuedByHand: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     fun setRepeat(mode: String) {
         when (mode) {
@@ -834,7 +1271,15 @@ object SoloistEngine {
      * at one of its songs: the account then shows that context everywhere, the
      * desktop app included, and Soloist finds it again when it next starts.
      */
-    fun playContext(contextUri: String, uris: List<String>, index: Int, positionMs: Long, paused: Boolean): Boolean {
+    fun playContext(
+        contextUri: String,
+        uris: List<String>,
+        index: Int,
+        positionMs: Long,
+        paused: Boolean,
+        /** Spotify's name for the order the page shows it in; see [ContextSort]. */
+        sorting: String? = null,
+    ): Boolean {
         // The songs go with it as the context's pages: left to resolve the
         // playlist itself, Soloist at times played the song alone with
         // nothing after it (the playlist's first one, every time).
@@ -842,9 +1287,170 @@ object SoloistEngine {
         val context = JSONObject()
             .put("uri", contextUri)
             .put("url", "context://$contextUri")
-            .put("metadata", JSONObject())
+            .put("metadata", JSONObject().apply { if (sorting != null) put("sorting.criteria", sorting) })
             .put("pages", JSONArray().put(JSONObject().put("tracks", tracks)))
-        return play(context, uris[index], index, positionMs, paused)
+        // Sorted, Soloist puts the playlist in its order itself, and an index
+        // into the songs sent along points at another song once it has: the
+        // song picked was skipped for the first of the list. Found by its uri
+        // alone, it is the one picked wherever the sort puts it.
+        return play(context, uris[index], if (sorting != null) BY_URI else index, positionMs, paused)
+    }
+
+    /**
+     * A context of Spotify's (a playlist, an album, an artist, the liked
+     * songs) as Spotify's own app plays it, read from the account while it
+     * did: the context alone, Soloist resolving its songs itself, the song
+     * found by its uri, and the order the page shows named. Soloist then has
+     * the whole context in that order, every song after the one picked is
+     * the context's, and what comes after its end is Spotify's autoplay, as
+     * in Spotify's app.
+     *
+     * Sent with a window of its songs as the context's pages instead, the
+     * context ended where the window did: Soloist went on with songs of its
+     * own choosing from there, songs that were never in the playlist.
+     */
+    fun playSpotifyContext(
+        contextUri: String,
+        trackUri: String,
+        positionMs: Long,
+        paused: Boolean,
+        sorting: String? = null,
+    ): Boolean {
+        val context = JSONObject()
+            .put("uri", contextUri)
+            .put("url", "context://$contextUri")
+            .put("metadata", JSONObject().apply { if (sorting != null) put("sorting.criteria", sorting) })
+        return play(context, trackUri, BY_URI, positionMs, paused, featureOf(contextUri), contextUri)
+    }
+
+    /** What Spotify's app names as where a play of [contextUri] came from. */
+    private fun featureOf(contextUri: String): String = when {
+        contextUri.startsWith("spotify:playlist:") -> "playlist"
+        contextUri.startsWith("spotify:album:") -> "album"
+        contextUri.startsWith("spotify:artist:") -> "artist"
+        contextUri.endsWith(":collection") -> "your_library"
+        else -> "square"
+    }
+
+    /**
+     * One song as a context of its own, as Spotify's app plays a song picked
+     * from search: Soloist's autoplay follows it. The way in for a list of
+     * Square's own, which Soloist no longer takes under a name of Square's
+     * ("Link is not a valid list uri"): the song, then the rest as its queue;
+     * see [queueAfter].
+     */
+    fun playTrack(trackUri: String, positionMs: Long, paused: Boolean): Boolean {
+        val context = JSONObject()
+            .put("uri", trackUri)
+            .put("url", "context://$trackUri?spotify-apply-lenses=autoplay")
+            .put("metadata", JSONObject())
+        return play(context, trackUri, 0, positionMs, paused)
+    }
+
+    /**
+     * [uris] as the queue after [trackUri], once Soloist plays it: the rest of
+     * a list of Square's own, ahead of the autoplay. Blocking.
+     */
+    fun queueAfter(trackUri: String, uris: List<String>): Boolean {
+        if (uris.isEmpty()) return true
+        val until = System.currentTimeMillis() + 8_000
+        while (_state.value.uri != trackUri && System.currentTimeMillis() < until) Thread.sleep(150)
+        if (_state.value.uri != trackUri) {
+            Log.w(TAG, "queue not set: $trackUri never started")
+            return false
+        }
+        // Once the play is Soloist's on the account (its queue revision is
+        // read from there).
+        Thread.sleep(500)
+        // Songs queued by hand stay ahead of it; what an earlier list of
+        // Square's own left goes.
+        val hand = settled().upcoming.filter { it.source == "queue" && !isOwn(it) }
+        val next = hand + uris.map(::queued)
+        val set = setQueue(emptyList(), next)
+        if (set) {
+            ownList = uris
+            ownPlayed.clear()
+            ownPlayed.add(trackUri)
+            expectQueue(next)
+        }
+        return set
+    }
+
+    /**
+     * The rest of the list of Square's own playing now, in its order, as
+     * [queueAfter] queued it: Spotify's shuffle mixes up a context and never
+     * the queue, so these are mixed up, and put back, here.
+     */
+    @Volatile
+    private var ownList: List<String> = emptyList()
+
+    /**
+     * The songs of [ownList] heard so far. Soloist gives out the first ten
+     * songs of its queue and seldom the rest, so what is left of the list is
+     * worked out here rather than read back.
+     */
+    private val ownPlayed: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
+    private fun ownEntries(entries: List<QueueEntry>, list: List<String> = ownList): Pair<List<QueueEntry>, List<QueueEntry>> {
+        val own = list.toSet()
+        return entries.partition { isOwn(it) && it.song.uri in own }
+    }
+
+    /**
+     * The state once its queue has stopped arriving: Soloist sends the first
+     * ten songs and the rest a moment later, and a queue set from the ten
+     * left the rest of the list out of it. Blocking.
+     */
+    private fun settled(): State {
+        val until = System.currentTimeMillis() + 2_500
+        var last = _state.value.upcoming
+        var since = System.currentTimeMillis()
+        while (System.currentTimeMillis() < until) {
+            Thread.sleep(100)
+            val now = _state.value.upcoming
+            if (now != last) {
+                last = now
+                since = System.currentTimeMillis()
+            } else if (System.currentTimeMillis() - since >= 600) {
+                break
+            }
+        }
+        return _state.value
+    }
+
+    /**
+     * Shuffle turned on or off over a list of Square's own: its queued songs
+     * mixed up, or back in the list's order. Songs queued by hand stay first.
+     */
+    fun reorderOwnList(shuffled: Boolean) {
+        if (ownList.isEmpty()) return
+        thread(name = "soloist-own-shuffle") {
+            // After Soloist has taken the mode, which sends its queue again.
+            Thread.sleep(400)
+            val now = settled()
+            val left = ownList.filter { it !in ownPlayed }
+            if (left.size < 2) return@thread
+            val (_, others) = ownEntries(now.upcoming)
+            val reordered = (if (shuffled) left.shuffled() else left).map(::queued)
+            val (hand, rest) = others.partition { it.source == "queue" }
+            val next = hand + reordered + rest
+            Log.i(TAG, "own list ${if (shuffled) "mixed up" else "back in order"}: ${left.size} songs")
+            if (setQueue(now.previous.reversed(), next)) expectQueue(next)
+        }
+    }
+
+    /**
+     * The list of Square's own taken out of the queue: smart shuffle plays
+     * the playlist it came from instead, and the queue stays ahead of any
+     * context, so its eighty songs were still played first.
+     */
+    fun dropOwnList() {
+        val now = settled()
+        val (mine, others) = now.upcoming.partition(::isOwn)
+        ownList = emptyList()
+        if (mine.isEmpty()) return
+        Log.i(TAG, "own list taken out of the queue: ${mine.size} songs")
+        keepOnlyHand(now, others)
     }
 
     /**
@@ -853,8 +1459,11 @@ object SoloistEngine {
      * edited. [previous] oldest first, [next] next first. Blocking; call it
      * off the main thread.
      */
-    fun setQueue(previous: List<QueueEntry>, next: List<QueueEntry>): Boolean {
-        val device = deviceId ?: return false
+    fun setQueue(previous: List<QueueEntry>, next: List<QueueEntry>): Boolean =
+        setQueueOn(deviceId ?: return false, previous, next)
+
+    /** [setQueue] on any of the account's devices, [device] by its Connect id. */
+    private fun setQueueOn(device: String, previous: List<QueueEntry>, next: List<QueueEntry>): Boolean {
         val revision = runCatching {
             JSONObject(dev.lelonio.square.nativecore.NativeBridge.remoteState())
                 .takeIf { it.optString("activeDevice") == device }
@@ -889,6 +1498,66 @@ object SoloistEngine {
             .isSuccess
     }
 
+    /**
+     * Smart shuffle's queue in a new order. Soloist orders a context the
+     * same way every time smart shuffle is turned on, whatever order it was
+     * sent in, where Spotify's own app gives a new one each time: the songs
+     * it chose (the recommendations among them) are mixed up here, those
+     * queued by hand left first. Blocking.
+     */
+    private fun reshuffleUpcoming() {
+        // Once Soloist has put its smart queue out.
+        val until = System.currentTimeMillis() + 4_000
+        val before = _state.value.upcoming
+        while (System.currentTimeMillis() < until && (_state.value.upcoming == before || !_state.value.smartShuffle)) Thread.sleep(150)
+        Thread.sleep(300)
+        val now = _state.value
+        if (!now.smartShuffle || now.upcoming.size < 3) return
+        // A list of Square's own is in the queue too, and is not the hand's.
+        val (hand, rest) = now.upcoming
+            .filterNot(::isOwn)
+            .partition { it.source == "queue" || it.song.uri in queuedByHand }
+        // The playlist's own songs and the recommendations each mixed up,
+        // then one recommendation every third song, as smart shuffle spaces
+        // them.
+        val own = now.contextUri?.let { context ->
+            runCatching {
+                val list = JSONArray(dev.lelonio.square.nativecore.NativeBridge.contextTracks(context))
+                (0 until list.length()).map { list.getString(it) }.toSet()
+            }.getOrNull()
+        }.orEmpty()
+        val (mine, added) = if (own.isEmpty()) rest to emptyList() else rest.partition { it.song.uri in own }
+        val ownMixed = ArrayDeque(mine.shuffled())
+        val addedMixed = ArrayDeque(added.shuffled())
+        val mixed = mutableListOf<QueueEntry>()
+        while (ownMixed.isNotEmpty() || addedMixed.isNotEmpty()) {
+            val third = mixed.size % 3 == 2
+            val take = if (third && addedMixed.isNotEmpty() || ownMixed.isEmpty()) addedMixed else ownMixed
+            mixed.add(take.removeFirst())
+        }
+        val next = hand + mixed
+        Log.i(TAG, "smart queue mixed up: ${mine.size} of the playlist, ${added.size} recommended")
+        if (setQueue(now.previous.reversed(), next)) expectQueue(next)
+    }
+
+    /**
+     * Where a paused song was sent to: Soloist, paused, says nothing of the
+     * new place, and the time showed the start of the song until play.
+     */
+    fun expectPosition(positionMs: Long) {
+        _state.update {
+            if (it.playing) it else it.copy(anchor = Anchor(positionMs, System.currentTimeMillis(), 0.0), anchorUri = it.uri)
+        }
+    }
+
+    /**
+     * A play about to be sent: every play still asking (its retries) gives
+     * way at once, as the song picked last is the one that counts.
+     */
+    fun supersedePlays() {
+        playGeneration.incrementAndGet()
+    }
+
     /** Shows a queue edited here until Soloist reports it, which it does a moment later. */
     fun expectQueue(next: List<QueueEntry>) {
         _state.update { it.copy(upcoming = next) }
@@ -912,18 +1581,110 @@ object SoloistEngine {
      */
     fun playListOn(device: String, uris: List<String>, index: Int, positionMs: Long, source: String? = null): Boolean {
         if (uris.isEmpty()) return false
-        val tracks = JSONArray().apply { uris.forEach { put(JSONObject().put("uri", it)) } }
-        val name = source ?: LIST_CONTEXT
-        val context = JSONObject()
-            .put("uri", name)
-            .put("url", "context://$name")
-            .put("metadata", JSONObject())
-            .put("pages", JSONArray().put(JSONObject().put("tracks", tracks)))
         val at = index.coerceIn(uris.indices)
         Log.i(TAG, "play on $device: ${uris.size} songs at ${uris[at]}, $positionMs ms")
+        if (device == deviceId) playStart = uris[at] to positionMs
+        if (source == null) {
+            // A list of Square's own: refused under a name of Square's by
+            // Spotify's own app as by Soloist (403). The song on its own, as a
+            // song from search, then the rest as its queue.
+            val song = uris[at]
+            val context = JSONObject()
+                .put("uri", song)
+                .put("url", "context://$song?spotify-apply-lenses=autoplay")
+                .put("metadata", JSONObject())
+            val sent = runCatching {
+                dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, song, 0, positionMs, false).toString())
+            }.onFailure { Log.w(TAG, "play on $device refused: ${it.message}") }.isSuccess
+            val rest = uris.drop(at + 1)
+            if (sent && rest.isNotEmpty()) thread(name = "queue-on-device") { queueOn(device, song, rest) }
+            return sent
+        }
+        val tracks = JSONArray().apply { uris.forEach { put(JSONObject().put("uri", it)) } }
+        val context = JSONObject()
+            .put("uri", source)
+            .put("url", "context://$source")
+            .put("metadata", JSONObject())
+            .put("pages", JSONArray().put(JSONObject().put("tracks", tracks)))
         return runCatching {
             dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, uris[at], at, positionMs, false).toString())
         }.onFailure { Log.w(TAG, "play on $device refused: ${it.message}") }.isSuccess
+    }
+
+    /**
+     * [uris] as [device]'s queue after [song], once the account says it plays
+     * it. Blocking.
+     */
+    private fun queueOn(device: String, song: String, uris: List<String>): Boolean {
+        val until = System.currentTimeMillis() + 8_000
+        fun playing() = runCatching {
+            JSONObject(dev.lelonio.square.nativecore.NativeBridge.remoteState())
+                .let { it.optString("activeDevice") == device && it.optString("uri") == song }
+        }.getOrDefault(false)
+        while (!playing() && System.currentTimeMillis() < until) Thread.sleep(200)
+        if (!playing()) {
+            Log.w(TAG, "queue not set on $device: $song never started there")
+            return false
+        }
+        return setQueueOn(device, emptyList(), uris.map(::queued))
+    }
+
+    /**
+     * A song of a list of Square's own, queued as Spotify's apps queue one,
+     * under a uid that starts with [OWN_UID]: told apart from those queued by
+     * hand by that alone, so whatever is left of one after another play (or
+     * after Soloist has started again, the queue coming back from the
+     * account) is found and taken out; see [dropOwnLeftovers].
+     */
+    private fun queued(uri: String) = QueueEntry(ownUid(), "queue", Song(uri))
+
+    private const val OWN_UID = "5c0a5c0a"
+
+    /** A uid for a song Square puts in Soloist's queue itself; see [queued]. */
+    fun ownUid() = OWN_UID + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
+
+    /**
+     * Put in the queue by Square, not by hand: a list of Square's own, or
+     * songs carrying on past one (Soloist takes those as queued too). Also
+     * the `sq` uids those had before, still in queues kept by the account.
+     */
+    private fun isOwn(entry: QueueEntry) =
+        entry.source != "context" && (entry.uid.startsWith(OWN_UID) || LEGACY_UID.matches(entry.uid))
+
+    private val LEGACY_UID = Regex("sq\\d+")
+
+    /**
+     * What a list of Square's own left in the queue taken out, once Soloist
+     * plays [trackUri]: Spotify keeps the queue ahead of any context, as its
+     * app does with songs queued by hand, so a playlist played after one
+     * went on with that list's songs first. Blocking.
+     */
+    fun dropOwnLeftovers(trackUri: String?) {
+        // With no song to wait for, from what is playing now, before a play.
+        if (trackUri != null) {
+            val until = System.currentTimeMillis() + 8_000
+            while (_state.value.uri != trackUri && System.currentTimeMillis() < until) Thread.sleep(150)
+            if (_state.value.uri != trackUri) return
+        }
+        // Before a play, from the queue as it stands, and nothing to wait for
+        // with none of the list's songs in it: every play waited on it.
+        val now = if (trackUri == null) _state.value.takeIf { it.active } ?: return else settled()
+        val (mine, others) = now.upcoming.partition(::isOwn)
+        if (mine.isEmpty()) return
+        ownList = emptyList()
+        Log.i(TAG, "own list left in the queue taken out: ${mine.size} songs")
+        keepOnlyHand(now, others)
+    }
+
+    /**
+     * The queue left with the songs queued by hand in [others] alone. Only
+     * those are sent: the context's songs go on as Soloist has them. Sent
+     * with them, they were the ten or so Soloist had given out, and the
+     * context ended there, with songs of Soloist's choosing after.
+     */
+    private fun keepOnlyHand(now: State, others: List<QueueEntry>) {
+        val hand = others.filter { it.source == "queue" }
+        setQueue(now.previous.reversed(), hand)
     }
 
     /**
@@ -948,13 +1709,18 @@ object SoloistEngine {
         positionMs: Long,
         paused: Boolean,
         feature: String = "square",
+        viewUri: String? = null,
     ): JSONObject =
         JSONObject().put(
             "command",
             JSONObject()
                 .put("endpoint", "play")
                 .put("context", context)
-                .put("play_origin", JSONObject().put("feature_identifier", feature).put("feature_version", "1"))
+                .put(
+                    "play_origin",
+                    JSONObject().put("feature_identifier", feature).put("feature_version", "1")
+                        .apply { if (viewUri != null) put("view_uri", viewUri) },
+                )
                 .put(
                     "options",
                     JSONObject()
@@ -962,7 +1728,11 @@ object SoloistEngine {
                         // agree; none for a context Soloist resolves itself.
                         .put(
                             "skip_to",
-                            if (index < 0) JSONObject() else JSONObject().put("track_index", index).put("track_uri", trackUri),
+                            when {
+                                index == BY_URI -> JSONObject().put("track_uri", trackUri)
+                                index < 0 -> JSONObject()
+                                else -> JSONObject().put("track_index", index).put("track_uri", trackUri)
+                            },
                         )
                         .put("seek_to", positionMs)
                         .put("initially_paused", paused)
@@ -976,6 +1746,26 @@ object SoloistEngine {
                 ),
         )
 
+    /**
+     * Waits [ms] between two tries of a play, or less: false as soon as a
+     * later play has been sent. Slept through whole, a song picked while the
+     * last one was still being asked for waited up to three seconds behind it.
+     */
+    private fun waitUnlessSuperseded(generation: Int, ms: Long): Boolean {
+        val until = System.currentTimeMillis() + ms
+        while (true) {
+            if (playGeneration.get() != generation) return false
+            val left = until - System.currentTimeMillis()
+            if (left <= 0) return true
+            try {
+                Thread.sleep(minOf(left, 50L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+    }
+
     private fun play(
         context: JSONObject,
         trackUri: String,
@@ -983,30 +1773,84 @@ object SoloistEngine {
         positionMs: Long,
         paused: Boolean,
         feature: String = "square",
+        viewUri: String? = null,
     ): Boolean {
         val device = deviceId ?: return false
+        val generation = playGeneration.incrementAndGet()
         _automixing.value = false
+        // Whatever this plays, the list queued for the last one is not it.
+        ownList = emptyList()
         Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (paused) ", paused" else ""}")
-        val body = playBody(context, trackUri, index, positionMs, paused, feature)
+        playStart = trackUri.takeIf { it.isNotEmpty() }?.let { it to positionMs }
+        val body = playBody(context, trackUri, index, positionMs, paused, feature, viewUri)
         // Refused while Soloist's device is still being registered with the
         // account (a 502 right after it logs in): asked again for a while.
         // A device the account no longer knows (404, 410) is not a matter of
         // waiting: three of those and Soloist is started again at once, rather
         // than leaving the music stopped for the half minute of all eight.
         var unknown = 0
-        for (attempt in 0 until 8) {
+        // Refused for what it is (403: "Command yielded context player error"
+        // in Soloist's log), not for where it is going: no new run makes
+        // Soloist take it, and starting it again for this only went round
+        // every half minute with the music stopped.
+        var forbidden = 0
+        var attempt = -1
+        while (true) {
+            attempt++
+            // Eight tries, and for as long as a new run is still being made
+            // known to Spotify.
+            if (attempt >= 8 && System.currentTimeMillis() - runStartedAt > REGISTER_GRACE_MS) break
+            // A later play (another song picked meanwhile) is the one that
+            // counts: this one gives way rather than going on asking, and
+            // starting Soloist again under the new one. Three at once, each
+            // starting it again in turn, kept it down for half a minute.
+            if (playGeneration.get() != generation) {
+                Log.i(TAG, "play of $trackUri given up for a later one")
+                return false
+            }
             val sent = runCatching { dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body.toString()) }
             if (sent.isSuccess) return true
             val message = sent.exceptionOrNull()?.message.orEmpty()
             Log.w(TAG, "play did not reach Soloist (try ${attempt + 1}): $message")
-            if ("404" in message || "410" in message) unknown++
+            // Not in the first half minute of a run: Spotify takes that long
+            // to know a device just signed in, and answers 404 and 410 for it
+            // meanwhile. Counted then, each new run was started again before
+            // it was known, and the next the same, round and round.
+            if (("404" in message || "410" in message) && System.currentTimeMillis() - runStartedAt > REGISTER_GRACE_MS) unknown++
+            // Gone from the account's devices altogether: Soloist drops out of
+            // Connect after another device has taken the playback from it, and
+            // no wait brings it back; a new run does, at once.
+            if (("404" in message || "410" in message) && System.currentTimeMillis() - runStartedAt > REGISTER_GRACE_MS &&
+                dev.lelonio.square.data.RemoteConnect.devices.value.isNotEmpty() &&
+                dev.lelonio.square.data.RemoteConnect.devices.value.none { it.id == device }
+            ) {
+                Log.w(TAG, "Soloist is no longer among the account's devices")
+                break
+            }
             if (unknown >= 3) break
-            Thread.sleep(750L * (attempt + 1))
+            if ("403" in message) forbidden++ else forbidden = 0
+            if (forbidden >= 3) {
+                Log.w(TAG, "Soloist will not play $trackUri of ${context.optString("uri")}: not starting it again for it")
+                return false
+            }
+            if (!waitUnlessSuperseded(generation, minOf(750L * (attempt + 1), 3_000L))) {
+                Log.i(TAG, "play of $trackUri given up for a later one")
+                return false
+            }
         }
+        if (playGeneration.get() != generation) return false
         // Refused throughout: its Connect device is no longer what the account
         // knows (a broken queue, a lost registration). A new run registers it
         // again, and the player sends its queue once it is back; see [restarted].
+        // Once: a run started a moment ago is still signing in, and starting
+        // it again only began the wait anew.
+        val now = System.currentTimeMillis()
+        if (restarting && now - restartedForPlayAt < RESTART_PATIENCE_MS) {
+            Log.w(TAG, "Soloist refused every play: already starting again")
+            return false
+        }
         Log.w(TAG, "Soloist refused every play: starting it again")
+        restartedForPlayAt = now
         restarting = true
         restart(app)
         return false

@@ -81,6 +81,86 @@ class SoloistProbe : BroadcastReceiver() {
                 }
                 return
             }
+            // The same, but the answer's bytes as they came, into the app's
+            // files as probe/<out>: for binary (protobuf) answers, which the
+            // string above mangles. A full URL is fetched as it is.
+            "fetch" -> {
+                val path = intent.getStringExtra("path").orEmpty()
+                val out = intent.getStringExtra("out") ?: "fetch.bin"
+                val dir = java.io.File(context.filesDir, "probe").apply { mkdirs() }
+                thread(name = "probe-fetch") {
+                    val result = runCatching {
+                        val url = if (path.startsWith("http")) path else "https://spclient.wg.spotify.com$path"
+                        val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                        connection.setRequestProperty(
+                            "Authorization",
+                            "Bearer " + dev.lelonio.square.nativecore.NativeBridge.accessToken(),
+                        )
+                        intent.getStringExtra("accept")?.let { connection.setRequestProperty("Accept", it) }
+                        intent.getStringExtra("lang")?.let { connection.setRequestProperty("Accept-Language", it) }
+                        intent.getStringExtra("hex")?.let { hex ->
+                            val body = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                            connection.requestMethod = intent.getStringExtra("method") ?: "POST"
+                            connection.doOutput = true
+                            connection.setRequestProperty(
+                                "Content-Type",
+                                intent.getStringExtra("type") ?: "application/x-protobuf",
+                            )
+                            connection.outputStream.use { it.write(body) }
+                        }
+                        val code = connection.responseCode
+                        val stream = if (code < 400) connection.inputStream else connection.errorStream
+                        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+                        java.io.File(dir, out).writeBytes(bytes)
+                        "$code ${connection.contentType} ${bytes.size} bytes"
+                    }
+                    Log.i(TAG, "fetch $path -> ${result.getOrElse { "FAILED ${it.message}" }}")
+                }
+                return
+            }
+            // The Wrapped as Square reads it, one block a line.
+            "wrapped" -> {
+                thread(name = "probe-wrapped") {
+                    kotlinx.coroutines.runBlocking {
+                        dev.lelonio.square.data.SpotifyWrapped.load(
+                            dev.lelonio.square.nativecore.NativeBridge.accessToken(),
+                        )
+                    }
+                    val stories = dev.lelonio.square.data.SpotifyWrapped.stories.value
+                    Log.i(TAG, "wrapped: ${stories?.size ?: "nothing"} stories")
+                    stories.orEmpty().forEach { story ->
+                        Log.i(TAG, "== ${story.id} [${story.title}] song=${story.song?.name}")
+                        story.blocks.forEach { Log.i(TAG, "   $it".take(300)) }
+                    }
+                }
+                return
+            }
+            // A browse page, as JSON into probe/<out>.
+            "browse" -> {
+                val uri = intent.getStringExtra("uri").orEmpty()
+                val out = intent.getStringExtra("out") ?: "browse.json"
+                val app = context.applicationContext as dev.lelonio.square.SquareApplication
+                val dir = java.io.File(context.filesDir, "probe").apply { mkdirs() }
+                thread(name = "probe-browse") {
+                    val json = kotlinx.coroutines.runBlocking { app.gateway.browsePage(uri, 40) }
+                    if (json != null) java.io.File(dir, out).writeText(json)
+                    Log.i(TAG, "browse $uri -> ${json?.length ?: "nothing"}")
+                }
+                return
+            }
+            // One of the chips of Spotify's own home, as JSON into probe/<out>.
+            "facet" -> {
+                val facet = intent.getStringExtra("facet").orEmpty().removePrefix("none")
+                val out = intent.getStringExtra("out") ?: "$facet.json"
+                val app = context.applicationContext as dev.lelonio.square.SquareApplication
+                val dir = java.io.File(context.filesDir, "probe").apply { mkdirs() }
+                thread(name = "probe-facet") {
+                    val json = kotlinx.coroutines.runBlocking { app.gateway.homeFacet(facet) }
+                    if (json != null) java.io.File(dir, out).writeText(json)
+                    Log.i(TAG, "facet $facet -> ${json?.length ?: "nothing"}")
+                }
+                return
+            }
             // As if Soloist had fallen over: killed, not asked to stop.
             "crash" -> {
                 val engine = dev.lelonio.square.playback.soloist.SoloistEngine

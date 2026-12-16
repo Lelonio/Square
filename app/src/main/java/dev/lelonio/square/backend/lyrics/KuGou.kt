@@ -32,32 +32,49 @@ object KuGou {
         withContext(Dispatchers.IO) {
             val cleaned = title.songTitle()
             if (cleaned.isBlank()) return@withContext null
-            val candidate = search(cleaned, artist.primaryArtist(), durationMs) ?: return@withContext null
-            val krc = download(candidate.first, candidate.second) ?: return@withContext null
-            parse(krc, cleaned)?.also {
-                android.util.Log.i(TAG, "$cleaned: ${it.lines.size} lines, ${it.lines.count { l -> l.words.isNotEmpty() }} timed by word")
+            val primaryArtist = artist.primaryArtist()
+            val candidate = search(cleaned, primaryArtist, durationMs) ?: return@withContext null
+            val krc = download(candidate.first, candidate.second)
+            if (krc != null) {
+                parse(krc, cleaned)?.let {
+                    android.util.Log.i(TAG, "$cleaned: ${it.lines.size} lines, ${it.lines.count { l -> l.words.isNotEmpty() }} timed by word")
+                    return@withContext it
+                }
             }
+            // Fallback to plain LRC download (ported from Lyricofy) if KRC fails
+            val lrc = downloadLrc(candidate.first, candidate.second) ?: return@withContext null
+            LyricifyParser.parseAutoToLyrics(lrc)
         }
 
     /** The id and key of the candidate closest in length, or null. */
     private fun search(title: String, artist: String, durationMs: Long): Pair<String, String>? {
-        val url = buildString {
-            append(SEARCH_URL).append("?ver=1&man=yes&client=pc&hash=")
-            append("&keyword=").append(encode("$artist - $title"))
-            if (durationMs > 0) append("&duration=").append(durationMs)
+        val keywords = listOf(
+            "$artist - $title",
+            "$title - $artist",
+            "$title $artist",
+        ).map { it.trim() }.distinct()
+
+        for (keyword in keywords) {
+            val url = buildString {
+                append(SEARCH_URL).append("?ver=1&man=yes&client=pc&hash=")
+                append("&keyword=").append(encode(keyword))
+                if (durationMs > 0) append("&duration=").append(durationMs)
+            }
+            val body = get(url) ?: continue
+            val candidates = runCatching { JSONObject(body).optJSONArray("candidates") }.getOrNull() ?: continue
+            val best = (0 until candidates.length())
+                .mapNotNull { candidates.optJSONObject(it) }
+                .filter { it.optString("id").isNotEmpty() && it.optString("accesskey").isNotEmpty() }
+                // Of a length that can be the same recording; the search answers
+                // something for nearly everything, and a cover or a live take timed
+                // to a different master would sing along out of step.
+                .filter { durationMs <= 0 || abs(it.optLong("duration") - durationMs) <= MAX_DRIFT_MS }
+                .minByOrNull { if (durationMs > 0) abs(it.optLong("duration") - durationMs) else 0L }
+            if (best != null) {
+                return best.optString("id") to best.optString("accesskey")
+            }
         }
-        val body = get(url) ?: return null
-        val candidates = runCatching { JSONObject(body).optJSONArray("candidates") }.getOrNull() ?: return null
-        val best = (0 until candidates.length())
-            .mapNotNull { candidates.optJSONObject(it) }
-            .filter { it.optString("id").isNotEmpty() && it.optString("accesskey").isNotEmpty() }
-            // Of a length that can be the same recording; the search answers
-            // something for nearly everything, and a cover or a live take timed
-            // to a different master would sing along out of step.
-            .filter { durationMs <= 0 || abs(it.optLong("duration") - durationMs) <= MAX_DRIFT_MS }
-            .minByOrNull { if (durationMs > 0) abs(it.optLong("duration") - durationMs) else 0L }
-            ?: return null
-        return best.optString("id") to best.optString("accesskey")
+        return null
     }
 
     private fun download(id: String, key: String): String? {
@@ -66,6 +83,16 @@ object KuGou {
         val content = runCatching { JSONObject(body).optString("content") }.getOrNull()
             ?.takeIf { it.isNotEmpty() } ?: return null
         return runCatching { decrypt(android.util.Base64.decode(content, android.util.Base64.DEFAULT)) }.getOrNull()
+    }
+
+    private fun downloadLrc(id: String, key: String): String? {
+        val url = "$DOWNLOAD_URL?ver=1&client=pc&fmt=lrc&charset=utf8&id=${encode(id)}&accesskey=${encode(key)}"
+        val body = get(url) ?: return null
+        val content = runCatching { JSONObject(body).optString("content") }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching {
+            String(android.util.Base64.decode(content, android.util.Base64.DEFAULT), Charsets.UTF_8)
+        }.getOrNull()
     }
 
     /** KRC's own encryption, the same in every client that reads it. */
@@ -96,6 +123,7 @@ object KuGou {
         val lines = krc.lineSequence().mapNotNull { line ->
             val head = LINE.find(line) ?: return@mapNotNull null
             val start = head.groupValues[1].toLong()
+            val duration = head.groupValues[2].toLong()
             val pieces = WORD.findAll(line.substring(head.range.last + 1)).toList()
             // The line keeps the spaces between the pieces; the words do not,
             // as TTML's do not either: the view finds each word in the line.
@@ -106,7 +134,14 @@ object KuGou {
                 word.groupValues[3].trim().takeIf { it.isNotEmpty() }
                     ?.let { LyricWord(start + offset, start + offset + length, it) }
             }
-            if (text.isEmpty()) null else LyricLine(startTimeMs = start, text = text, words = words)
+            if (text.isEmpty()) null else LyricLine(
+                startTimeMs = start,
+                endTimeMs = start + duration,
+                text = text,
+                words = words,
+                isSyllablePrecise = words.isNotEmpty(),
+                isBackground = LyricifyParser.isParenthesisBackgroundText(text),
+            )
         }.toList()
         val firstSung = lines.indexOfFirst { line ->
             val text = line.text

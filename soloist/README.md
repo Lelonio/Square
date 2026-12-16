@@ -44,7 +44,17 @@ a memory file by path, so the loader is no longer run on `/proc/self/fd/N`;
 that remains the fallback where the mapping itself is refused.
 glibc's `LD_PRELOAD` and `LD_AUDIT` are passed as `SQ_LD_PRELOAD` and
 `SQ_LD_AUDIT`, which the launcher renames just before the exec, so Android's
-own linker, which starts the launcher, does not act on them.
+own linker, which starts the launcher, does not act on them. `guard.c` takes
+`LD_PRELOAD`, `LD_AUDIT` and `LD_LIBRARY_PATH` out of the environment again once
+glibc has read them, and the launcher leaves `SQ_BIN`, `SQ_LOADER` and
+`SQ_LIBRARY_PATH` there: Soloist starts its Crashpad handler by running
+`/proc/self/exe`, which is the launcher, and the launcher builds the same line
+again for it, with the helper's arguments after `@BIN`. Before, Android's
+linker loaded glibc's libc for that run and failed (`cannot find
+verneed/verdef ... "_res"`). The Crashpad handler itself
+(`--type=crashpad-handler`) is not started: it would upload minidumps of
+Soloist's memory to `soloist-crashdump.spotify.com`, and Soloist runs on
+without it.
 
 Environment: `GLIBC_TUNABLES=glibc.pthread.rseq=0`, `SSL_CERT_FILE`, `HOME`,
 `TMPDIR`, and for the audio `SQUARE_PCM_FIFO`, `SQUARE_XFADE_MS`,

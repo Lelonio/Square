@@ -30,7 +30,21 @@ internal class TouchRefreshRate(private val activity: Activity) {
     private var requested = NO_PREFERENCE
 
     /** Asks for the fastest mode; called as the app comes on screen. */
-    fun hold() = request(fastestMode())
+    fun hold() {
+        request(fastestMode())
+        // And for every frame of it. Since Android 15 a view that changes over
+        // a large part of the window votes for the "normal" rate, which a
+        // phone may set at sixty, and the window is then fed sixty frames a
+        // second whatever mode the screen is in: a Canvas playing, the video
+        // filling the player, held the whole player at sixty on a screen
+        // running at 120, where Spotify's own app plays it at 120.
+        if (Build.VERSION.SDK_INT >= 35 && !balancedOff) {
+            balancedOff = true
+            runCatching { activity.window.setFrameRatePowerSavingsBalanced(false) }
+        }
+    }
+
+    private var balancedOff = false
 
     /** Lets the mode go, for an activity that is leaving the screen. */
     fun reset() = request(NO_PREFERENCE)

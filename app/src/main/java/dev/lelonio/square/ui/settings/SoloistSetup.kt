@@ -32,6 +32,8 @@ internal class SoloistSetupUi(
     val signedIn: Boolean,
     val account: String?,
     val error: String?,
+    val launchFailed: Boolean,
+    val retryLaunch: () -> Unit,
     /** Given up on for now, librespot playing: why. */
     val failed: String?,
     val choose: (soloist: Boolean) -> Unit,
@@ -71,6 +73,8 @@ internal fun rememberSoloistSetup(): SoloistSetupUi {
         signedIn = running.loggedIn || account != null,
         account = account,
         error = setup.error,
+        launchFailed = setup.launchFailed,
+        retryLaunch = { SoloistEngine.start(context) },
         failed = failed,
         // Kept at once: Soloist becomes the engine by itself when it has a
         // key, the binary and an account, wherever the listener is by then.
@@ -109,7 +113,10 @@ internal fun soloistAccountStatus(soloist: SoloistSetupUi): String = when {
     )
     soloist.savedKey.isEmpty() || !soloist.installed ->
         androidx.compose.ui.res.stringResource(dev.lelonio.square.R.string.soloist_account_wait)
-    else -> androidx.compose.ui.res.stringResource(dev.lelonio.square.R.string.soloist_account_pair)
+    else -> androidx.compose.ui.res.stringResource(
+        dev.lelonio.square.R.string.soloist_account_pair,
+        dev.lelonio.square.playback.ConnectName.forSoloist(LocalContext.current),
+    )
 }
 
 /** The download's progress, while there is one. */

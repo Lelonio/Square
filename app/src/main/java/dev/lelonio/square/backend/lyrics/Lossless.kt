@@ -32,7 +32,9 @@ import org.json.JSONObject
  */
 object Lossless {
 
-    private val http = OkHttpClient()
+    private val http = OkHttpClient.Builder()
+        .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     /**
      * @param durationMs tells versions apart — a single, an album cut and a live

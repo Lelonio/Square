@@ -58,7 +58,12 @@ enum class GlassProfile(
             surfaceOpacity = 0.55f,
         )
 
-        Balanced -> GlassEffectConfig()
+        Balanced -> GlassEffectConfig(
+            // Skip the extra 7-pass frostRows chain by default so Liquid Glass
+            // stays within GPU scratch-surface budgets at 120 Hz; Quality keeps
+            // deeper frost enabled and users can still toggle frost manually.
+            frost = false,
+        )
 
         Quality -> GlassEffectConfig(
             vibrancy = 1.4f,
@@ -66,6 +71,7 @@ enum class GlassProfile(
             lensHeight = 0.5f,
             lensAmount = 0.8f,
             chromaticAberration = true,
+            frost = true,
         )
     }
 }
@@ -124,6 +130,15 @@ class GlassStore(private val context: Context) {
     fun setIos27(value: Boolean) = putBoolean(KEY_IOS27, value)
 
     fun setFrost(value: Boolean) = putBoolean(KEY_FROST, value)
+
+    /**
+     * Dev builds, from adb: the glass in another style until the app starts
+     * again, for measuring what the material costs; nothing is saved. Null
+     * goes back to the listener's own.
+     */
+    fun tryStyle(style: GlassStyle?) {
+        _config.value = if (style == null) read() else read().copy(style = style)
+    }
 
     fun setPlayerEnabled(value: Boolean) = putBoolean(KEY_PLAYER, value)
 
@@ -228,7 +243,13 @@ class GlassStore(private val context: Context) {
             chromaticAberration = prefs.getBoolean(KEY_DISPERSION, base.chromaticAberration),
             depthEffect = prefs.getBoolean(KEY_DEPTH, base.depthEffect),
             ios27 = prefs.getBoolean(KEY_IOS27, base.ios27),
-            frost = prefs.getBoolean(KEY_FROST, base.frost),
+            // Not on a mid-range phone unless asked for: the frost costs about
+            // as much again as the rest of the glass, and a plain blur stands
+            // in for it with little to tell them apart. See DeviceTier.
+            frost = prefs.getBoolean(
+                KEY_FROST,
+                base.frost && !dev.lelonio.square.ui.perf.DeviceTier.midRange,
+            ),
             playerEnabled = prefs.getBoolean(KEY_PLAYER, base.playerEnabled),
             miniPlayerEnabled = prefs.getBoolean(KEY_MINI_PLAYER, base.miniPlayerEnabled),
             navBarEnabled = prefs.getBoolean(KEY_NAV_BAR, base.navBarEnabled),

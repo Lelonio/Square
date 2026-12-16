@@ -22,7 +22,9 @@ import org.json.JSONObject
  */
 object BetterLyrics {
 
-    private val http = OkHttpClient()
+    private val http = OkHttpClient.Builder()
+        .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     suspend fun lyrics(title: String, artist: String, durationMs: Long): Lyrics? =
         withContext(Dispatchers.IO) {

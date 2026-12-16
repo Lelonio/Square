@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.browse
 
+import dev.lelonio.square.ui.PageCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,27 +207,30 @@ private fun MixTile(
     mix: dev.lelonio.square.data.CatalogPlaylist,
     onClick: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .width(146.dp)
-            .pressable(onClick, pressedScale = 0.97f),
-    ) {
-        Artwork(
-            url = mix.artworkUrl,
-            title = mix.name,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
-            corner = 12.dp,
-            decodeSize = 146.dp,
-        )
-        Text(
-            mix.name,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+    PageCard { card ->
+        Column(
+            Modifier
+                .width(146.dp)
+                .then(card)
+                .pressable(onClick, pressedScale = 0.97f),
+        ) {
+            Artwork(
+                url = mix.artworkUrl,
+                title = mix.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                corner = 12.dp,
+                decodeSize = 146.dp,
+            )
+            Text(
+                mix.name,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 

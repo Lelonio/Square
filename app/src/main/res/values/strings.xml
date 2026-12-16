@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's text, in English.
-
-    English is the base rather than Italian even though Italian is what it was
-    written in: a locale nobody translated falls back to this file, and English
-    is the one a stranger is likeliest to read. The Italian originals live in
-    values-it.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
@@ -25,6 +22,7 @@
     <string name="translation">Translation</string>
     <string name="pronunciation">Pronunciation</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Listen only</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="credits_none">Nobody credited</string>
@@ -155,6 +153,15 @@
     <string name="speed">Speed</string>
     <string name="pitch">Pitch</string>
     <string name="reverb">Reverb</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Downloading the voice model… %1$d%%</string>
+    <string name="stems_loading">Preparing the voice model…</string>
+    <string name="stems_failed">The voice model is unavailable</string>
+    <string name="separation">Voice separation</string>
+    <string name="separation_quality">Quality (MDX-Net, on the GPU)</string>
+    <string name="separation_light">Light (Spleeter, on the processor)</string>
+    <string name="separation_note">For the karaoke and the a cappella. The model is downloaded the first time either is turned on (15 MB for Quality, 39 MB for Light). Light leaves some of the band in the voice, but runs on any phone.</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">End of track</string>
@@ -236,6 +243,7 @@
     <string name="youtube_expired_title">YouTube Music session expired</string>
     <string name="youtube_expired_body">YouTube Music no longer accepts this sign-in. Pages still open without it; sign in again for your own home and library.</string>
     <string name="later">Later</string>
+    <string name="connect_device_restricted">Spotify restricts Web API control for this device.</string>
     <string name="needs_your_app">You need your own Spotify application: set it up in Search.</string>
 
     <!-- Web API setup -->
@@ -289,6 +297,11 @@
     <string name="update_installing">Waiting for you to confirm</string>
     <string name="update_needs_permission">Allow installing — tap</string>
     <string name="update_failed">Not now — tap to retry</string>
+    <string name="update_signed_differently">This copy of Square is signed differently from the releases on GitHub, so Android refuses to update it. Uninstall Square once, then install the latest version from the releases page. Updates work from then on.</string>
+    <string name="update_no_space">Not enough space on the phone to install the update.</string>
+    <string name="update_did_not_install">Android did not install the update. Try again, or install it from the releases page.</string>
+    <string name="update_open_releases">Open releases</string>
+    <string name="update_reinstall">Reinstall from GitHub — tap</string>
     <string name="quality">Audio quality</string>
     <string name="backend">Source</string>
     <string name="backend_spotify">Spotify</string>
@@ -330,6 +343,13 @@
     <string name="update_install">Install</string>
     <string name="download_get_app">Get YTDLnis</string>
     <string name="download_with">Download with YTDLnis</string>
+    <string name="normalisation">Volume normalisation</string>
+    <string name="normalisation_off">Off: each song as it was mastered</string>
+    <string name="normalisation_quiet">Quiet</string>
+    <string name="normalisation_normal">Normal (Spotify)</string>
+    <string name="normalisation_loud">Loud</string>
+    <string name="normalisation_louder">Louder</string>
+    <string name="normalisation_note">Brings every song to the same loudness, on both engines. Louder levels hold the peaks with a limiter.</string>
     <string name="crossfade">Crossfade</string>
     <string name="crossfade_off">Off</string>
     <string name="crossfade_seconds">%1$d seconds</string>
@@ -446,6 +466,7 @@
     <string name="remove_download">Remove download</string>
     <string name="cancel_download">Cancel download</string>
     <string name="playback_refused">Spotify isn\'t letting songs play right now. Try again in a few minutes. If it keeps happening, sign out and sign in again.</string>
+    <string name="playback_refused_account_soloist">Spotify doesn\'t let this account play songs through librespot. Choose Soloist in Settings → Playback: it plays them.</string>
     <string name="playback_refused_account">Spotify doesn\'t let this account play songs in apps like Square. It isn\'t something the app can fix; another Premium account may work.</string>
     <string name="downloaded">Downloaded</string>
     <string name="local_file">Local file</string>
@@ -458,6 +479,8 @@
     <string name="download_waiting_wifi_hint">Downloads will start on Wi‑Fi. To use mobile data too, turn off “%3$s” in %1$s → %2$s.</string>
     <string name="download_waiting_network">Waiting for a connection</string>
     <string name="download_waiting_engine">Waiting for Spotify</string>
+    <string name="download_refused_title">Spotify won\'t let this account download</string>
+    <string name="download_refused_account">Spotify doesn\'t give this account the keys downloads need, so nothing can be downloaded. It isn\'t something the app can fix; another Premium account may work.</string>
     <string name="download_extras">Finishing covers and lyrics</string>
     <string name="download_quality">Download quality</string>
     <string name="download_quality_note">What a download is kept at. There is no automatic setting here: a download happens once and stays, so it should not be the copy your connection happened to allow that minute.</string>
@@ -627,6 +650,9 @@
     <string name="queue_removed">Removed from the queue</string>
     <string name="queue_undo">Undo</string>
     <string name="queue_reorder">Drag to reorder</string>
+    <string name="reorder_tracks">Reorder songs</string>
+    <string name="reorder_done">Done</string>
+    <string name="reorder_pinned">Reorder pinned</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
@@ -730,11 +756,14 @@
     <string name="lyrics_delay">Lyrics delay</string>
     <string name="theme_pure_black">Pure black</string>
     <string name="theme_pure_black_note">In the dark theme, pages on true black: on an OLED screen those pixels are off.</string>
+    <string name="pages_from_cover">Open pages from their cover</string>
+    <string name="pages_from_cover_note">Off, a page slides in as before: less to draw on an older phone.</string>
     <string name="lyrics_folder_title">Lyrics files</string>
     <string name="lyrics_folder_choose">Choose your music folder</string>
     <string name="lyrics_folder_forget">Forget the folder</string>
     <string name="lyrics_folder_note">Square shows an .lrc file with the same name as the song beside it, like song.mp3 and song.lrc. From Android 13 it needs to be shown the folder your music is in. Lyrics written into the song’s tags are read without it.</string>
     <string name="stream_quality">Stream quality</string>
+    <string name="stream_downloaded">playing from your download</string>
     <string name="stream_quality_lossless">Lossless</string>
     <string name="stream_quality_very_high">Very high</string>
     <string name="stream_quality_high">High</string>
@@ -755,9 +784,10 @@
     <string name="soloist_expires">Downloaded, works for %1$d more days</string>
     <string name="soloist_downloading">Downloading…</string>
     <string name="soloist_download_failed">Download failed: %1$s</string>
+    <string name="soloist_launch_failed">Square could not start Soloist. Try starting it again.</string>
     <string name="soloist_step_account">3. Sign in</string>
     <string name="soloist_account_wait">Do steps 1 and 2 first.</string>
-    <string name="soloist_account_pair">Open the Spotify app on a phone or computer on this Wi-Fi, tap the devices button and choose Square. This is needed only once.</string>
+    <string name="soloist_account_pair">Open the Spotify app on a phone or computer on this Wi-Fi, tap the devices button and choose %1$s. This is needed only once.</string>
     <string name="soloist_account_done">Signed in as %1$s</string>
     <string name="soloist_error">Soloist says: %1$s</string>
     <string name="onboarding_engine_intro">Square can play Spotify with one of two players. librespot works right away. Soloist is Spotify\'s own player, with lossless audio, and takes a few minutes to set up.</string>
@@ -789,4 +819,27 @@
     <string name="jam_join_failed">Could not join the Jam</string>
     <string name="jam_scan">Scan a Jam code</string>
     <string name="jam_of">Jam of %1$s</string>
+    <string name="wrapped_title">Your Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Relive your year on Spotify.</string>
+    <string name="wrapped_go">Let’s go!</string>
+    <string name="wrapped_chip" translatable="false">Wrapped</string>
+    <string name="wrapped_for_you">Your top songs</string>
+    <string name="lyrics_syllable">Syllable by syllable</string>
+    <string name="lyrics_sync_mode">Sync</string>
+    <string name="lyrics_sync_syllable">Syllable</string>
+    <string name="lyrics_sync_word">Word</string>
+    <string name="lyrics_sync_line">Line</string>
+    <string name="lyrics_overlapping">Overlapping lines</string>
+    <string name="lyrics_overlapping_summary">Keep duet and overlapping lines lit together</string>
+    <string name="lyrics_presets">Animation presets</string>
+    <string name="lyrics_preset_default">Default</string>
+    <string name="lyrics_preset_energy">High energy</string>
+    <string name="lyrics_preset_dreamy">Dreamy glow</string>
+    <string name="lyrics_preset_minimal">Minimal</string>
+    <string name="lyrics_inactive_blur">Blur on other lines</string>
+    <string name="lyrics_glow_intensity">Glow</string>
+    <string name="lyrics_glow_radius">Glow radius</string>
+    <string name="lyrics_jump">Jump</string>
+    <string name="lyrics_size">Lyrics size</string>
+    <string name="lyrics_recenter">Back to the song</string>
 </resources>

@@ -208,7 +208,10 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItem?.mediaId ?: return
         val nextIndex = player.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return
         val next = player.getMediaItemAt(nextIndex).mediaId
-        if (next == current || (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:"))) return
+        if (next == current) return
+        if (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(next)
+        ) return
         val target = if (downloadedHere(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
         if (target == playerKind) return
         val duration = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: return
@@ -228,7 +231,7 @@ class PlaybackService : MediaLibraryService() {
             val items = whole?.first ?: (0 until player.mediaItemCount).map(player::getMediaItemAt)
             val index = whole?.second ?: at
             android.util.Log.i(TAG, "${player.duration - player.currentPosition} ms left: ${target.name.lowercase()} takes the next song")
-            handOver(target, items, index, 0L, playing = true)
+            handOver(target, items, index, 0L, playing = true, natural = true)
         }
     }
 
@@ -441,6 +444,13 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var crossfade: dev.lelonio.square.data.CrossfadeStore
     private var saveJob: Job? = null
 
+    /** The debounced save waiting to be made; see [scheduleSavePlayback]. */
+    private var pendingSave: Job? = null
+
+    /** Which snapshot is the newest, so an older one never lands on top of it. */
+    private val saveGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val saveLock = Any()
+
     private val playbackHost = object : dev.lelonio.square.backend.PlaybackHost {
         override val context get() = this@PlaybackService
         override val looper get() = mainLooper
@@ -466,7 +476,10 @@ class PlaybackService : MediaLibraryService() {
         startListeningRecorder()
         startWidgetUpdates()
         browseTree = MediaBrowseTree(this, scope, ::ensurePlayerFor, ::resumption)
-        session = MediaLibrarySession.Builder(this, player, browseTree)
+        // Covers go out to the session as the app's own addresses, which
+        // Android Auto's small card needs (#137); see CarArtwork.
+        CarArtwork.attach(this)
+        session = MediaLibrarySession.Builder(this, CarArtworkPlayer(player), browseTree)
             // Without this the notification is inert to a tap: Media3 has no way
             // to know which activity owns the session. `SINGLE_TOP` so an app
             // already running comes forward rather than starting a second copy
@@ -519,11 +532,33 @@ class PlaybackService : MediaLibraryService() {
 
         // Offline (no network, or asked for): Soloist can play nothing, and
         // librespot plays what is downloaded, so the queue goes to it.
+        //
+        // Not while Soloist is still playing: it holds the song it is on, and
+        // the network dropping for a moment with the screen off (the phone
+        // changing cell, or Wi-Fi going to sleep) took the music away from it
+        // mid-song for librespot, which stayed in front once the network was
+        // back. It goes when Soloist stops for want of the network, and comes
+        // back to Soloist with the network.
         scope.launch {
-            dev.lelonio.square.playback.OfflineMode.active.collect { offline ->
+            dev.lelonio.square.playback.OfflineMode.active.collectLatest { offline ->
                 if (offline && playerKind == PlayerKind.SOLOIST) {
+                    while (playerKind == PlayerKind.SOLOIST && player.isPlaying &&
+                        dev.lelonio.square.playback.OfflineMode.reason.value != dev.lelonio.square.playback.OfflineMode.Reason.MANUAL
+                    ) {
+                        delay(2_000)
+                    }
+                    if (playerKind != PlayerKind.SOLOIST) return@collectLatest
                     android.util.Log.i(TAG, "offline: the queue goes to librespot and the downloads")
+                    leftSoloistOffline = true
                     swapPlayer(PlayerKind.SPOTIFY, restore = true)
+                } else if (!offline && leftSoloistOffline) {
+                    leftSoloistOffline = false
+                    if (soloistWanted() && playerKind == PlayerKind.SPOTIFY &&
+                        !downloadedHere(player.currentMediaItem?.mediaId)
+                    ) {
+                        android.util.Log.i(TAG, "online again: the queue goes back to Soloist")
+                        swapPlayer(PlayerKind.SOLOIST, restore = true)
+                    }
                 }
             }
         }
@@ -748,6 +783,15 @@ class PlaybackService : MediaLibraryService() {
         // The crossfade is part of the same configuration and just as fixed, so
         // it takes the same road: a new engine, with the queue put back where
         // it was.
+        // The normalisation amount, heard at once on Soloist and librespot.
+        scope.launch {
+            container.preferences.normalisationDb.drop(1).collect { db ->
+                dev.lelonio.square.playback.soloist.SoloistEngine.setNormalisation(this@PlaybackService, db)
+                // librespot hears it at once too, with no new engine (and no
+                // second of silence): see set_normalisation in engine.rs.
+                applyNormalisation(db)
+            }
+        }
         scope.launch {
             crossfade.seconds.drop(1).collect {
                 // Soloist's libpulse reads it while it runs: no new run, which
@@ -790,6 +834,10 @@ class PlaybackService : MediaLibraryService() {
                     // the artist and the cover of what plays elsewhere.
                     val described = elsewhere?.let { describeRemote(it) }
                     librespot?.showRemote(described)
+                    // And Soloist's player, when it is the one in front: its
+                    // session is the one the notification and the volume keys
+                    // read.
+                    (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.showRemote(described)
                 }
         }
 
@@ -819,6 +867,9 @@ class PlaybackService : MediaLibraryService() {
      * the setting but what is being played; see [ensurePlayerFor].
      */
     private enum class PlayerKind { SPOTIFY, YOUTUBE, LOCAL, VIDEO, SPOTIFY_WEB, SOLOIST }
+
+    /** Soloist was let go of for the network gone; it is taken back with the network. */
+    private var leftSoloistOffline = false
 
     private var playerKind = PlayerKind.SPOTIFY
         set(value) {
@@ -1035,7 +1086,13 @@ class PlaybackService : MediaLibraryService() {
         if (playerKind != PlayerKind.SPOTIFY) return
         scope.launch {
             kotlinx.coroutines.delay(600)
-            if (playerKind == PlayerKind.SPOTIFY) StreamQuality.librespot(NativeBridge.playingKbps)
+            if (playerKind == PlayerKind.SPOTIFY) {
+                StreamQuality.librespot(
+                    NativeBridge.playingKbps,
+                    downloadedHere(player.currentMediaItem?.mediaId),
+                    NativeBridge.playingCodec,
+                )
+            }
         }
     }
 
@@ -1058,7 +1115,9 @@ class PlaybackService : MediaLibraryService() {
         if (System.currentTimeMillis() - handedOverAt < HANDOVER_SETTLE_MS) return
         if (dev.lelonio.square.playback.OfflineMode.active.value) return
         val uri = item?.mediaId ?: return
-        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:")) return
+        if (!uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:") &&
+            !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(uri)
+        ) return
         // Soloist's player just built shows the account's song, which may be
         // librespot's own: handed back on it, a song tapped for Soloist went
         // to librespot with the old queue.
@@ -1097,6 +1156,8 @@ class PlaybackService : MediaLibraryService() {
         index: Int,
         position: Long,
         playing: Boolean,
+        /** A song running into the next, not a change asked for; see below. */
+        natural: Boolean = false,
     ) {
         if (handingOver) return
         handingOver = true
@@ -1104,10 +1165,18 @@ class PlaybackService : MediaLibraryService() {
         // librespot's song goes on until Soloist's is heard: Soloist takes a
         // second or so to start a stream, and stopped first, that second was
         // silence. Its own song then fades out under the new one.
-        val overlap = playing && wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+        // As a song runs into the next, over the crossfade; on a skip over
+        // the skip fade, as a skip on one engine goes, and none with that
+        // off. Left on a skip for the whole crossfade, the song skipped
+        // played on over Soloist's.
+        val skipFade = container.preferences.skipFadeMs().toLong()
+        val overlap = (natural || skipFade > 0) && playing &&
+            wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+        val fadeMs = if (natural) null else skipFade
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         scope.launch {
             try {
+                if (wanted == PlayerKind.SOLOIST) dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
                 swapPlayer(wanted, restore = false, keepSounding = overlap)
                 player.setMediaItems(items, index, position)
                 player.prepare()
@@ -1116,7 +1185,7 @@ class PlaybackService : MediaLibraryService() {
                 handedOverAt = System.currentTimeMillis()
                 handingOver = false
             }
-            if (overlap) letGoOfParked(heard)
+            if (overlap) letGoOfParked(heard, fadeMs)
         }
     }
 
@@ -1124,14 +1193,25 @@ class PlaybackService : MediaLibraryService() {
      * Fades out and pauses the Spotify player left playing behind Soloist,
      * once Soloist is heard (or after a while, should it never be).
      */
-    private suspend fun letGoOfParked(heardBefore: Int) {
+    private suspend fun letGoOfParked(heardBefore: Int, fadeMs: Long? = null) {
         kotlinx.coroutines.withTimeoutOrNull(HANDOVER_OVERLAP_MAX_MS) {
             dev.lelonio.square.playback.soloist.SoloistAudio.sounding.first { it != heardBefore }
         }
         val parked = parkedSpotify ?: return
-        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) return
-        audioOutput.fadeOutThen(HANDOVER_FADE_MS) {
-            scope.launch { if (parkedSpotify === parked) runCatching { parked.playWhenReady = false } }
+        if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) {
+            parked.parked = false
+            return
+        }
+        // Over the listener's crossfade: the song left behind dissolves into
+        // Soloist's as one song into the next.
+        // A skip's own fade where it was one.
+        val fade = fadeMs ?: dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
+            .takeIf { it > 0 } ?: HANDOVER_FADE_MS
+        audioOutput.fadeOutThen(fade) {
+            scope.launch {
+                if (parkedSpotify === parked) runCatching { parked.playWhenReady = false }
+                parked.parked = false
+            }
         }
     }
 
@@ -1151,6 +1231,9 @@ class PlaybackService : MediaLibraryService() {
     private fun downloadedHere(uri: String?): Boolean {
         // A plain URI, or the car's browse id, whose last part is the song.
         val track = uri?.substringAfterLast('/')?.takeIf { it.startsWith("spotify:") } ?: return false
+        // A local file of a playlist: librespot plays it from the phone's
+        // copy, Soloist cannot play it at all.
+        if (dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(track)) return true
         return runCatching { container.downloads.isDownloaded(track) }.getOrDefault(false)
     }
 
@@ -1159,7 +1242,8 @@ class PlaybackService : MediaLibraryService() {
             dev.lelonio.square.playback.soloist.SoloistEngine.isEnabled(this)
 
     private fun webPlaybackNeeded(): Boolean =
-        container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
+        dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(this) &&
+            container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
             dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(this)
 
     private data class PendingWebPlayback(
@@ -1173,7 +1257,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Keep the failed selection while OAuth is completed; resume through the official SDK. */
     private suspend fun moveToWebPlayback() {
-        if (playerKind != PlayerKind.SPOTIFY) return
+        if (playerKind != PlayerKind.SPOTIFY || !webPlaybackNeeded()) return
         val engine = librespot ?: return
         if (pendingWebPlayback == null) {
             val items = (0 until engine.mediaItemCount).map(engine::getMediaItemAt)
@@ -1282,7 +1366,15 @@ class PlaybackService : MediaLibraryService() {
                 ::soloistContext,
                 playsElsewhere = { uri -> !dev.lelonio.square.playback.OfflineMode.active.value && downloadedHere(uri) },
                 elsewhere = ::playElsewhere,
-            )
+            ).also { made ->
+                // What another device is playing already, mirrored from the
+                // start rather than from its next change.
+                scope.launch {
+                    dev.lelonio.square.data.RemoteConnect.playback.value
+                        ?.takeIf { !OfflineMode.active.value }
+                        ?.let { made.showRemote(describeRemote(it)) }
+                }
+            }
         }
     }
 
@@ -1355,6 +1447,7 @@ class PlaybackService : MediaLibraryService() {
         // the first act of restoring a queue was deleting it.
         if (player.mediaItemCount > 0) runCatching { savePlayback() }
         saveJob?.cancel()
+        pendingSave?.cancel()
 
         // The engine goes only when another *service* takes over.
         //
@@ -1399,6 +1492,9 @@ class PlaybackService : MediaLibraryService() {
             // heard: see [handOver].
             if (!(keepSounding && librespot != null)) runCatching { player.playWhenReady = false }
             if (librespot != null) {
+                // Playing on under Soloist until it is heard: Soloist taking
+                // the audio focus is no reason to stop it there and then.
+                librespot?.parked = true
                 parkedSpotify = librespot
                 librespot = null
             } else {
@@ -1413,7 +1509,7 @@ class PlaybackService : MediaLibraryService() {
             playerKind = kind
             player = buildPlayer(kind)
             player.addListener(buttonsListener)
-            session?.player = player
+            session?.player = CarArtworkPlayer(player)
             redrawButtons()
             // The queue on disk belongs to this player when it is the one being
             // restored into — leaving it out is what made a local song paused
@@ -1436,11 +1532,12 @@ class PlaybackService : MediaLibraryService() {
             runCatching { player.release() }
             releasing = false
             parkedSpotify = null
+            parked.parked = false
             librespot = parked
             playerKind = kind
             player = parked
             player.addListener(buttonsListener)
-            session?.player = player
+            session?.player = CarArtworkPlayer(player)
             redrawButtons()
             if (restore) restoreQueue()
             observeForSaving()
@@ -1451,6 +1548,7 @@ class PlaybackService : MediaLibraryService() {
         // no place in it.
         parkedSpotify?.let { stale ->
             parkedSpotify = null
+            stale.parked = false
             runCatching { stale.release() }
             engineStarted = false
         }
@@ -1472,7 +1570,7 @@ class PlaybackService : MediaLibraryService() {
 
         player = buildPlayer(kind)
         player.addListener(buttonsListener)
-        session?.player = player
+        session?.player = CarArtworkPlayer(player)
         redrawButtons()
         followReverb()
         // The engine is what the Spotify player plays through, so it is started
@@ -1774,8 +1872,8 @@ class PlaybackService : MediaLibraryService() {
                 runCatching {
                     android.util.Log.i(
                         TAG,
-                        "quality: asking for ${'$'}{quality.bitrateKbps()} kbps" +
-                            " (link estimate ${'$'}{quality.linkKbps()} kbps)",
+                        "quality: asking for ${quality.bitrateKbps()} kbps" +
+                            " (link estimate ${quality.linkKbps()} kbps)",
                     )
                     NativeBridge.setQuality(quality.bitrateKbps(), crossfade.durationMs())
                 }
@@ -1860,7 +1958,7 @@ class PlaybackService : MediaLibraryService() {
                     // session's client id — so the two have to agree or the
                     // access point rejects every catalogue call.
                     clientId = SpotifyOAuth.CLIENT_ID,
-                    deviceName = android.os.Build.MODEL ?: "Android",
+                    deviceName = dev.lelonio.square.playback.ConnectName.of(this@PlaybackService),
                     // Kept across launches, so the account sees this phone as
                     // one device rather than a new one every time.
                     deviceId = container.preferences.deviceId(),
@@ -1878,9 +1976,10 @@ class PlaybackService : MediaLibraryService() {
                     bitrateKbps = quality.bitrateKbps().also {
                         android.util.Log.i(
                             TAG,
-                            "quality: starting at ${'$'}it kbps" +
-                                " (link estimate ${'$'}{quality.linkKbps()} kbps)",
+                            "quality: starting at $it kbps" +
+                                " (link estimate ${quality.linkKbps()} kbps)",
                         )
+                        applyNormalisation(container.preferences.normalisationDb.value)
                     },
                     // Off is zero, which is upstream librespot's own behaviour.
                     crossfadeMs = crossfade.durationMs(),
@@ -1955,6 +2054,7 @@ class PlaybackService : MediaLibraryService() {
             // Up with no session: try again for as long as there is a network.
             if (offline) SessionKeeper.sessionMissing()
             if (restoreQueue) restoreQueue()
+            restoreMix()
             // With Soloist chosen, the queue belongs in front of it: the engine
             // is up behind it for the catalogue and for Connect.
             // Not when the song put back is a downloaded one, which plays
@@ -1963,9 +2063,29 @@ class PlaybackService : MediaLibraryService() {
                 !downloadedHere(player.currentMediaItem?.mediaId)
             ) {
                 swapPlayer(PlayerKind.SOLOIST, restore = true)
+                (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.preload()
             }
             observeForSaving()
         }
+    }
+
+    /** The mix of the playlist the queue put back comes from; see Mixes.restore. */
+    private fun restoreMix() {
+        val saved = playbackStore.load() ?: return
+        val uri = saved.contextUri?.takeIf { saved.contextOrdered } ?: return
+        val durations = saved.tracks.filter { it.durationMs > 0 }.associate { it.uri to it.durationMs }
+        scope.launch {
+            val mix = withContext(Dispatchers.IO) { dev.lelonio.square.playback.Mixes.restore(this@PlaybackService, uri, durations) }
+                ?: return@launch
+            dev.lelonio.square.playback.Mixes.set(uri, mix)
+        }
+    }
+
+    /** librespot's normalisation, for the player built next; see NativeBridge.setNormalisation. */
+    private fun applyNormalisation(db: Int) {
+        val off = db == dev.lelonio.square.data.Normalisation.OFF
+        runCatching { NativeBridge.setNormalisation(!off, if (off) 0f else db.toFloat()) }
+            .onFailure { android.util.Log.w(TAG, "normalisation not set: $it") }
     }
 
     /** See the note where it is called, as the engine starts. */
@@ -2053,7 +2173,7 @@ class PlaybackService : MediaLibraryService() {
                         androidx.media3.common.Player.EVENT_REPEAT_MODE_CHANGED,
                     )
                 ) {
-                    savePlayback()
+                    scheduleSavePlayback()
                     recordEpisode()
                 }
             }
@@ -2078,7 +2198,7 @@ class PlaybackService : MediaLibraryService() {
             while (true) {
                 delay(SAVE_INTERVAL_MS)
                 if (player.isPlaying) {
-                    savePlayback()
+                    scheduleSavePlayback()
                     recordEpisode()
                 }
             }
@@ -2189,20 +2309,16 @@ class PlaybackService : MediaLibraryService() {
             } finally {
                 sampledPlayer?.removeListener(listener)
                 val event = sampler.sample(null, false, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime())
-                if (event != null && owner != null) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    container.listeningStore.record(event, owner!!)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (event != null && owner != null) container.listeningStore.record(event, owner!!)
+                    // Written now: the service is going, and the process may
+                    // go with it before the store's own delay is up.
+                    container.listeningStore.flush()
                 }
             }
         }
     }
 
-    /**
-     * Snapshots the queue.
-     *
-     * Read from [PlayQueue] rather than through the Media3 timeline because only
-     * the queue knows the pre-shuffle order and the permutation on top of it;
-     * the timeline exposes just the current sequence.
-     */
     /** What was playing at the last transition, for marking it heard; see observeForSaving. */
     private var episodePlaying: String? = null
 
@@ -2222,8 +2338,56 @@ class PlaybackService : MediaLibraryService() {
      */
     private var releasing = false
 
+    /**
+     * Saves shortly after the last change rather than on every one: a skip fires
+     * several events, and serialising the whole queue for each of them stalled
+     * the main thread. The snapshot is read here, on the player's thread; the
+     * encoding and the write happen off it.
+     */
+    private fun scheduleSavePlayback() {
+        if (releasing) return
+        val source = player
+        pendingSave?.cancel()
+        pendingSave = scope.launch {
+            delay(SAVE_DEBOUNCE_MS)
+            // Swapped since: the new player may not have its queue yet, and
+            // saving it empty would clear the one it is about to restore.
+            if (player !== source) return@launch
+            val snapshot = playbackSnapshot() ?: return@launch
+            val generation = saveGeneration.incrementAndGet()
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                runCatching { writeSnapshot(snapshot, generation) }
+                    .onFailure { android.util.Log.w(TAG, "queue not saved: $it") }
+            }
+        }
+    }
+
+    /**
+     * Saves before returning, for when what comes next reads the store or may be
+     * the end of the process.
+     */
     private fun savePlayback() {
         if (releasing) return
+        pendingSave?.cancel()
+        val snapshot = playbackSnapshot() ?: return
+        writeSnapshot(snapshot, saveGeneration.incrementAndGet())
+    }
+
+    private fun writeSnapshot(snapshot: SavedPlayback, generation: Long) {
+        synchronized(saveLock) {
+            // An empty queue clears the store; see PlaybackStore.save.
+            if (generation == saveGeneration.get()) playbackStore.save(snapshot)
+        }
+    }
+
+    /**
+     * Snapshots the queue; null when what is saved is to be left alone.
+     *
+     * Read from [PlayQueue] rather than through the Media3 timeline because only
+     * the queue knows the pre-shuffle order and the permutation on top of it;
+     * the timeline exposes just the current sequence.
+     */
+    private fun playbackSnapshot(): SavedPlayback? {
         // A backend with no PlayQueue behind it — the YouTube one — is saved off
         // the Media3 timeline instead. That loses the pre-shuffle order, which
         // only librespot's queue knows, so a shuffled queue comes back in the
@@ -2234,28 +2398,26 @@ class PlaybackService : MediaLibraryService() {
         // A video in front of Soloist: what was saved as it came on is Soloist's
         // queue, the one to go back to; the parked engine's would overwrite it
         // with the queue from before Soloist played.
-        if (playerKind == PlayerKind.VIDEO && soloistWanted()) return
+        if (playerKind == PlayerKind.VIDEO && soloistWanted()) return null
         val queue = queue.takeIf { playerKind != PlayerKind.SOLOIST && playerKind != PlayerKind.SPOTIFY_WEB }
-            ?: return saveTimeline()
-        if (queue.items.isEmpty()) {
-            playbackStore.clear()
-            return
-        }
+            ?: return timelineSnapshot()
+        if (queue.items.isEmpty()) return emptySnapshot()
 
-        playbackStore.save(
-            SavedPlayback(
-                tracks = queue.originalTracks.map(::toCatalogTrack),
-                shuffleOrder = queue.shuffleOrder,
-                smartShuffle = queue.smartShuffle,
-                index = queue.currentIndex,
-                positionMs = player.currentPosition.coerceAtLeast(0),
-                repeatMode = player.repeatMode,
-                contextUri = queue.contextUri,
-                contextOrdered = queue.contextIsOrdered,
-                contextLabel = queue.contextLabel,
-            ),
+        return SavedPlayback(
+            // Copied: it is encoded on another thread.
+            tracks = queue.originalTracks.map(::toCatalogTrack),
+            shuffleOrder = queue.shuffleOrder?.toList(),
+            smartShuffle = queue.smartShuffle,
+            index = queue.currentIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            repeatMode = player.repeatMode,
+            contextUri = queue.contextUri,
+            contextOrdered = queue.contextIsOrdered,
+            contextLabel = queue.contextLabel,
         )
     }
+
+    private fun emptySnapshot() = SavedPlayback(tracks = emptyList(), index = 0, positionMs = 0)
 
     /**
      * The same snapshot, taken from the player's own timeline.
@@ -2264,12 +2426,9 @@ class PlaybackService : MediaLibraryService() {
      * track's URI, its metadata and the context it came from into each one — so
      * this is a read of what is loaded rather than a second bookkeeping of it.
      */
-    private fun saveTimeline() {
+    private fun timelineSnapshot(): SavedPlayback? {
         val count = player.mediaItemCount
-        if (count == 0) {
-            playbackStore.clear()
-            return
-        }
+        if (count == 0) return emptySnapshot()
         val tracks = (0 until count).map { index ->
             val item = player.getMediaItemAt(index)
             val metadata = item.mediaMetadata
@@ -2287,19 +2446,17 @@ class PlaybackService : MediaLibraryService() {
             )
         }
         val currentTrack = tracks.getOrNull(player.currentMediaItemIndex)
-        if (currentTrack != null && currentTrack.name.isBlank()) return
+        if (currentTrack != null && currentTrack.name.isBlank()) return null
         val extras = player.currentMediaItem?.mediaMetadata?.extras
-        playbackStore.save(
-            SavedPlayback(
-                tracks = tracks,
-                shuffleOrder = null,
-                index = player.currentMediaItemIndex,
-                positionMs = player.currentPosition.coerceAtLeast(0),
-                repeatMode = player.repeatMode,
-                contextUri = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI),
-                contextOrdered = extras?.getBoolean(dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED) == true,
-                contextLabel = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL).orEmpty(),
-            ),
+        return SavedPlayback(
+            tracks = tracks,
+            shuffleOrder = null,
+            index = player.currentMediaItemIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            repeatMode = player.repeatMode,
+            contextUri = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI),
+            contextOrdered = extras?.getBoolean(dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED) == true,
+            contextLabel = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL).orEmpty(),
         )
     }
 
@@ -2598,6 +2755,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** How often the position is written back while playing. */
         private const val SAVE_INTERVAL_MS = 10_000L
+        private const val SAVE_DEBOUNCE_MS = 300L
 
         /** What the engine reports for an account it cannot stream to. */
         private const val PREMIUM_REQUIRED = "premium account required"

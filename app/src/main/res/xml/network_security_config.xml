@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Square talks to Soloist over a WebSocket on the phone itself
+    (ws://127.0.0.1), which is not encrypted. Android 17 lets an app reach its
+    own phone in the clear by default; Android 16 and earlier refuse it unless
+    the app says so, and Soloist never heard a command. Only the phone itself:
+    everything else keeps the platform's defaults.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

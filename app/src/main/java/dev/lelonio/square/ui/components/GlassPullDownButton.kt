@@ -14,12 +14,8 @@
 
 package dev.lelonio.square.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +30,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +78,8 @@ fun GlassPullDownButton(
     /** The label's type, where the button sits beside others that set theirs. */
     labelStyle: androidx.compose.ui.text.TextStyle? = null,
     iconSize: Dp = 20.dp,
+    /** A film inside the glass, where the buttons beside it have one. */
+    surfaceColor: Color = Color.Unspecified,
 ) {
     val sizeModifier = if (label.isNullOrEmpty()) Modifier.size(buttonSize) else Modifier.height(buttonSize)
     val padding = if (label.isNullOrEmpty()) 0.dp else 16.dp
@@ -103,6 +100,7 @@ fun GlassPullDownButton(
     }
     if (trigger != null) {
         androidx.compose.runtime.SideEffect {
+            trigger.film = surfaceColor
             trigger.iconContent = {
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = padding),
@@ -113,13 +111,18 @@ fun GlassPullDownButton(
         }
         androidx.compose.runtime.DisposableEffect(trigger) { onDispose { trigger.iconContent = null } }
     }
+    val latestBounds = androidx.compose.runtime.remember { arrayOf(IntRect.Zero) }
     Box(modifier.then(sizeModifier)) {
         LiquidButton(
-            onClick = onOpen,
+            onClick = {
+                onAnchor(latestBounds[0])
+                onOpen()
+            },
             backdrop = backdrop,
+            ownGlass = trigger != null,
             modifier = sizeModifier
                 .then(if (trigger != null) Modifier.glassMenuTrigger(trigger) else Modifier)
-                .onGloballyPositioned { onAnchor(it.boundsInRoot().toIntRect()) }
+                .onGloballyPositioned { latestBounds[0] = it.boundsInRoot().toIntRect() }
                 .then(
                     if (semanticLabel != null) {
                         Modifier.semantics { contentDescription = semanticLabel }
@@ -129,6 +132,7 @@ fun GlassPullDownButton(
                 ),
             contentHeight = buttonSize,
             contentPadding = padding,
+            surfaceColor = surfaceColor,
         ) {
             Items(Modifier.alpha(0f))
         }
@@ -150,7 +154,7 @@ private fun Rect.toIntRect() = IntRect(left.toInt(), top.toInt(), right.toInt(),
 /**
  * Upstream's GlassMenuItem: a row at least 44 dp tall, its title 17 sp at 90 %
  * of the ink, an optional 20 dp icon ahead of it and a trailing mark after.
- * Pressed, the row lights with 15 % white in a 24 dp capsule and gives to 98 %.
+ * The light under a finger is the menu's, one for all its rows; see MenuTouch.
  *
  * Upstream draws the chosen option of a pull-down with whatever the caller
  * puts at its end; [selected] puts a check there, as the menus here did.
@@ -165,14 +169,6 @@ fun GlassMenuItem(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val morph = LocalChoiceRowMorph.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    // AnimatedScale: 150 ms, easeOutCubic.
-    val scale by animateFloatAsState(
-        if (pressed) 0.98f else 1f,
-        tween(150, easing = androidx.compose.animation.core.CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)),
-        label = "menuItemScale",
-    )
     Box(
         Modifier
             .choiceRowMorph(morph)
@@ -182,13 +178,8 @@ fun GlassMenuItem(
             .padding(horizontal = 12.dp)
             // Upstream's 2 dp between rows.
             .padding(vertical = 1.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            // Instant on the press, as upstream's AnimatedContainer is.
-            .background(if (pressed) Color(0x26FFFFFF) else Color.Transparent, RoundedCornerShape(24.dp))
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .menuRow(enabled = enabled, choose = onClick)
+            .clickable(interactionSource = null, indication = null, enabled = enabled && LocalMenuOpen.current, onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
@@ -227,7 +218,7 @@ fun GlassMenuItem(
     }
 }
 
-/** Upstream's GlassMenuDivider: a 0.5 dp line at 45 % of the ink, 12 dp of room, inset 8 dp. */
+/** Upstream's GlassMenuDivider: a 0.5 dp line, 12 dp of room, inset 8 dp. */
 @Composable
 fun GlassMenuDivider() {
     val morph = LocalChoiceRowMorph.current
@@ -244,7 +235,7 @@ fun GlassMenuDivider() {
             Modifier
                 .fillMaxWidth()
                 .height(0.5.dp)
-                .background(GlassInk.copy(alpha = 0.45f)),
+                .background(GlassInk.copy(alpha = 0.2f)),
         )
     }
 }

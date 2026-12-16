@@ -337,6 +337,15 @@ the one making the sound, and refused to do its job.
 go-librespot keeps the same answer as a single boolean it owns and gates
 everything on it; this is that boolean, borrowed back out of librespot.
 
+### The patch: an activation asked for while already active
+
+The app asks librespot to activate when it hands it a song Soloist was about to
+play (a download). librespot can still think itself active from before Soloist
+took the playback, and upstream ignores an `Activate` then. The account went on
+naming Soloist, which moved on a song later and took the playback back from
+under the song just loaded. An `Activate` while active is now announced again,
+as a fresh one is (`announcing_activation`).
+
 ### The patch: what is this device playing?
 
 The same shape one step further in. `Spirc` also carries a `PlayingHere` behind

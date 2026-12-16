@@ -34,6 +34,7 @@ use futures_util::{
     FutureExt, StreamExt, TryFutureExt, future, future::FusedFuture,
     stream::futures_unordered::FuturesUnordered,
 };
+use librespot_core::audio_key::AudioKey;
 use librespot_metadata::{audio::UniqueFields, track::Tracks};
 
 use symphonia::core::io::MediaSource;
@@ -205,6 +206,55 @@ pub type PlayerResult = Result<(), Error>;
 /// (the format chosen for a stream, the file's own for a download), so the app
 /// can say what is actually heard. 0 before the first song.
 pub static PLAYING_KBPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// LOCAL PATCH: the format of the song playing now, as the app shows it
+/// ("OGG" for a stream, the file's own for a download or a local file).
+pub static PLAYING_CODEC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// LOCAL PATCH: loudness normalisation on or off, read for every packet, so
+/// the listener's setting is heard at once, as on Soloist, rather than from
+/// the next player built. Upstream fixes it in the player's config.
+pub static NORMALISATION_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// LOCAL PATCH: the normalisation's pregain, in hundredths of a decibel, read
+/// for every packet like [`NORMALISATION_ON`]. A track's factor is worked out
+/// at its load without it, and this is laid over it as it plays.
+pub static NORMALISATION_PREGAIN_CENTI_DB: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(500);
+
+/// LOCAL PATCH: a track's normalisation factor as it is to be heard now: its
+/// own gain with the pregain set now, or none at all with normalisation off.
+fn live_normalisation(track_factor: f64) -> f64 {
+    if !NORMALISATION_ON.load(Ordering::Relaxed) {
+        return 1.0;
+    }
+    let pregain = NORMALISATION_PREGAIN_CENTI_DB.load(Ordering::Relaxed) as f64 / 100.0;
+    track_factor * db_to_ratio(pregain)
+}
+
+/// The format of each file-backed track loaded, by URI, read as it starts.
+static CODEC_OF: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// A file's format as the app shows it, from its extension.
+fn codec_of_path(path: &std::path::Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "m4a" | "mp4" | "aac" => "AAC".into(),
+        "ogg" | "oga" => "OGG".into(),
+        "" => "OGG".into(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+fn note_codec(uri: &SpotifyUri, path: &std::path::Path) {
+    if let Ok(mut known) = CODEC_OF.lock() {
+        let key = uri.to_string();
+        known.retain(|(k, _)| *k != key);
+        known.push((key, codec_of_path(path)));
+        if known.len() > 16 {
+            known.remove(0);
+        }
+    }
+}
 
 pub struct Player {
     commands: Option<mpsc::UnboundedSender<PlayerCommand>>,
@@ -487,6 +537,59 @@ impl TailLimiter {
         let peak = &mut self.peaks[channel];
         *peak = params.attack_cf * *peak + (1.0 - params.attack_cf) * *integrator;
         sample * db_to_ratio(-f64::max(self.peaks[0], self.peaks[1]))
+    }
+}
+
+/// LOCAL PATCH: a song started ahead of the Connect load that will follow it.
+///
+/// Square starts a downloaded song in the player at once and lets Connect's
+/// load of the same song arrive whenever the network allows. That second load
+/// would seek back to where the first one began; while this is set, it finds
+/// the song where it is and leaves it there. The first load of the song arms
+/// it, the second takes it; a load of anything else drops it.
+struct Hold {
+    uri: String,
+    armed: bool,
+    since: std::time::Instant,
+}
+
+static HOLD: std::sync::Mutex<Option<Hold>> = std::sync::Mutex::new(None);
+
+/// How long the Connect load may take to follow before the hold is let go.
+const HOLD_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// LOCAL PATCH: the next load of `uri` is started ahead of Connect; see [`Hold`].
+pub fn hold_position(uri: &SpotifyUri, _position_ms: u32) {
+    if let (Ok(mut hold), Ok(uri)) = (HOLD.lock(), uri.to_uri()) {
+        *hold = Some(Hold {
+            uri,
+            armed: false,
+            since: std::time::Instant::now(),
+        });
+    }
+}
+
+/// Whether this load is Connect catching up with a song already playing.
+fn catching_up(uri: &SpotifyUri) -> bool {
+    let Ok(mut hold) = HOLD.lock() else {
+        return false;
+    };
+    let uri = uri.to_uri().unwrap_or_default();
+    match hold.as_mut() {
+        Some(h) if h.uri == uri && h.since.elapsed() < HOLD_FOR => {
+            if h.armed {
+                *hold = None;
+                true
+            } else {
+                h.armed = true;
+                false
+            }
+        }
+        Some(_) => {
+            *hold = None;
+            false
+        }
+        None => false,
     }
 }
 
@@ -1433,6 +1536,63 @@ impl PlayerTrackLoader {
         }
     }
 
+    /// LOCAL PATCH: the audio key for a file, as `load_track` decides on it.
+    ///
+    /// `None` when the key was refused and the load must end; `Some(None)`
+    /// when the file is to be played without decryption.
+    //
+    // Not all audio files are encrypted. If we can't get a key, try loading the track
+    // without decryption. If the file was encrypted after all, the decoder will fail
+    // parsing and bail out, so we should be safe from outputting ear-piercing noise.
+    //
+    // LOCAL PATCH: a refused key ends the load instead.
+    //
+    // Spotify refuses keys when it is throttling a session, and the
+    // refusal says nothing about the track. Carrying on without one
+    // means handing the decoder an encrypted file: it dies on the first
+    // frame, the track "ends" in half a second, and the engine moves to
+    // the next one — which is refused too. The listener sees the whole
+    // queue flick past in silence, with nothing in the log but a
+    // decoder complaining about the end of the stream.
+    //
+    // Failing the load here puts it on the retry path instead (see
+    // MAX_LOAD_ATTEMPTS above), which waits and tries again, and says
+    // so plainly if it still cannot. Only a refusal or a timeout is
+    // treated this way; any other key failure keeps upstream's
+    // behaviour, since a file that is genuinely unencrypted has to go
+    // on playing.
+    async fn request_key(
+        &self,
+        track_id: SpotifyId,
+        file_id: librespot_core::FileId,
+    ) -> Option<Option<AudioKey>> {
+        // LOCAL PATCH: said before asking, so a download queue running
+        // alongside knows to keep out of the way. Audio keys are limited
+        // per session, and a queue spending that allowance is a queue
+        // stopping the music from starting; see `downloads.rs`.
+        librespot_core::audio_key::note_playback_request();
+        match self.session.audio_key().request(track_id, file_id).await {
+            Ok(key) => Some(Some(key)),
+            Err(e) => {
+                // A key that never came because the session went away
+                // counts too: the connection dropping mid-request answers
+                // "channel closed", and the file is no less encrypted for
+                // it. Played anyway, it was a decoder error and a skip.
+                let refused = matches!(
+                    e.error.downcast_ref::<librespot_core::audio_key::AudioKeyError>(),
+                    Some(librespot_core::audio_key::AudioKeyError::AesKey)
+                        | Some(librespot_core::audio_key::AudioKeyError::Timeout)
+                ) || self.session.is_invalid();
+                if refused {
+                    warn!("no key for <{track_id:?}>, not playing it undecrypted: {e}");
+                    return None;
+                }
+                warn!("Unable to load key, continuing without decryption: {e}");
+                Some(None)
+            }
+        }
+    }
+
     fn stream_data_rate(&self, format: AudioFileFormat) -> Option<usize> {
         let kbps = match format {
             AudioFileFormat::OGG_VORBIS_96 => 12.,
@@ -1533,6 +1693,7 @@ impl PlayerTrackLoader {
         let lookup = self.config.download_lookup.as_ref()?;
         let track_id: SpotifyId = track_uri.try_into().ok()?;
         let downloaded = lookup(&track_id)?;
+        note_codec(track_uri, &downloaded.path);
 
         let began = Instant::now();
 
@@ -1781,12 +1942,45 @@ impl PlayerTrackLoader {
 
         let bytes_per_second = self.stream_data_rate(format)?;
 
+        // LOCAL PATCH: the key asked for once, even if the file is opened again.
+        //
+        // A retry below only replaces a broken cached file; the key for it is
+        // the same, and audio keys are rationed per session.
+        let mut known_key: Option<Option<AudioKey>> = None;
+
         // This is only a loop to be able to reload the file if an error occurred
         // while opening a cached file.
         loop {
-            let encrypted_file = AudioFile::open(&self.session, file_id, bytes_per_second);
+            let open = AudioFile::open(&self.session, file_id, bytes_per_second)
+                .map(|result| (result, began.elapsed()));
 
-            let encrypted_file = match encrypted_file.await {
+            // LOCAL PATCH: the file and its key fetched side by side.
+            //
+            // They are independent requests, one to the CDN and one to the
+            // access point, and asking for the key only once the file had
+            // opened put a whole round trip in front of every uncached track.
+            let (encrypted_file, after_open, key, after_key) = match known_key {
+                Some(key) => {
+                    let (file, after_open) = open.await;
+                    (file, after_open, key, after_open)
+                }
+                None => {
+                    let ((file, after_open), (key, after_key)) = future::join(
+                        open,
+                        self.request_key(track_id, file_id)
+                            .map(|key| (key, began.elapsed())),
+                    )
+                    .await;
+                    // A refusal ends the load whatever became of the file.
+                    let key = key?;
+                    known_key = Some(key);
+                    // Whichever came last is when both were in hand; the log
+                    // below reports the key as the wait beyond the file.
+                    (file, after_open, key, after_key.max(after_open))
+                }
+            };
+
+            let encrypted_file = match encrypted_file {
                 Ok(encrypted_file) => encrypted_file,
                 Err(e) => {
                     error!("Unable to load encrypted file: {e:?}");
@@ -1795,55 +1989,8 @@ impl PlayerTrackLoader {
             };
 
             let is_cached = encrypted_file.is_cached();
-            let after_open = began.elapsed();
 
             let stream_loader_controller = encrypted_file.get_stream_loader_controller().ok()?;
-
-            // Not all audio files are encrypted. If we can't get a key, try loading the track
-            // without decryption. If the file was encrypted after all, the decoder will fail
-            // parsing and bail out, so we should be safe from outputting ear-piercing noise.
-            //
-            // LOCAL PATCH: a refused key ends the load instead.
-            //
-            // Spotify refuses keys when it is throttling a session, and the
-            // refusal says nothing about the track. Carrying on without one
-            // means handing the decoder an encrypted file: it dies on the first
-            // frame, the track "ends" in half a second, and the engine moves to
-            // the next one — which is refused too. The listener sees the whole
-            // queue flick past in silence, with nothing in the log but a
-            // decoder complaining about the end of the stream.
-            //
-            // Failing the load here puts it on the retry path instead (see
-            // MAX_LOAD_ATTEMPTS above), which waits and tries again, and says
-            // so plainly if it still cannot. Only a refusal or a timeout is
-            // treated this way; any other key failure keeps upstream's
-            // behaviour, since a file that is genuinely unencrypted has to go
-            // on playing.
-            // LOCAL PATCH: said before asking, so a download queue running
-            // alongside knows to keep out of the way. Audio keys are limited
-            // per session, and a queue spending that allowance is a queue
-            // stopping the music from starting; see `downloads.rs`.
-            librespot_core::audio_key::note_playback_request();
-            let key = match self.session.audio_key().request(track_id, file_id).await {
-                Ok(key) => Some(key),
-                Err(e) => {
-                    // A key that never came because the session went away
-                    // counts too: the connection dropping mid-request answers
-                    // "channel closed", and the file is no less encrypted for
-                    // it. Played anyway, it was a decoder error and a skip.
-                    let refused = matches!(
-                        e.error.downcast_ref::<librespot_core::audio_key::AudioKeyError>(),
-                        Some(librespot_core::audio_key::AudioKeyError::AesKey)
-                            | Some(librespot_core::audio_key::AudioKeyError::Timeout)
-                    ) || self.session.is_invalid();
-                    if refused {
-                        warn!("no key for <{track_id:?}>, not playing it undecrypted: {e}");
-                        return None;
-                    }
-                    warn!("Unable to load key, continuing without decryption: {e}");
-                    None
-                }
-            };
 
             // LOCAL PATCH: what playing this again from the cache, offline,
             // will need; see `HeardSink`.
@@ -1879,7 +2026,6 @@ impl PlayerTrackLoader {
                 }
             }
 
-            let after_key = began.elapsed();
             let mut decrypted_file = AudioDecrypt::new(key, encrypted_file);
 
             let is_ogg_vorbis = AudioFiles::is_ogg_vorbis(format);
@@ -2055,6 +2201,9 @@ impl PlayerTrackLoader {
         // LOCAL PATCH: the app's matches too; see local_file::set_app_files.
         let entry = self.local_file_lookup.path_for(&track_uri);
 
+        if let Some(path) = entry.as_ref() {
+            note_codec(&track_uri, path);
+        }
         let Some(path) = entry else {
             error!("Unable to find file path for local file <{track_uri}>");
             return None;
@@ -2797,7 +2946,7 @@ impl PlayerInternal {
     /// LOCAL PATCH: see [`LimiterParams`].
     fn limiter_params(&self) -> LimiterParams {
         LimiterParams {
-            dynamic: self.config.normalisation
+            dynamic: NORMALISATION_ON.load(Ordering::Relaxed)
                 && self.config.normalisation_method == NormalisationMethod::Dynamic,
             threshold_db: self.config.normalisation_threshold_dbfs,
             knee_db: self.config.normalisation_knee_db,
@@ -2864,7 +3013,7 @@ impl PlayerInternal {
                     0.0
                 };
                 // Levelled as it was while it played alone, then faded.
-                let tail = fade.limiter.limit(tail * fade.normalisation_factor, &params);
+                let tail = fade.limiter.limit(tail * live_normalisation(fade.normalisation_factor), &params);
                 let mixed = *sample * gain_in + tail * gain_out * volume;
                 *sample = soft_limit(mixed);
             }
@@ -2926,7 +3075,7 @@ impl PlayerInternal {
             let x = fade.done as f64 / fade.total as f64;
             let gain = (x * std::f64::consts::FRAC_PI_2).cos() * volume;
             for sample in samples.iter_mut() {
-                let levelled = fade.limiter.limit(*sample * fade.normalisation_factor, &params);
+                let levelled = fade.limiter.limit(*sample * live_normalisation(fade.normalisation_factor), &params);
                 *sample = soft_limit(levelled * gain);
             }
 
@@ -3109,7 +3258,10 @@ impl PlayerInternal {
                         // want to shave off.
                         //
                         // No matter the case we apply volume attenuation last if there is any.
-                        match (self.config.normalisation, self.config.normalisation_method) {
+                        // LOCAL PATCH: on or off, and the pregain, as set now.
+                        let normalisation_on = NORMALISATION_ON.load(Ordering::Relaxed);
+                        let normalisation_factor = live_normalisation(normalisation_factor);
+                        match (normalisation_on, self.config.normalisation_method) {
                             (false, _) => {
                                 if volume < 1.0 {
                                     for sample in data.iter_mut() {
@@ -3316,6 +3468,17 @@ impl PlayerInternal {
             (loaded_track.bytes_per_second as u64 * 8 / 1000) as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let codec = CODEC_OF
+            .lock()
+            .ok()
+            .and_then(|known| {
+                let key = track_id.to_string();
+                known.iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())
+            })
+            .unwrap_or_else(|| "OGG".into());
+        if let Ok(mut playing) = PLAYING_CODEC.lock() {
+            *playing = codec;
+        }
         let audio_item = Box::new(loaded_track.audio_item.clone());
 
         self.send_event(PlayerEvent::TrackChanged { audio_item });
@@ -3330,6 +3493,11 @@ impl PlayerInternal {
                 config.normalisation_type = NormalisationType::Track;
             }
         };
+        // LOCAL PATCH: the track's own gain only, worked out as if
+        // normalisation were on with no pregain: both are laid over it as it
+        // plays (see `live_normalisation`).
+        config.normalisation = true;
+        config.normalisation_pregain_db = 0.0;
         let normalisation_factor =
             NormalisationData::get_factor(&config, loaded_track.normalisation_data);
 
@@ -3407,6 +3575,10 @@ impl PlayerInternal {
         // load from the start, which is what moving on to the next song is:
         // a load at a position is a seek or a resume, and keeps it.
         let mut position_ms = position_ms;
+        let keep_position = catching_up(&track_id);
+        if keep_position {
+            info!("<{track_id}> already playing ahead of Connect, carrying on");
+        }
         // Whatever song was being brought back to its tempo is gone.
         self.tempo = None;
         if let Some(plan) = self.mix_plan.as_ref() {
@@ -3510,7 +3682,7 @@ impl PlayerInternal {
         {
             if *current_track_id == track_id {
                 // we can use the current decoder. Ensure it's at the correct position.
-                if position_ms != *stream_position_ms {
+                if !keep_position && position_ms != *stream_position_ms {
                     // This may be blocking.
                     *stream_position_ms = decoder.seek(position_ms)?;
                 }
@@ -3747,6 +3919,7 @@ impl PlayerInternal {
             );
         }
 
+        let mut seeked = None;
         if let Some(decoder) = self.state.decoder() {
             match decoder.seek(position_ms) {
                 Ok(new_position_ms) => {
@@ -3764,12 +3937,7 @@ impl PlayerInternal {
                     } = self.state
                     {
                         *stream_position_ms = new_position_ms;
-
-                        self.send_event(PlayerEvent::Seeked {
-                            play_request_id,
-                            track_id: track_id.clone(),
-                            position_ms: new_position_ms,
-                        });
+                        seeked = Some((play_request_id, track_id.clone(), new_position_ms));
                     }
                 }
                 Err(e) => error!("PlayerInternal::handle_command_seek error: {e}"),
@@ -3778,8 +3946,18 @@ impl PlayerInternal {
             error!("Player::seek called from invalid state: {:?}", self.state);
         }
 
-        // ensure we have a bit of a buffer of downloaded data
+        // ensure we have a bit of a buffer of downloaded data before reporting
+        // that the seek is ready to play, so slow uncached seeks don't advance
+        // the client's playback clock while waiting on audio data.
         self.preload_data_before_playback()?;
+
+        if let Some((play_request_id, track_id, new_position_ms)) = seeked {
+            self.send_event(PlayerEvent::Seeked {
+                play_request_id,
+                track_id,
+                position_ms: new_position_ms,
+            });
+        }
 
         if let PlayerState::Playing {
             ref mut reported_nominal_start_time,
@@ -4040,14 +4218,18 @@ impl PlayerInternal {
             ..
         } = self.state
         {
-            let read_ahead_during_playback = AudioFetchParams::get().read_ahead_during_playback;
+            let params = AudioFetchParams::get();
             // Request our read ahead range
-            let request_data_length =
-                (read_ahead_during_playback.as_secs_f32() * bytes_per_second as f32) as usize;
+            let request_data_length = (params.read_ahead_during_playback.as_secs_f32()
+                * bytes_per_second as f32) as usize;
 
-            // Request the part we want to wait for blocking. This effectively means we wait for the previous request to partially complete.
-            let wait_for_data_length =
-                (read_ahead_during_playback.as_secs_f32() * bytes_per_second as f32) as usize;
+            // LOCAL PATCH: wait only for what playback needs to start, as
+            // upstream does. Waiting for the whole read-ahead blocked the
+            // player thread on a seek into unfetched audio until five seconds
+            // of it had arrived; the rest is still requested above and keeps
+            // arriving in the background.
+            let wait_for_data_length = (params.read_ahead_before_playback.as_secs_f32()
+                * bytes_per_second as f32) as usize;
 
             stream_loader_controller.fetch_next_and_wait(request_data_length, wait_for_data_length)
         } else {

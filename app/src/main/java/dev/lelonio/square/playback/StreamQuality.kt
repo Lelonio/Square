@@ -19,6 +19,11 @@ object StreamQuality {
     private val _librespot = MutableStateFlow<String?>(null)
     private val _shown = MutableStateFlow<String?>(null)
     private val _soloistInFront = MutableStateFlow(false)
+    private val _librespotDownloaded = MutableStateFlow(false)
+    private val _downloaded = MutableStateFlow(false)
+
+    /** Whether the song on show plays from its download, not a stream. */
+    val downloaded: StateFlow<Boolean> = _downloaded.asStateFlow()
 
     val label: StateFlow<String?> = _shown.asStateFlow()
 
@@ -33,6 +38,7 @@ object StreamQuality {
 
     private fun publish() {
         _shown.value = if (_soloistInFront.value) _soloist.value else _librespot.value
+        _downloaded.value = !_soloistInFront.value && _librespotDownloaded.value && _librespot.value != null
     }
 
     /** From Soloist: a codec as it logs it ("flac", "vorbis", ...) and its bitrate in bit/s. */
@@ -47,8 +53,17 @@ object StreamQuality {
     }
 
     /** From librespot: the song playing, in kbit/s; 0 for none yet. */
-    fun librespot(kbps: Int) {
-        _librespot.value = if (kbps <= 0) null else "OGG" + kbps(kbps * 1000).orEmpty()
+    fun librespot(kbps: Int, downloaded: Boolean = false, codec: String = "") {
+        val format = codec.ifEmpty { "OGG" }
+        _librespot.value = when {
+            // A file of the phone's: its own format and rate, not the nearest
+            // of Spotify's.
+            downloaded && kbps > 0 -> "$format $kbps"
+            downloaded -> format
+            kbps > 0 -> "OGG" + kbps(kbps * 1000).orEmpty()
+            else -> null
+        }
+        _librespotDownloaded.value = downloaded
         publish()
     }
 

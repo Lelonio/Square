@@ -6,6 +6,20 @@ extern int dprintf(int, const char *, ...);
 #define RTLD_NEXT ((void *)-1l)
 #define SIGSYS 31
 #define EXPORT __attribute__((visibility("default")))
+extern int unsetenv(const char *);
+
+/* glibc's loader has read these by now and keeps what it took from them.
+ * Left in the environment, they would reach whatever Soloist starts: Soloist
+ * running itself again starts the launcher (its /proc/self/exe), and
+ * Android's linker would then load glibc's libraries for it and fail
+ * ("cannot find verneed/verdef ... _res"). The launcher puts them back for a
+ * helper from their SQ_ copies. */
+__attribute__((constructor)) static void forget_loader_environment(void) {
+    unsetenv("LD_PRELOAD");
+    unsetenv("LD_AUDIT");
+    unsetenv("LD_LIBRARY_PATH");
+}
+
 static int (*real_sigaction)(int, const void *, void *);
 EXPORT int sigaction(int sig, const void *act, void *old) {
     if (!real_sigaction) real_sigaction = (int (*)(int, const void *, void *))dlsym(RTLD_NEXT, "sigaction");

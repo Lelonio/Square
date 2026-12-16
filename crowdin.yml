@@ -1,0 +1,19 @@
+# Crowdin: where the app's text is, and where each language's copy goes.
+#
+# The English strings are the source; Crowdin keeps every other language in
+# step with them, and the workflow in .github/workflows/crowdin.yml brings the
+# translations back as a pull request. The project ID and the token are the
+# repository's secrets CROWDIN_PROJECT_ID and CROWDIN_PERSONAL_TOKEN.
+project_id_env: CROWDIN_PROJECT_ID
+api_token_env: CROWDIN_PERSONAL_TOKEN
+preserve_hierarchy: true
+
+files:
+  - source: /app/src/main/res/values/strings.xml
+    translation: /app/src/main/res/values-%two_letters_code%/strings.xml
+    languages_mapping:
+      two_letters_code:
+        # The folders the app already has, by their own names.
+        zh-CN: b+zh+CN
+        pt-BR: pt
+        es-ES: es

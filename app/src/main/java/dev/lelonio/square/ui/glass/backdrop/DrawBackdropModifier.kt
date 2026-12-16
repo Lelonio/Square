@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -31,6 +32,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import kotlinx.coroutines.launch
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -44,6 +46,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.unit.toSize
 import dev.lelonio.square.ui.glass.backdrop.backdrops.LayerBackdrop
+import dev.lelonio.square.ui.glass.backdrop.backdrops.backdropVersionOf
+import dev.lelonio.square.ui.glass.backdrop.backdrops.primaryLayerOf
 import dev.lelonio.square.ui.glass.backdrop.highlight.Highlight
 import dev.lelonio.square.ui.glass.backdrop.highlight.HighlightElement
 import dev.lelonio.square.ui.glass.backdrop.internal.ShapeProvider
@@ -64,6 +68,9 @@ private val DefaultOnDrawBackdrop: DrawScope.(DrawScope.() -> Unit) -> Unit = { 
  * this window and one of them is released at the end of it.
  */
 private const val HandoverMillis = 180f
+
+/** The fade out of a picture of the backdrop; see FreezeBackdrop. */
+private const val StillHandoverMillis = 320f
 
 /**
  * How stale a held capture is allowed to get before it is taken again.
@@ -403,6 +410,7 @@ private class DrawBackdropNode(
         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
     }
 
+    private var latestCoordinates: LayoutCoordinates? = null
     private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
     private var padding by mutableFloatStateOf(0f)
@@ -417,24 +425,32 @@ private class DrawBackdropNode(
     private var recordedBackdropVersion: Int? = null
     private var recordedBackdropOffset: Offset? = null
     private var recordedBackdropSize: IntSize = IntSize.Zero
+    private var recordedLayoutSize: IntSize = IntSize.Zero
 
-    private fun currentBackdropVersion(): Int? = (backdrop as? LayerBackdrop)?.contentVersion
+    private fun currentBackdropVersion(): Int? = backdropVersionOf(backdrop)
 
     /** True if [rect] falls entirely inside a region [backdrop] declared static
      *  this generation — see [LayerBackdrop.isFullyStatic]. */
     private fun isFullyStatic(rect: Rect): Boolean =
         (backdrop as? LayerBackdrop)?.isFullyStatic(rect) == true
 
-    /** Position of this surface within the backdrop source's coordinate space. */
-    private fun currentBackdropOffset(): Offset? {
-        val source = backdrop as? LayerBackdrop ?: return null
+    private fun computeBackdropOffset(selfCoordinates: LayoutCoordinates): Offset? {
+        val source = primaryLayerOf(backdrop) ?: return null
         val sourceCoordinates = source.layerCoordinates ?: return null
-        val selfCoordinates = layoutCoordinates ?: return null
+        if (!sourceCoordinates.isAttached || !selfCoordinates.isAttached) return null
         return try {
             sourceCoordinates.localPositionOf(selfCoordinates)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Position of this surface within the backdrop source's coordinate space. */
+    private fun currentBackdropOffset(): Offset? {
+        // Observe layoutCoordinates so genuine position/size changes invalidate draw().
+        val observed = layoutCoordinates
+        val selfCoordinates = latestCoordinates ?: observed ?: return null
+        return computeBackdropOffset(selfCoordinates)
     }
 
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
@@ -454,7 +470,7 @@ private class DrawBackdropNode(
             with(backdrop) {
                 drawBackdrop(
                     density = effectScope,
-                    coordinates = layoutCoordinates,
+                    coordinates = latestCoordinates ?: layoutCoordinates,
                     layerBlock = layerBlock
                 )
             }
@@ -479,11 +495,76 @@ private class DrawBackdropNode(
     /** True on the previous frame; see the hand-over in [drawBackdropLayer]. */
     private var wasHolding = false
 
+    /** Whether the capture in hand was taken while a backdrop showed a picture. */
+    private var recordedFromStill = false
+
+    /** FrameRate.stillsGeneration when this last recorded; see needsRecord. */
+    private var recordedStillsGeneration = 0
+
+    /** Whether the capture in hand was taken while frozen; see needsRecord. */
+    private var recordedWhileFrozen = false
+
+    /** The frame asked for when a hold runs out; see [scheduleHoldEnd]. */
+    private var holdEnd: kotlinx.coroutines.Job? = null
+
+    private fun scheduleHoldEnd(millis: Float) {
+        if (holdEnd?.isActive == true || !isAttached) return
+        holdEnd = coroutineScope.launch {
+            kotlinx.coroutines.delay(millis.toLong() + 1)
+            invalidateDraw()
+        }
+    }
+
+    /** The next frame of a handover's fade; see [scheduleFadeStep]. */
+    private var fadeStep: kotlinx.coroutines.Job? = null
+
+    /**
+     * Runs a handover's fade to its end on the frame clock.
+     *
+     * The old capture's opacity is a property of its own layer, which the
+     * screen reads at every frame whether or not this surface draws again.
+     * Fading it from here rather than from [draw] means the fade ends even
+     * where the surface is drawn as part of another layer's recording and an
+     * invalidation does not reach it: there it used to stop a step in, and the
+     * old capture stayed over the new one at nearly full strength, a copy of
+     * each group of controls standing where it was halfway through the
+     * player's opening.
+     */
+    private fun scheduleFadeStep() {
+        if (fadeStep?.isActive == true || !isAttached) return
+        val handover = handoverLayer ?: return
+        val startedAt = handoverStartedAt
+        fadeStep = coroutineScope.launch {
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (handoverLayer !== handover || handoverStartedAt != startedAt) return@launch
+                val elapsed = (System.nanoTime() - startedAt) / 1_000_000f
+                val fade = (elapsed / handoverMillis).fastCoerceIn(0f, 1f)
+                handover.alpha = 1f - fade
+                invalidateDraw()
+                if (fade >= 1f) return@launch
+            }
+        }
+    }
+
     /** When this surface last recorded, for the refresh while held. */
     private var lastRecordedAt = 0L
 
+    /** How long the fade under way lasts. */
+    private var handoverMillis = HandoverMillis
+
     /** The capture being faded out of, and when that fade began. */
     private var handoverLayer: GraphicsLayer? = null
+
+    /**
+     * This surface as it looked when a page began to travel, effect and all;
+     * see FrameRate.pagePictures. Drawn in place of the live capture while it
+     * is held: the live one is the screen behind it, which changes on every
+     * frame of the travel, and had the renderer make its blur again each time.
+     */
+    private var picture: androidx.compose.ui.graphics.ImageBitmap? = null
+    private var pictureAsked = false
+    private var pictureLeftAt = 0L
     private var handoverStartedAt = 0L
 
     private fun DrawScope.drawBucketedLayer(bucket: Int): Boolean {
@@ -502,6 +583,7 @@ private class DrawBackdropNode(
         }
         recordedBackdropOffset = offset
         recordedBackdropSize = recordSize
+        recordedLayoutSize = (latestCoordinates ?: layoutCoordinates)?.size ?: IntSize.Zero
 
         val pool = loopPool ?: HashMap<Int, GraphicsLayer>().also { loopPool = it }
         var recorded = false
@@ -535,7 +617,7 @@ private class DrawBackdropNode(
         if (bucket != null) {
             return@drawBackdropLayer drawBucketedLayer(bucket)
         }
-        val layer = graphicsLayer
+        var layer = graphicsLayer
         if (layer != null) {
             val padding = padding
             val scale = backdropScale
@@ -590,11 +672,17 @@ private class DrawBackdropNode(
             // recordings across a fold instead of one per frame, and leaves
             // nothing at the end big enough to see.
             val now = System.nanoTime()
-            val heldLongEnough = (now - lastRecordedAt) / 1_000_000f >= (effectScope.holdRefreshMillis ?: HoldRefreshMillis)
-            val holding = frozen() &&
+            val stills = dev.lelonio.square.ui.perf.FrameRate.stills > 0
+            val pictures = dev.lelonio.square.ui.perf.FrameRate.pagePictures
+            val heldWhileMovingNow = heldWhileMoving()
+            val heldLongEnough = !dev.lelonio.square.ui.perf.FrameRate.freezeAll &&
+                !stills && !pictures && !heldWhileMovingNow &&
+                (now - lastRecordedAt) / 1_000_000f >= (effectScope.holdRefreshMillis ?: HoldRefreshMillis)
+            val frozenNow = frozen()
+            val holding = frozenNow &&
                 hasRecording &&
                 !heldLongEnough &&
-                (!geometryChanged || heldWhileMoving())
+                (!geometryChanged || heldWhileMovingNow)
 
             // Coming out of a hold always takes a fresh capture, whether or not
             // anything else says to.
@@ -606,10 +694,32 @@ private class DrawBackdropNode(
             // artwork that had long since moved on, in a screen where nothing
             // was moving to correct it.
             val refreshAfterHold = wasHolding && !holding
+            val contentMoved = (geometryChanged || versionChanged) && !versionChangeIsElsewhere
+
+            // A backdrop came to show a picture, or stopped: take it once.
+            val stillsChanged = recordedStillsGeneration != dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
             val needsRecord = when {
+                holding && stillsChanged -> true
+                !holding && recordedFromStill && dev.lelonio.square.ui.perf.FrameRate.stills == 0 -> true
                 holding -> false
+                // Always, even after a morph hold with nothing moved relative to
+                // the source: what is behind a pane changes under it on the way
+                // (the player's own background fading in over the page), and
+                // the version and geometry checks see none of it. Skipping this
+                // left the player's buttons with the pale glass of halfway up.
                 refreshAfterHold -> true
-                else -> (geometryChanged || versionChanged) && !versionChangeIsElsewhere
+                recordedWhileFrozen && !frozenNow -> true
+                else -> contentMoved
+            }
+
+            // A hold that kept back a capture has to be drawn again once it
+            // runs out, or the refresh above never comes. Nothing the surface
+            // reads says so: the player settling did not draw its panes again,
+            // and the glass of each group of controls kept the outlines it had
+            // halfway up, copies of the buttons standing over them in a still
+            // player. One more frame is asked for when the hold is due to end.
+            if (frozenNow && (holding || needsRecord)) {
+                scheduleHoldEnd(effectScope.holdRefreshMillis ?: HoldRefreshMillis)
             }
 
             // The first capture after a hold is a jump: the reflection has been
@@ -619,8 +729,27 @@ private class DrawBackdropNode(
             // over it. Only after a hold — an ordinary re-record during a scroll
             // is a small change from the frame before it, and crossing them
             // would only cost an extra layer for nothing.
-            val endingHold = refreshAfterHold
+            // Leaving a picture of the backdrop (see FreezeBackdrop) is always
+            // faded, group or not, and more slowly: the picture is the
+            // backdrop as it was a moment ago and the live one can differ
+            // enough to be seen changing. The old capture is kept whole, its
+            // effect with it, and a new layer takes the live one.
+            val leavingStill = !holding && recordedFromStill &&
+                dev.lelonio.square.ui.perf.FrameRate.stills == 0
+            if (leavingStill) {
+                val old = layer
+                val fresh = requireGraphicsContext().createGraphicsLayer()
+                fresh.renderEffect = old.renderEffect
+                graphicsLayer = fresh
+                handoverLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
+                handoverLayer = old
+                handoverStartedAt = System.nanoTime()
+                handoverMillis = StillHandoverMillis
+                layer = fresh
+            }
+            val endingHold = !leavingStill && refreshAfterHold && effectScope.handsOver
             if (endingHold) {
+                handoverMillis = HandoverMillis
                 val keeper = handoverLayer
                     ?: requireGraphicsContext().createGraphicsLayer().also { handoverLayer = it }
                 // A copy of what is on screen right now, to fade out from.
@@ -640,8 +769,12 @@ private class DrawBackdropNode(
                     block = recordBackdropBlock
                 )
                 recordedBackdropVersion = version
+                recordedStillsGeneration = dev.lelonio.square.ui.perf.FrameRate.stillsGeneration
+                recordedFromStill = dev.lelonio.square.ui.perf.FrameRate.stills > 0
+                recordedWhileFrozen = frozenNow
                 recordedBackdropOffset = offset
                 recordedBackdropSize = recordSize
+                recordedLayoutSize = (latestCoordinates ?: layoutCoordinates)?.size ?: IntSize.Zero
                 lastRecordedAt = now
             }
 
@@ -652,9 +785,40 @@ private class DrawBackdropNode(
             val handover = handoverLayer
             val fade = if (handover != null && handoverStartedAt != 0L) {
                 val elapsed = (System.nanoTime() - handoverStartedAt) / 1_000_000f
-                (elapsed / HandoverMillis).fastCoerceIn(0f, 1f)
+                (elapsed / handoverMillis).fastCoerceIn(0f, 1f)
             } else {
                 1f
+            }
+
+            // A page travelling: the surface as it is now, taken once.
+            if (holding && pictures && !needsRecord) {
+                if (picture == null && !pictureAsked) {
+                    pictureAsked = true
+                    val source = layer
+                    coroutineScope.launch {
+                        val taken = runCatching { source.toImageBitmap() }.getOrNull()
+                        if (dev.lelonio.square.ui.perf.FrameRate.pagePictures && taken != null) {
+                            picture = taken
+                            invalidateDraw()
+                        }
+                    }
+                }
+            } else if (picture != null && pictureLeftAt == 0L) {
+                // Back to the live one, faded; see StillHandoverMillis.
+                pictureLeftAt = System.nanoTime()
+            } else if (picture == null) {
+                pictureAsked = false
+            }
+            val still = picture
+            val stillAlpha = when {
+                still == null -> 0f
+                pictureLeftAt == 0L -> 1f
+                else -> 1f - ((System.nanoTime() - pictureLeftAt) / 1_000_000f / StillHandoverMillis).fastCoerceIn(0f, 1f)
+            }
+            if (still != null && stillAlpha <= 0f) {
+                picture = null
+                pictureAsked = false
+                pictureLeftAt = 0L
             }
 
             fun DrawScope.paint(target: GraphicsLayer) {
@@ -669,16 +833,31 @@ private class DrawBackdropNode(
                 }
             }
 
-            if (fade < 1f && handover != null) {
+            if (still != null && stillAlpha > 0f) {
+                fun DrawScope.paintStill() {
+                    translate(layer.topLeft.x.toFloat(), layer.topLeft.y.toFloat()) {
+                        drawImage(still, alpha = stillAlpha)
+                    }
+                }
+                if (stillAlpha < 1f) {
+                    paint(layer)
+                    scheduleFadeStep()
+                }
+                if (scale != 1f) {
+                    scale(1f / scale, pivot = Offset.Zero) { paintStill() }
+                } else {
+                    paintStill()
+                }
+            } else if (fade < 1f && handover != null) {
                 handover.topLeft = layer.topLeft
                 handover.alpha = 1f - fade
                 paint(handover)
                 layer.alpha = fade
                 paint(layer)
                 layer.alpha = 1f
-                // Nothing else is changing, so the next frame has to be asked
-                // for or the fade would stop on its first step.
-                this@DrawBackdropNode.invalidateDraw()
+                // Nothing else is changing, so the rest of the fade is run
+                // from the frame clock; see scheduleFadeStep.
+                scheduleFadeStep()
             } else {
                 if (handover != null) {
                     requireGraphicsContext().releaseGraphicsLayer(handover)
@@ -731,8 +910,24 @@ private class DrawBackdropNode(
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (coordinates.isAttached) {
             if (backdrop.isCoordinatesDependent) {
-                layoutCoordinates = coordinates
+                latestCoordinates = coordinates
+                val neverRecorded = recordedBackdropSize == IntSize.Zero
+                // Skip invalidating draw() (and its Offscreen RenderEffect layer)
+                // while holding a morph capture or when offset & size relative to
+                // the backdrop source did not change (e.g. whole-screen translation).
+                val holdingMorph = !neverRecorded && frozen() && heldWhileMoving()
+                if (!holdingMorph) {
+                    val newOffset = computeBackdropOffset(coordinates)
+                    val movedOrResized = neverRecorded ||
+                        coordinates.size != recordedLayoutSize ||
+                        newOffset == null ||
+                        newOffset != recordedBackdropOffset
+                    if (movedOrResized) {
+                        layoutCoordinates = coordinates
+                    }
+                }
             } else {
+                latestCoordinates = null
                 if (layoutCoordinates != null) {
                     layoutCoordinates = null
                 }
@@ -787,10 +982,12 @@ private class DrawBackdropNode(
         clearLoopPool()
 
         effectScope.reset()
+        latestCoordinates = null
         layoutCoordinates = null
         exportedBackdrop?.layerCoordinates = null
         recordedBackdropVersion = null
         recordedBackdropOffset = null
         recordedBackdropSize = IntSize.Zero
+        recordedLayoutSize = IntSize.Zero
     }
 }

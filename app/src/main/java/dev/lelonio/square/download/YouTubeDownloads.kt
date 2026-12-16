@@ -60,6 +60,21 @@ object YouTubeDownloads {
         File(File(context.applicationContext.filesDir, DownloadStore.DIR_NAME), DownloadStore.YOUTUBE_DIR)
             .apply { mkdirs() }
 
+    /** The folder, known without a context once the app has started; see [init]. */
+    @Volatile
+    private var kept: File? = null
+
+    fun init(filesDir: File) {
+        kept = File(File(filesDir, DownloadStore.DIR_NAME), DownloadStore.YOUTUBE_DIR)
+    }
+
+    /** The videos whose audio is on the phone, by id; empty before [init]. */
+    fun keptIds(): Set<String> =
+        kept?.listFiles()
+            ?.filter { it.extension != PARTIAL }
+            ?.mapTo(HashSet()) { it.nameWithoutExtension }
+            .orEmpty()
+
     /** The finished file for a song, or null when it is not on the phone. */
     fun fileFor(context: Context, trackUri: String): File? {
         if (!YouTubeBackend.isSong(trackUri)) return null

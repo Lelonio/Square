@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.library
 
+import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import dev.lelonio.square.ui.pageArea
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,10 +86,16 @@ import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberBackdropFreeze
 import com.adamglin.PhosphorIcons
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.PushPin
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowsDownUp
+import com.adamglin.phosphoricons.regular.DotsSixVertical
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.adamglin.phosphoricons.regular.ListBullets
 import com.adamglin.phosphoricons.regular.ChartBar
 import com.adamglin.phosphoricons.regular.Plus
@@ -141,6 +150,11 @@ fun LibraryScreen(
     playlistOrder: List<String>,
     /** URIs the listener pinned to the top; see PinnedPlaylistStore. */
     pinned: List<String> = emptyList(),
+    /** Whether the pinned rows show handles, asked for from a pin's menu. */
+    reorderingPinned: Boolean = false,
+    /** The pinned rows shown, in the order they were dragged into. */
+    onReorderPinned: (List<String>) -> Unit = {},
+    onReorderPinnedDone: () -> Unit = {},
     /** False when the source cannot be written to; see MusicBackend. */
     canEdit: Boolean = false,
     onCreatePlaylist: () -> Unit = {},
@@ -296,6 +310,38 @@ fun LibraryScreen(
                     .distinctBy { it.uri }
             }
 
+            // The pins as they stand during a drag; the rest below them.
+            var pinnedRows by remember(playlists, pinned) {
+                mutableStateOf(playlists.filter { it.uri in pinned })
+            }
+            val rows = if (reorderingPinned) pinnedRows + playlists.filterNot { it.uri in pinned } else playlists
+            val movePin: (Any, Any) -> Unit = { from, to ->
+                val a = pinnedRows.indexOfFirst { "pl_${it.uri}" == from }
+                val b = pinnedRows.indexOfFirst { "pl_${it.uri}" == to }
+                if (a >= 0 && b >= 0) pinnedRows = pinnedRows.toMutableList().apply { add(b, removeAt(a)) }
+            }
+            // Coming back from a page: to where its entry is now, out of sight
+            // behind the page still covering the list; see PageMorph.
+            val returning = dev.lelonio.square.ui.PageMorph.returningTo
+            androidx.compose.runtime.LaunchedEffect(returning, rows) {
+                val wanted = rows.firstOrNull { it.artworkUrl != null && it.artworkUrl == returning }
+                    ?: return@LaunchedEffect
+                val key = "pl_${wanted.uri}"
+                if (state.playlists.isNotEmpty()) {
+                    // Only the one on screen has anything laid out.
+                    if (layout == Layout.GRID) gridState.bring(key) else listState.bring(key)
+                }
+                dev.lelonio.square.ui.PageMorph.returned()
+            }
+            androidx.activity.compose.BackHandler(enabled = reorderingPinned, onBack = onReorderPinnedDone)
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val gridReorder = rememberReorderableLazyGridState(gridState) { from, to -> movePin(from.key, to.key) }
+            val listReorder = rememberReorderableLazyListState(listState) { from, to -> movePin(from.key, to.key) }
+            val pinDragStarted: () -> Unit = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
+            val pinDragStopped: () -> Unit = { onReorderPinned(pinnedRows.map { it.uri }) }
+
             // The month in music takes the library's place while it is open,
             // and gives it back as it was: the scroll positions and choices
             // above are held outside this.
@@ -419,17 +465,33 @@ fun LibraryScreen(
                             }
                         }
 
-                        items(playlists, key = { "pl_${it.uri}" }) { playlist ->
-                            GridTile(
-                                playlist,
-                                pinned = playlist.uri in pinned,
-                                onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                onLongClick = if (canEdit) {
-                                    { onPlaylistMenu(playlist) }
-                                } else {
-                                    null
-                                },
-                            )
+                        items(rows, key = { "pl_${it.uri}" }) { playlist ->
+                            if (reorderingPinned && playlist.uri in pinned) {
+                                ReorderableItem(gridReorder, key = "pl_${playlist.uri}") { dragging ->
+                                    GridTile(
+                                        playlist,
+                                        pinned = true,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = null,
+                                        lifted = dragging,
+                                        dragHandle = Modifier.draggableHandle(
+                                            onDragStarted = { pinDragStarted() },
+                                            onDragStopped = { pinDragStopped() },
+                                        ),
+                                    )
+                                }
+                            } else {
+                                GridTile(
+                                    playlist,
+                                    pinned = playlist.uri in pinned,
+                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                    onLongClick = if (canEdit) {
+                                        { onPlaylistMenu(playlist) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -476,17 +538,33 @@ fun LibraryScreen(
                             item(key = "artists") { ArtistShelf(artists, onOpenArtist) }
                         }
 
-                        items(playlists, key = { "pl_${it.uri}" }) { playlist ->
-                            ListRow(
-                                playlist,
-                                pinned = playlist.uri in pinned,
-                                onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                onLongClick = if (canEdit) {
-                                    { onPlaylistMenu(playlist) }
-                                } else {
-                                    null
-                                },
-                            )
+                        items(rows, key = { "pl_${it.uri}" }) { playlist ->
+                            if (reorderingPinned && playlist.uri in pinned) {
+                                ReorderableItem(listReorder, key = "pl_${playlist.uri}") { dragging ->
+                                    ListRow(
+                                        playlist,
+                                        pinned = true,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = null,
+                                        lifted = dragging,
+                                        dragHandle = Modifier.draggableHandle(
+                                            onDragStarted = { pinDragStarted() },
+                                            onDragStopped = { pinDragStopped() },
+                                        ),
+                                    )
+                                }
+                            } else {
+                                ListRow(
+                                    playlist,
+                                    pinned = playlist.uri in pinned,
+                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                    onLongClick = if (canEdit) {
+                                        { onPlaylistMenu(playlist) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -529,6 +607,30 @@ fun LibraryScreen(
                         view.descending = descending
                     },
                 )
+            }
+
+            // Done with the pins' handles, above the bars at the bottom.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = reorderingPinned,
+                enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.9f),
+                exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            ) {
+                LiquidButton(
+                    onClick = onReorderPinnedDone,
+                    backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
+                    contentHeight = 44.dp,
+                    contentPadding = 22.dp,
+                ) {
+                    Text(
+                        stringResource(R.string.reorder_done),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Ink,
+                    )
+                }
             }
             }
             }
@@ -712,10 +814,26 @@ private fun GridTile(
     pinned: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    /** Held while dragged, a little larger. */
+    lifted: Boolean = false,
+    /** Where it is held to drag it, while the pins are being reordered. */
+    dragHandle: Modifier? = null,
 ) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "tile lift")
+    // A tap on the name opens the page out of the cover too; see PageMorph.
+    val area = remember { dev.lelonio.square.ui.PageArea() }
+    androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.LocalPageArea provides area) {
     Column(
-        Modifier.pressable(onClick, onLongClick = onLongClick),
+        Modifier
+            .graphicsLayer {
+                scaleX = 1f + 0.04f * lift
+                scaleY = 1f + 0.04f * lift
+            }
+            .pageArea(area, corner = 20.dp, whole = false)
+            .pressable(onClick, onLongClick = onLongClick),
     ) {
+        Box {
         Artwork(
             url = playlist.artworkUrl,
             title = playlist.name,
@@ -726,6 +844,22 @@ private fun GridTile(
             corner = 20.dp,
             decodeSize = 220.dp,
         )
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .then(dragHandle)
+                    .padding(8.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                    .padding(8.dp)
+                    .size(18.dp),
+            )
+        }
+        }
         Row(
             Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -739,6 +873,7 @@ private fun GridTile(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -747,11 +882,22 @@ private fun ListRow(
     pinned: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    /** Held while dragged, on a card of its own. */
+    lifted: Boolean = false,
+    /** Where it is held to drag it, while the pins are being reordered. */
+    dragHandle: Modifier? = null,
 ) {
+    dev.lelonio.square.ui.perf.PrefetchPageTint(playlist.uri, playlist.name)
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+    // The page grows out of the whole row; see PageMorph.
+    val area = remember { dev.lelonio.square.ui.PageArea() }
+    androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.LocalPageArea provides area) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .background(Ink.copy(alpha = 0.08f * lift))
+            .pageArea(area, corner = 16.dp, whole = true)
             .pressable(
                 onClick,
                 shape = RoundedCornerShape(16.dp),
@@ -777,9 +923,32 @@ private fun ListRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(start = 16.dp)
-                .weight(1f),
+                .weight(1f)
+                // Carried over to the page's title; see PageMorph.
+                .then(
+                    area.name(
+                        playlist.name,
+                        MaterialTheme.typography.titleMedium,
+                        androidx.compose.material3.LocalContentColor.current,
+                        // Solid: the theme's own background here is clear, and
+                        // the page showed through the row.
+                        dev.lelonio.square.ui.theme.pageGround(),
+                    ),
+                ),
         )
         if (pinned) PinMark()
+        if (dragHandle != null) {
+            Icon(
+                PhosphorIcons.Regular.DotsSixVertical,
+                contentDescription = stringResource(R.string.queue_reorder),
+                tint = InkDim,
+                modifier = dragHandle
+                    .padding(start = 4.dp)
+                    .padding(8.dp)
+                    .size(20.dp),
+            )
+        }
+    }
     }
 }
 
@@ -901,6 +1070,7 @@ private fun scrolledAway(index: Int, offset: Int): Float =
  * drawing, so the scroll does not recompose the page.
  */
 private fun Modifier.topFade(amount: () -> Float): Modifier = this
+    .pageFade { FADE_FRACTION * amount() }
     .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
@@ -919,3 +1089,51 @@ private fun Modifier.topFade(amount: () -> Float): Modifier = this
 /** The home page's: the fade's depth as a share of the list, and how soon it comes in. */
 private const val FADE_FRACTION = 0.045f
 private const val FADE_DISTANCE_PX = 140f
+
+/**
+ * Brings the item called [key] wholly on screen, clear of the bars: not at all
+ * where it already is, and back where the list was should it not be in it.
+ */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.bring(key: String) {
+    if (layoutInfo.totalItemsCount == 0) return
+    fun found() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val was = firstVisibleItemIndex to firstVisibleItemScrollOffset
+    if (found() == null) {
+        // From the top, where what was opened last has gone to, and on down a
+        // part of a screen at a time: any part of it showing is enough to stop.
+        scrollToItem(0)
+        var steps = 0
+        while (found() == null && canScrollForward && steps++ < MAX_STEPS) {
+            scrollBy(layoutInfo.viewportSize.height * 0.4f)
+        }
+    }
+    val item = found() ?: return scrollToItem(was.first, was.second)
+    val floor = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    when {
+        item.offset < 0 -> scrollBy(item.offset.toFloat())
+        item.offset + item.size > floor -> scrollBy((item.offset + item.size - floor).toFloat())
+    }
+}
+
+private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.bring(key: String) {
+    if (layoutInfo.totalItemsCount == 0) return
+    fun found() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val was = firstVisibleItemIndex to firstVisibleItemScrollOffset
+    if (found() == null) {
+        scrollToItem(0)
+        var steps = 0
+        while (found() == null && canScrollForward && steps++ < MAX_STEPS) {
+            scrollBy(layoutInfo.viewportSize.height * 0.4f)
+        }
+    }
+    val item = found() ?: return scrollToItem(was.first, was.second)
+    val floor = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    when {
+        item.offset.y < 0 -> scrollBy(item.offset.y.toFloat())
+        item.offset.y + item.size.height > floor ->
+            scrollBy((item.offset.y + item.size.height - floor).toFloat())
+    }
+}
+
+/** Far enough for any library, and an end where the item is not in it. */
+private const val MAX_STEPS = 120

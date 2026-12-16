@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,12 +44,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
-import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
-import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.R
 import dev.lelonio.square.data.FriendListen
 import dev.lelonio.square.ui.glass.pressable
-import dev.lelonio.square.ui.player.GlassSurface
+import dev.lelonio.square.ui.glass.LocalGlassEffectConfig
+import dev.lelonio.square.ui.glass.liquidGlass
 import dev.lelonio.square.ui.theme.softShadow
 
 /**
@@ -90,12 +88,9 @@ fun BoxScope.FriendsPanel(
         Box(
             Modifier
                 .fillMaxSize()
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RectangleShape },
-                    effects = { blur(28f.dp.toPx()) },
-                    onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.46f)) },
-                )
+                // The sheets' barrier: the page stays in view, dimmed, and
+                // the glass over it is what refracts it.
+                .background(GlassBarrierColor)
                 .clickable(interactionSource = null, indication = null, onClick = onDismiss),
         )
     }
@@ -109,18 +104,20 @@ fun BoxScope.FriendsPanel(
         val shape = RoundedCornerShape(32.dp)
         // Back closes it, as it closes the track menu (#132).
         androidx.activity.compose.BackHandler(onBack = onDismiss)
-        GlassSurface(
-            backdrop = backdrop,
-            shape = shape,
-            surfaceColor = Color.White.copy(alpha = 0.08f),
-            blurScale = 23.0f,
-            // Never clear, whatever the frost is set to; see TrackSheet.
-            minBlurDp = 24f,
-            modifier = Modifier
+        // The sheets' glass (see GlassActionSheet): the iOS 27 glass over
+        // everything the panel covers, live, under the sheets' 65 % card.
+        Box(
+            Modifier
                 .padding(horizontal = 22.dp)
                 .fillMaxWidth()
-                .clip(shape)
                 .softShadow(shape, elevation = 26.dp, spot = 0.35f)
+                .liquidGlass(
+                    config = LocalGlassEffectConfig.current.copy(sheet = true),
+                    shape = shape,
+                    ownBackdrop = backdrop,
+                )
+                .clip(shape)
+                .background(Color.Black.copy(alpha = 0.65f))
                 .clickable(interactionSource = null, indication = null) {},
         ) {
             Column(Modifier.padding(vertical = 22.dp)) {

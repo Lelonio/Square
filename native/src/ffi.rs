@@ -356,6 +356,66 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetPlaylistDetails(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+    name: JString,
+    description: JString,
+) {
+    let uri = read_string(&mut env, &uri);
+    let name = read_string(&mut env, &name);
+    let description = read_string(&mut env, &description);
+    guard(&mut env, "SetPlaylistDetails", || catalog::set_playlist_details(&uri?, &name?, &description?));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeCreatePlaylist(
+    mut env: JNIEnv,
+    _class: JClass,
+    name: JString,
+    description: JString,
+    public: jboolean,
+) -> jstring {
+    let name = read_string(&mut env, &name);
+    let description = read_string(&mut env, &description);
+    guard_string(&mut env, "CreatePlaylist", || catalog::create_playlist(&name?, &description?, public != 0))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlaylistPublic(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+) -> jstring {
+    let uri = read_string(&mut env, &uri);
+    guard_string(&mut env, "PlaylistPublic", || catalog::playlist_public(&uri?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetPlaylistPublic(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+    public: jboolean,
+) {
+    let uri = read_string(&mut env, &uri);
+    guard(&mut env, "SetPlaylistPublic", || catalog::set_playlist_public(&uri?, public != 0));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetPlaylistCover(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+    token: JString,
+) {
+    let uri = read_string(&mut env, &uri);
+    let token = read_string(&mut env, &token);
+    guard(&mut env, "SetPlaylistCover", || catalog::set_playlist_cover(&uri?, &token?));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeContextTracks(
     mut env: JNIEnv,
     _class: JClass,
@@ -437,6 +497,14 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFri
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFriendFeed(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "FriendFeed", catalog::friend_feed)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlaylistName(
     mut env: JNIEnv,
     _class: JClass,
@@ -484,6 +552,31 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeRem
         }
     };
     guard(&mut env, "RemoveFromPlaylist", || catalog::remove_from_playlist(&playlist, &item));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeMoveInPlaylist(
+    mut env: JNIEnv,
+    _class: JClass,
+    playlist: JString,
+    item: JString,
+    from: jni::sys::jint,
+    to: jni::sys::jint,
+) {
+    let (playlist, item) = match (read_string(&mut env, &playlist), read_string(&mut env, &item)) {
+        (Ok(playlist), Ok(item)) => (playlist, item),
+        (Err(message), _) | (_, Err(message)) => {
+            let _ = env.throw_new(EXCEPTION, message);
+            return;
+        }
+    };
+    if from < 0 || to < 0 {
+        let _ = env.throw_new(EXCEPTION, "negative index");
+        return;
+    }
+    guard(&mut env, "MoveInPlaylist", || {
+        catalog::move_in_playlist(&playlist, &item, from as u32, to as u32)
+    });
 }
 
 #[no_mangle]
@@ -629,6 +722,19 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePla
     librespot_playback::player::PLAYING_KBPS.load(std::sync::atomic::Ordering::Relaxed) as jint
 }
 
+/// The format of the song playing, as shown: see `PLAYING_CODEC`.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativePlayingCodec(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let codec = librespot_playback::player::PLAYING_CODEC
+        .lock()
+        .map(|c| c.clone())
+        .unwrap_or_default();
+    env.new_string(codec).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 /// Keeps this device out of the account's device lists (Soloist plays here).
 #[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetConnectHidden(
@@ -650,6 +756,29 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
     guard(&mut env, "SetQuality", || {
         engine::set_quality(bitrate_kbps, crossfade_ms)
     });
+}
+
+/// Loudness normalisation on or off, and its pregain; see `engine::set_normalisation`.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetNormalisation(
+    mut env: JNIEnv,
+    _class: JClass,
+    on: jboolean,
+    pregain_db: jni::sys::jfloat,
+) {
+    guard(&mut env, "SetNormalisation", || {
+        engine::set_normalisation(on == JNI_TRUE, pregain_db as f64)
+    });
+}
+
+/// See `engine::set_keep_sounding`.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSetKeepSounding(
+    _env: JNIEnv,
+    _class: JClass,
+    on: jboolean,
+) {
+    engine::set_keep_sounding(on == JNI_TRUE);
 }
 
 /// Changes the quality asked for from the next track on, with no rebuild.

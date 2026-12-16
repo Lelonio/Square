@@ -9,7 +9,8 @@
 //
 // See LICENSE-liquid-glass.txt beside this file. Constants, curves and the
 // order of every step are upstream's; only the language changed. Where a
-// Flutter curve is named, its exact cubic is reproduced below.
+// Flutter curve is named, its exact cubic is reproduced below. The one change:
+// a menu opening from rest moves as in MenuEject, on its spring.
 
 package dev.lelonio.square.ui.glass.morph
 
@@ -19,10 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -52,7 +56,7 @@ data class SpringDescription(val mass: Float, val stiffness: Float, val damping:
 
 object LiquidMorphPhysics {
 
-    val openSpring = SpringDescription(mass = 1f, stiffness = 125f, damping = 17.5f)
+    val openSpring = SpringDescription(mass = 1f, stiffness = Eject.stiffness, damping = Eject.damping)
     val closeSpring = SpringDescription(mass = 1f, stiffness = 190f, damping = 22.5f)
     const val closeVelocityHint = -2.6f
 
@@ -230,6 +234,12 @@ class GlassMorphController internal constructor() {
         internal set
     internal var settled by mutableStateOf(true)
 
+    /** Whether this opening started from rest, and so comes out as in MenuEject. */
+    internal var ejecting by mutableStateOf(false)
+
+    /** How long it has been on its way, for what of MenuEject its spring does not say. */
+    internal var openSeconds by mutableFloatStateOf(0f)
+
     val value: Float get() = spring.value
     val velocity: Float get() = spring.velocity
 
@@ -265,6 +275,9 @@ fun rememberGlassMorphController(open: Boolean, disableAnimations: Boolean = fal
             else -> LiquidMorphPhysics.closeSpring
         }
         if (open) {
+            // Caught on its way back it carries on as it was, without a jump.
+            morph.ejecting = morph.spring.value <= 0.05f
+            morph.openSeconds = 0f
             morph.isClosing = false
             morph.hasHandedOff = false
         } else {
@@ -272,6 +285,15 @@ fun rememberGlassMorphController(open: Boolean, disableAnimations: Boolean = fal
             morph.isClosing = true
         }
         morph.settled = false
+        // The time of the way out, counted from the same frame as the spring.
+        val clock = if (open) {
+            launch {
+                val start = withFrameNanos { it }
+                while (true) morph.openSeconds = (withFrameNanos { it } - start) / 1_000_000_000f
+            }
+        } else {
+            null
+        }
         morph.spring.animateTo(
             targetValue = if (open) 1f else 0f,
             animationSpec = spring(
@@ -283,6 +305,9 @@ fun rememberGlassMorphController(open: Boolean, disableAnimations: Boolean = fal
         ) {
             if (morph.isClosing && value <= 0f && !morph.hasHandedOff) morph.hasHandedOff = true
         }
+        // Long enough after for everything to be where it ends.
+        clock?.cancel()
+        if (open) morph.openSeconds = 10f
         morph.settled = true
     }
     return morph

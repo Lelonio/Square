@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.ArrowsOut
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.Check
 import com.adamglin.phosphoricons.regular.TextAa
@@ -417,6 +418,7 @@ fun SettingsScreen(
         if (shown == SettingsPage.Playback) groupHeading(Group.SOUND, open = "sound" in openGroups) { toggleGroup("sound") }
 
         if (shown == SettingsPage.Playback && showSpotify &&
+            dev.lelonio.square.playback.websdk.WebSdkRecovery.applies(context) &&
             (dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(context) ||
                 dev.lelonio.square.playback.websdk.WebSdkRecovery.isConfigured(context)) && "sound" in openGroups) groupItem("web-sdk-recovery", Group.SOUND) {
             Section(stringResource(R.string.web_sdk_settings_title)) {
@@ -551,6 +553,15 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.Playback && !sdkPlayback && "listening" in openGroups) groupItem("crossfade", Group.LISTENING) {
             CrossfadeSection(backdrop)
+        }
+
+        if (shown == SettingsPage.Playback && showSpotify && "listening" in openGroups) groupItem("normalisation", Group.LISTENING) {
+            NormalisationSection()
+        }
+
+        // Which model takes the voices apart for the karaoke and the a cappella.
+        if (shown == SettingsPage.Playback && "listening" in openGroups) groupItem("separation", Group.LISTENING) {
+            SeparationSection()
         }
 
         // Autoplay: automatically append similar tracks when queue reaches the end.
@@ -736,6 +747,32 @@ fun SettingsScreen(
                         )
                     }
                     PlainToggle(checked = pureBlack, onChange = store::setPureBlack)
+                }
+                // Off, a record's page slides in as it used to: less to draw,
+                // for a phone that struggles with it.
+                val motion = remember(context) {
+                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                }
+                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setPagesFromCover(!fromCover) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.pages_from_cover_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
                 }
             }
         }
@@ -1746,6 +1783,66 @@ private fun CrossfadeSection(backdrop: Backdrop) {
 }
 
 @Composable
+private fun NormalisationSection() {
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+    }
+    val chosen by preferences.normalisationDb.collectAsStateWithLifecycle()
+
+    Section(stringResource(R.string.normalisation)) {
+        dev.lelonio.square.data.Normalisation.STEPS.forEachIndexed { index, db ->
+            if (index > 0) RowDivider()
+            ChoiceRow(
+                label = stringResource(
+                    when (db) {
+                        dev.lelonio.square.data.Normalisation.OFF -> R.string.normalisation_off
+                        -5 -> R.string.normalisation_quiet
+                        0 -> R.string.normalisation_normal
+                        3 -> R.string.normalisation_loud
+                        else -> R.string.normalisation_louder
+                    },
+                ),
+                selected = db == chosen,
+            ) { preferences.setNormalisationDb(db) }
+        }
+        RowDivider()
+        Text(
+            stringResource(R.string.normalisation_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = InkDim,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        )
+    }
+}
+
+@Composable
+private fun SeparationSection() {
+    val chosen by dev.lelonio.square.playback.stems.Stems.choice.collectAsStateWithLifecycle()
+    Section(stringResource(R.string.separation)) {
+        dev.lelonio.square.playback.stems.Stems.Choice.entries.forEachIndexed { index, choice ->
+            if (index > 0) RowDivider()
+            ChoiceRow(
+                label = stringResource(
+                    when (choice) {
+                        dev.lelonio.square.playback.stems.Stems.Choice.QUALITY -> R.string.separation_quality
+                        dev.lelonio.square.playback.stems.Stems.Choice.LIGHT -> R.string.separation_light
+                    },
+                ),
+                selected = choice == chosen,
+            ) { dev.lelonio.square.playback.stems.Stems.choose(choice) }
+        }
+        RowDivider()
+        Text(
+            stringResource(R.string.separation_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = InkDim,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        )
+    }
+}
+
+@Composable
 private fun QualitySection() {
     val context = LocalContext.current
     val store = remember(context) {
@@ -2029,10 +2126,13 @@ private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
         is Updater.State.Downloading ->
             current.progress?.let { "${(it * 100).toInt()}%" } ?: stringResource(R.string.update_downloading)
         is Updater.State.Installing -> stringResource(R.string.update_installing)
-        is Updater.State.Failed ->
-            if (current.reason == Updater.REASON_PERMISSION) stringResource(R.string.update_needs_permission)
-            else stringResource(R.string.update_failed)
+        is Updater.State.Failed -> when (current.reason) {
+            Updater.REASON_PERMISSION -> stringResource(R.string.update_needs_permission)
+            Updater.REASON_SIGNED_DIFFERENTLY -> stringResource(R.string.update_reinstall)
+            else -> stringResource(R.string.update_failed)
+        }
     }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     val busy = state is Updater.State.Checking ||
         state is Updater.State.Downloading ||
@@ -2042,7 +2142,13 @@ private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(enabled = !busy) {
-                scope.launch { updater.checkAndInstall()?.let(onNeedsPermission) }
+                // Trying again here would be refused again: the way out of a
+                // copy signed differently is a fresh install (#229).
+                if ((state as? Updater.State.Failed)?.reason == Updater.REASON_SIGNED_DIFFERENTLY) {
+                    runCatching { uriHandler.openUri(Updater.RELEASES_URL) }
+                } else {
+                    scope.launch { updater.checkAndInstall()?.let(onNeedsPermission) }
+                }
             }
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

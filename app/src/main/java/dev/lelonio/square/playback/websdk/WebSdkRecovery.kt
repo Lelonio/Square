@@ -23,6 +23,13 @@ object WebSdkRecovery {
     private val stops = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val disconnected = stops.asSharedFlow()
     fun stopPlayback() { stops.tryEmit(Unit) }
+    /**
+     * Whether a refused account falls back to the web player here: only where
+     * Soloist cannot run (32-bit phones). Where it can, Soloist plays any
+     * Premium account and is the more reliable of the two.
+     */
+    fun applies(context: Context) = !dev.lelonio.square.playback.soloist.SoloistRuntime.isSupported(context)
+
     fun isConfigured(context: Context) = (context.applicationContext as dev.lelonio.square.SquareApplication).spotifySdkAccount.configured
 
     private val use = MutableStateFlow(false)
@@ -37,7 +44,7 @@ object WebSdkRecovery {
     /** Read again after anything that can change either half of [inUse]. */
     fun refresh(context: Context) {
         val app = context.applicationContext as dev.lelonio.square.SquareApplication
-        use.value = app.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
+        use.value = applies(app) && app.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
             dev.lelonio.square.backend.spotify.SpotifyWebPlayback.needed(app) && isConfigured(app)
     }
 

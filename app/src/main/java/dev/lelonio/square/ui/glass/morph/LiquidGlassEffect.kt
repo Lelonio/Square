@@ -61,6 +61,8 @@ fun BackdropEffectScope.liquidGlassMaterial(
     // however fast the page does: a capture held while it scrolls is taken
     // again less often, and each taking costs the frost's whole chain.
     if (frostRadius > 0f) holdRefreshMillis = FROST_HOLD_REFRESH_MS
+    // A group's outlines are drawn inside the capture; see handsOver.
+    if (groupShapes != null) handsOver = false
     val scale = dpr / 3f
     // A shape with no corner of its own (a capsule) is upstream's
     // borderRadius 9999, which the shader clamps to half the short side.

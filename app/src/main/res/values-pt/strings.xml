@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
+-->
 <resources>
+    <!-- Shared -->
     <string name="back">Voltar</string>
     <string name="close">Fechar</string>
     <string name="skip">Pular</string>
@@ -14,6 +20,7 @@
     <string name="translation">Tradução</string>
     <string name="pronunciation">Pronúncia</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Só áudio</string>
     <string name="remove_from_queue">Remover da fila</string>
     <string name="credits_none">Sem créditos</string>
@@ -66,7 +73,7 @@
     <string name="log_in_with_spotify">Entrar com o Spotify</string>
     <string name="connect">Conectar</string>
     <string name="client_id">Client ID</string>
-
+    <!-- Home -->
     <string name="good_morning">Bom dia</string>
     <string name="good_afternoon">Boa tarde</string>
     <string name="good_evening">Boa noite</string>
@@ -83,7 +90,7 @@
     <string name="all_time_favourites">Seus clássicos de sempre</string>
     <string name="cannot_connect">Não foi possível conectar ao Spotify.</string>
     <string name="rootlist_unavailable">playlists indisponíveis</string>
-
+    <!-- Library -->
     <string name="recently_opened">Abertas há pouco</string>
     <string name="spotify_order">Ordem do Spotify</string>
     <string name="change_layout">Mudar a disposição</string>
@@ -94,7 +101,7 @@
     <string name="item_count">%1$d itens</string>
     <string name="artist_count">%1$d artistas</string>
     <string name="album_count">%1$d álbuns</string>
-
+    <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordem da playlist</string>
     <string name="recently_added">Adicionadas há pouco</string>
     <string name="top_tracks">Faixas principais</string>
@@ -107,7 +114,7 @@
     <string name="minutes_only">%1$dmin</string>
     <string name="artist_needs_app">Para abrir um artista é preciso a sua própria aplicação do Spotify: configure-a em Buscar.</string>
     <string name="liked_songs_failed">Não foi possível ler as suas músicas curtidas: tente de novo daqui a pouco.</string>
-
+    <!-- Track menu -->
     <string name="add_to_queue">Adicionar à fila</string>
     <string name="add_to_playlist">Adicionar a uma playlist</string>
     <string name="go_to_artist">Ir para o artista</string>
@@ -130,7 +137,7 @@
     <string name="unlike_failed">Não foi possível remover das músicas curtidas.</string>
     <string name="permission_needed">O Square precisa de uma permissão que não tem. Volte a ligar a conta nas definições.</string>
     <string name="remove_failed">Não foi possível alterar %1$s. Tente de novo daqui a pouco.</string>
-
+    <!-- Player -->
     <string name="play_on">Tocar em</string>
     <string name="no_devices">Nenhum dispositivo disponível</string>
     <string name="queue_empty">A fila está vazia</string>
@@ -139,6 +146,15 @@
     <string name="speed">Velocidade</string>
     <string name="pitch">Tom</string>
     <string name="reverb">Reverb</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Baixando o modelo de voz… %1$d%%</string>
+    <string name="stems_loading">Preparando o modelo de voz…</string>
+    <string name="stems_failed">Modelo de voz indisponível</string>
+    <string name="separation">Separação de vozes</string>
+    <string name="separation_quality">Qualidade (MDX-Net, na GPU)</string>
+    <string name="separation_light">Leve (Spleeter, no processador)</string>
+    <string name="separation_note">Para o karaokê e o a cappella. O modelo é baixado na primeira vez que forem ativados (15 MB para Qualidade, 39 MB para Leve). Leve deixa um pouco do acompanhamento na voz, mas funciona em qualquer telefone.</string>
     <string name="sleep_timer">Temporizador</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fim da música</string>
@@ -149,10 +165,10 @@
     <string name="shuffle_play">Reprodução aleatória</string>
     <string name="unnamed">Sem nome</string>
     <string name="preset_original">Original</string>
-
+    <!-- Search -->
     <string name="search_placeholder">Faixas, artistas, álbuns, playlists</string>
     <string name="search_prompt">Procure algo para ouvir</string>
-
+    <!-- Settings -->
     <string name="account">Conta</string>
     <string name="not_connected">Não conectado</string>
     <string name="log_in_to_resume">Entre para continuar</string>
@@ -219,11 +235,11 @@
     <string name="youtube_expired_body">O YouTube Music já não aceita este login. As páginas abrem na mesma; entre de novo para o seu início e a sua biblioteca.</string>
     <string name="later">Mais tarde</string>
     <string name="needs_your_app">É preciso a sua própria aplicação do Spotify: configure-a em Buscar.</string>
-
+    <!-- Web API setup -->
     <string name="turn_on_search">ATIVE A BUSCA</string>
     <string name="web_api_explainer">A busca usa a API web do Spotify, que tem um limite de requisições por aplicação. Registre um app no painel de desenvolvedores e cole aqui o client ID dele: assim o limite é só seu.</string>
     <string name="redirect_uri_note">No app é preciso acrescentar este Redirect URI, idêntico:</string>
-
+    <!-- Onboarding -->
     <string name="onboarding_start">Comece a ouvir</string>
     <string name="onboarding_welcome_1">Sua música do Spotify, com letras, canvas e efeitos de áudio.</string>
     <string name="onboarding_welcome_2">É preciso uma conta Spotify Premium.</string>
@@ -253,7 +269,7 @@
     <string name="onboarding_done_1">No início ficam suas playlists, e com a lupa você busca em todo o catálogo.</string>
     <string name="onboarding_done_2">No player deslize para trocar de faixa e abra letra, fila e efeitos na barra sob a capa.</string>
     <string name="onboarding_done_3">Dá para rever este guia nas Configurações, tocando na sua foto no início.</string>
-
+    <!-- Auth -->
     <string name="browser_return">Você já pode voltar ao app.</string>
     <string name="language">Idioma</string>
     <string name="system_language">Idioma do telefone</string>
@@ -268,6 +284,11 @@
     <string name="update_installing">À espera da tua confirmação</string>
     <string name="update_needs_permission">Permite a instalação — toca</string>
     <string name="update_failed">Agora não — toca para tentar de novo</string>
+    <string name="update_signed_differently">Esta cópia do Square está assinada de forma diferente das versões no GitHub, por isso o Android recusa atualizá-la. Desinstala o Square uma vez e instala a versão mais recente a partir da página de versões. A partir daí, as atualizações funcionam.</string>
+    <string name="update_no_space">Não há espaço suficiente no telefone para instalar a atualização.</string>
+    <string name="update_did_not_install">O Android não instalou a atualização. Tenta de novo, ou instala-a a partir da página de versões.</string>
+    <string name="update_open_releases">Abrir versões</string>
+    <string name="update_reinstall">Reinstalar a partir do GitHub — toca</string>
     <string name="quality">Qualidade de áudio</string>
     <string name="backend">Fonte</string>
     <string name="backend_spotify">Spotify</string>
@@ -377,7 +398,6 @@
     <string name="pin">Fixar no topo</string>
     <string name="unpin">Desafixar</string>
     <string name="radio">Rádio</string>
-
     <string name="glass">Vidro</string>
     <string name="glass_performance">Mais rápido</string>
     <string name="glass_performance_note">Uma película colorida, sem amostrar nada por trás. Custa o mesmo que desenhar um retângulo.</string>
@@ -410,7 +430,6 @@
     <string name="glass_where_mini_player">Vidro na barra de reprodução</string>
     <string name="glass_where_player">Vidro no reprodutor</string>
     <string name="glass_reset">Voltar ao perfil</string>
-
     <string name="bar_folds">A barra recolhe-se</string>
     <string name="bar_folds_note">A barra inferior encolhe para uma cápsula enquanto percorre. É a animação mais cara da aplicação: desligada é mais fluida em telemóveis antigos.</string>
     <string name="delete_playlist_title">Eliminar esta playlist?</string>
@@ -435,6 +454,8 @@
     <string name="download_waiting_wifi_hint">Os downloads vão começar no Wi‑Fi. Para usar também os dados móveis, desative “%3$s” em %1$s → %2$s.</string>
     <string name="download_waiting_network">Aguardando uma conexão</string>
     <string name="download_waiting_engine">Aguardando o Spotify</string>
+    <string name="download_refused_title">O Spotify não deixa esta conta baixar músicas</string>
+    <string name="download_refused_account">O Spotify não fornece a esta conta as chaves que os downloads precisam, então nada pode ser baixado. Isso não depende do app; com outra conta Premium pode funcionar.</string>
     <string name="download_extras">A concluir capas e letras</string>
     <string name="download_quality">Qualidade dos downloads</string>
     <string name="download_quality_note">Com que qualidade um download é guardado. Aqui não existe automático: um download acontece uma vez e fica, então não deveria ser a cópia que a conexão permitiu naquele minuto.</string>
@@ -513,6 +534,7 @@
     <string name="added_to_queue">Adicionado à fila: %s</string>
     <string name="videos">Vídeos</string>
     <string name="web_playback_on">O Spotify recusa a esta conta as chaves das músicas: elas tocam como no reprodutor web. Spotify Connect e downloads não estão disponíveis assim.</string>
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="playlist_description">Descrição (opcional)</string>
     <string name="choose_cover">Escolher capa</string>
     <string name="change_cover">Mudar capa</string>
@@ -529,7 +551,6 @@
     <string name="suggested_songs_note">Com base no que há nesta playlist</string>
     <string name="refresh_suggestions">Atualizar</string>
     <string name="add_to_this_playlist">Adicionar a esta playlist</string>
-
     <string name="followed_releases_empty">Nenhum lançamento dos artistas que segues nos últimos doze meses.</string>
     <string name="followed_releases_no_artists">Segue artistas para veres aqui os novos álbuns e singles.</string>
     <string name="followed_releases_partial">Não foi possível atualizar alguns artistas. Podes tentar novamente.</string>
@@ -537,7 +558,6 @@
     <string name="followed_releases_connect">Liga o Spotify nas definições para veres os lançamentos dos artistas que segues.</string>
     <string name="new_from_followed_artists">Novidades dos teus artistas</string>
     <string name="connected_device_label">Mostrar dispositivo conectado</string>
-
     <string name="recap_title">Seu mês em música</string>
     <string name="recap_plays">%1$d reproduções</string>
     <string name="recap_minutes">%1$d minutos no Square</string>
@@ -561,6 +581,9 @@
     <string name="queue_removed">Removida da fila</string>
     <string name="queue_undo">Desfazer</string>
     <string name="queue_reorder">Arraste para reordenar</string>
+    <string name="reorder_tracks">Reordenar músicas</string>
+    <string name="reorder_done">Concluído</string>
+    <string name="reorder_pinned">Reordenar fixadas</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selecionada</item>
         <item quantity="other">%1$d selecionadas</item>
@@ -690,7 +713,7 @@
     <string name="soloist_download_failed">Falha no download: %1$s</string>
     <string name="soloist_step_account">3. Conectar</string>
     <string name="soloist_account_wait">Faça antes os passos 1 e 2.</string>
-    <string name="soloist_account_pair">Abra o app do Spotify em um aparelho nesta rede Wi-Fi, toque no botão de dispositivos e escolha Square. Só é preciso uma vez.</string>
+    <string name="soloist_account_pair">Abra o app do Spotify em um aparelho nesta rede Wi-Fi, toque no botão de dispositivos e escolha %1$s. Só é preciso uma vez.</string>
     <string name="soloist_account_done">Conectado como %1$s</string>
     <string name="soloist_error">O Soloist diz: %1$s</string>
     <string name="onboarding_engine_intro">O Square pode tocar o Spotify com dois players. O librespot funciona na hora. O Soloist é o player oficial do Spotify, com áudio sem perdas, e se configura em poucos minutos.</string>
@@ -722,4 +745,22 @@
     <string name="jam_join_failed">Não foi possível entrar na Jam</string>
     <string name="jam_scan">Ler o código de uma Jam</string>
     <string name="jam_of">Jam de %1$s</string>
+    <string name="lyrics_syllable">Sílaba por sílaba</string>
+    <string name="lyrics_sync_mode">Sincronização</string>
+    <string name="lyrics_sync_syllable">Sílaba</string>
+    <string name="lyrics_sync_word">Palavra</string>
+    <string name="lyrics_sync_line">Linha</string>
+    <string name="lyrics_overlapping">Linhas sobrepostas</string>
+    <string name="lyrics_overlapping_summary">Manter acesas juntas as linhas de dueto e sobrepostas</string>
+    <string name="lyrics_presets">Estilos de animação</string>
+    <string name="lyrics_preset_default">Padrão</string>
+    <string name="lyrics_preset_energy">Energético</string>
+    <string name="lyrics_preset_dreamy">Brilho sonhador</string>
+    <string name="lyrics_preset_minimal">Mínimo</string>
+    <string name="lyrics_inactive_blur">Desfoque nas outras linhas</string>
+    <string name="lyrics_glow_intensity">Brilho</string>
+    <string name="lyrics_glow_radius">Raio do brilho</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Tamanho da letra</string>
+    <string name="lyrics_recenter">Voltar à música</string>
 </resources>

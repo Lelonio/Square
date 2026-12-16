@@ -39,6 +39,7 @@ val LocalMixColors = androidx.compose.runtime.compositionLocalOf<List<Color>> { 
 fun MixAurora(
     modifier: Modifier = Modifier,
     shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    animated: Boolean = true,
 ) {
     val given = LocalMixColors.current
     val lights = remember(given) { lightsOf(given) }
@@ -48,9 +49,23 @@ fun MixAurora(
     // so far times a speed that follows the music, it jumped whenever the
     // music got louder or quieter.
     val turn = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    // Still on a mid-range phone, in the same colours: each of its frames made
+    // every pane of glass on the page draw itself again, which kept the GPU
+    // busy on a page where nothing else moved (63 frames a second, 17-22 ms of
+    // GPU each, on a Snapdragon 7s Gen 3). See FrameRate.
+    val frozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
+    val moving = animated &&
+        dev.lelonio.square.ui.perf.FrameRate.auroraMoving &&
+        !dev.lelonio.square.ui.perf.DeviceTier.midRange
+    LaunchedEffect(moving, frozen) {
+        if (!moving) return@LaunchedEffect
         var last = 0L
         while (true) {
+            if (frozen() || dev.lelonio.square.ui.PageMorph.moving()) {
+                last = 0L
+                kotlinx.coroutines.delay(50)
+                continue
+            }
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
                 last = now

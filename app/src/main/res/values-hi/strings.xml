@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's text, in Hindi.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
-
     <!-- Shared -->
     <string name="back">वापस</string>
     <string name="close">बंद करें</string>
@@ -19,6 +20,7 @@
     <string name="translation">अनुवाद</string>
     <string name="pronunciation">उच्चारण</string>
     <string name="karaoke_on">कराओके %d%%</string>
+    <string name="acapella_on">अकापेला %d%%</string>
     <string name="pip_listen">केवल ऑडियो</string>
     <string name="remove_from_queue">कतार से हटाएं</string>
     <string name="credits_none">कोई श्रेय नहीं</string>
@@ -71,7 +73,6 @@
     <string name="log_in_with_spotify">Spotify से लॉग इन करें</string>
     <string name="connect">कनेक्ट करें</string>
     <string name="client_id">क्लाइंट आईडी</string>
-
     <!-- Home -->
     <string name="good_morning">सुप्रभात</string>
     <string name="good_afternoon">नमस्कार</string>
@@ -89,7 +90,6 @@
     <string name="all_time_favourites">हमेशा के पसंदीदा</string>
     <string name="cannot_connect">Spotify तक नहीं पहुँच सके।</string>
     <string name="rootlist_unavailable">प्लेलिस्ट उपलब्ध नहीं</string>
-
     <!-- Library -->
     <string name="recently_opened">हाल में खोले गए</string>
     <string name="spotify_order">Spotify का क्रम</string>
@@ -101,7 +101,6 @@
     <string name="item_count">%1$d आइटम</string>
     <string name="artist_count">%1$d कलाकार</string>
     <string name="album_count">%1$d एल्बम</string>
-
     <!-- Playlist, album, artist -->
     <string name="playlist_order">प्लेलिस्ट का क्रम</string>
     <string name="recently_added">हाल में जोड़े गए</string>
@@ -115,7 +114,6 @@
     <string name="minutes_only">%1$d मि</string>
     <string name="artist_needs_app">किसी कलाकार को खोलने के लिए आपका अपना Spotify ऐप्लिकेशन चाहिए; इसे खोज में सेट करें।</string>
     <string name="liked_songs_failed">पसंद किए गए गाने पढ़े नहीं जा सके; थोड़ी देर बाद फिर कोशिश करें।</string>
-
     <!-- Track menu -->
     <string name="add_to_queue">कतार में जोड़ें</string>
     <string name="add_to_playlist">प्लेलिस्ट में जोड़ें</string>
@@ -139,7 +137,6 @@
     <string name="unlike_failed">पसंद किए गए गानों से नहीं हटाया जा सका।</string>
     <string name="permission_needed">Square को एक अनुमति चाहिए जो उसे नहीं मिली। सेटिंग्स में खाता दोबारा जोड़ें।</string>
     <string name="remove_failed">%1$s को बदला नहीं जा सका। थोड़ी देर बाद फिर कोशिश करें।</string>
-
     <!-- Player -->
     <string name="play_on">यहाँ चलाएँ</string>
     <string name="no_devices">कोई डिवाइस उपलब्ध नहीं</string>
@@ -149,6 +146,15 @@
     <string name="speed">गति</string>
     <string name="pitch">पिच</string>
     <string name="reverb">रीवर्ब</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">अकापेला</string>
+    <string name="stems_downloading">आवाज़ मॉडल डाउनलोड हो रहा है… %1$d%%</string>
+    <string name="stems_loading">आवाज़ मॉडल तैयार हो रहा है…</string>
+    <string name="stems_failed">आवाज़ मॉडल उपलब्ध नहीं है</string>
+    <string name="separation">आवाज़ अलग करना</string>
+    <string name="separation_quality">गुणवत्ता (MDX-Net, GPU पर)</string>
+    <string name="separation_light">हल्का (Spleeter, प्रोसेसर पर)</string>
+    <string name="separation_note">कराओके और अकापेला के लिए। पहली बार चालू करने पर मॉडल डाउनलोड होता है (गुणवत्ता के लिए 15 MB, हल्का के लिए 39 MB)। हल्का आवाज़ में थोड़ा संगीत छोड़ देता है, पर हर फ़ोन पर चलता है।</string>
     <string name="sleep_timer">स्लीप टाइमर</string>
     <string name="sleep_timer_minutes">%1$d मिनट</string>
     <string name="sleep_timer_track_end">गाने के अंत में</string>
@@ -159,11 +165,9 @@
     <string name="shuffle_play">शफ़ल</string>
     <string name="unnamed">बिना नाम</string>
     <string name="preset_original">मूल</string>
-
     <!-- Search -->
     <string name="search_placeholder">गाने, कलाकार, एल्बम, प्लेलिस्ट</string>
     <string name="search_prompt">सुनने के लिए कुछ खोजें</string>
-
     <!-- Settings -->
     <string name="account">खाता</string>
     <string name="not_connected">कनेक्ट नहीं है</string>
@@ -231,12 +235,10 @@
     <string name="youtube_expired_body">YouTube Music अब इस साइन-इन को स्वीकार नहीं करता। पेज फिर भी खुलते हैं; अपने होम और लाइब्रेरी के लिए फिर से साइन इन करें।</string>
     <string name="later">बाद में</string>
     <string name="needs_your_app">आपका अपना Spotify ऐप्लिकेशन चाहिए: इसे खोज में सेट करें।</string>
-
     <!-- Web API setup -->
     <string name="turn_on_search">खोज चालू करें</string>
     <string name="web_api_explainer">खोज Spotify के web API से होकर जाती है, जिसकी हर ऐप्लिकेशन पर अनुरोध सीमा है। डेवलपर डैशबोर्ड में एक ऐप रजिस्टर करें और उसकी क्लाइंट आईडी यहाँ चिपकाएँ: तब वह सीमा सिर्फ़ आपकी होगी।</string>
     <string name="redirect_uri_note">ठीक यही Redirect URI ऐप में जोड़ना होगा:</string>
-
     <!-- Onboarding -->
     <string name="onboarding_start">सुनना शुरू करें</string>
     <string name="onboarding_welcome_1">आपका Spotify संगीत, बोल, canvas और ऑडियो इफ़ेक्ट के साथ।</string>
@@ -267,7 +269,6 @@
     <string name="onboarding_done_1">होम पर आपकी प्लेलिस्ट हैं, और लेंस पूरे कैटलॉग में खोजता है।</string>
     <string name="onboarding_done_2">प्लेयर में गाना बदलने के लिए स्वाइप करें; बोल, कतार और इफ़ेक्ट कवर के नीचे की पट्टी से खोलें।</string>
     <string name="onboarding_done_3">यह गाइड आप होम पर अपनी तस्वीर दबाकर सेटिंग से फिर देख सकते हैं।</string>
-
     <!-- Auth -->
     <string name="browser_return">आप ऐप पर लौट सकते हैं।</string>
     <string name="language">भाषा</string>
@@ -283,6 +284,11 @@
     <string name="update_installing">आपकी पुष्टि का इंतज़ार</string>
     <string name="update_needs_permission">इंस्टॉल की अनुमति दें — टैप करें</string>
     <string name="update_failed">अभी नहीं — फिर कोशिश के लिए टैप करें</string>
+    <string name="update_signed_differently">Square की यह कॉपी GitHub के रिलीज़ से अलग तरीके से साइन की गई है, इसलिए Android इसे अपडेट नहीं करता। Square को एक बार अनइंस्टॉल करें, फिर रिलीज़ पेज से नया वर्शन इंस्टॉल करें। उसके बाद अपडेट काम करेंगे।</string>
+    <string name="update_no_space">अपडेट इंस्टॉल करने के लिए फ़ोन में पर्याप्त जगह नहीं है।</string>
+    <string name="update_did_not_install">Android ने अपडेट इंस्टॉल नहीं किया। फिर कोशिश करें, या रिलीज़ पेज से इंस्टॉल करें।</string>
+    <string name="update_open_releases">रिलीज़ खोलें</string>
+    <string name="update_reinstall">GitHub से फिर इंस्टॉल करें — टैप करें</string>
     <string name="quality">ऑडियो गुणवत्ता</string>
     <string name="backend">स्रोत</string>
     <string name="backend_spotify">Spotify</string>
@@ -392,7 +398,6 @@
     <string name="pin">ऊपर पिन करें</string>
     <string name="unpin">पिन हटाएँ</string>
     <string name="radio">रेडियो</string>
-
     <string name="glass">काँच</string>
     <string name="glass_performance">सबसे तेज़</string>
     <string name="glass_performance_note">एक रंगी हुई परत, पीछे से कुछ भी लिए बिना। लागत बस एक आयत बनाने जितनी।</string>
@@ -425,7 +430,6 @@
     <string name="glass_where_mini_player">चल रही पट्टी पर काँच</string>
     <string name="glass_where_player">प्लेयर में काँच</string>
     <string name="glass_reset">प्रोफ़ाइल पर लौटें</string>
-
     <string name="bar_folds">पट्टी सिमटती है</string>
     <string name="bar_folds_note">स्क्रॉल करने पर नीचे की पट्टी सिकुड़कर गोली बन जाती है। यह ऐप का सबसे महँगा एनिमेशन है: बंद रखने पर पुराने फ़ोन पर ज़्यादा सहज चलता है।</string>
     <string name="delete_playlist_title">यह प्लेलिस्ट हटाएँ?</string>
@@ -450,6 +454,8 @@
     <string name="download_waiting_wifi_hint">डाउनलोड Wi‑Fi पर शुरू होंगे। मोबाइल डेटा पर भी डाउनलोड करने के लिए %1$s → %2$s में “%3$s” बंद करें।</string>
     <string name="download_waiting_network">कनेक्शन का इंतज़ार</string>
     <string name="download_waiting_engine">Spotify का इंतज़ार</string>
+    <string name="download_refused_title">Spotify इस खाते को डाउनलोड नहीं करने देता</string>
+    <string name="download_refused_account">Spotify इस खाते को डाउनलोड के लिए ज़रूरी कुंजियाँ नहीं देता, इसलिए कुछ भी डाउनलोड नहीं हो सकता। यह ऐप की वजह से नहीं है; किसी दूसरे Premium खाते से चल सकता है।</string>
     <string name="download_extras">कवर और बोल पूरे किए जा रहे हैं</string>
     <string name="download_quality">डाउनलोड क्वालिटी</string>
     <string name="download_quality_note">डाउनलोड किस क्वालिटी में रखा जाएगा। यहाँ ऑटोमैटिक नहीं है: डाउनलोड एक बार होता है और रह जाता है।</string>
@@ -528,6 +534,7 @@
     <string name="added_to_queue">कतार में जोड़ा गया: %s</string>
     <string name="videos">वीडियो</string>
     <string name="web_playback_on">Spotify इस खाते को गानों की कुंजियाँ नहीं दे रहा: उन्हें वेब प्लेयर की तरह चलाया जा रहा है। इस तरह Spotify Connect और डाउनलोड उपलब्ध नहीं हैं।</string>
+    <!-- Official Spotify SDK proof of concept. -->
     <string name="playlist_description">विवरण (वैकल्पिक)</string>
     <string name="choose_cover">कवर चुनें</string>
     <string name="change_cover">कवर बदलें</string>
@@ -544,7 +551,6 @@
     <string name="suggested_songs_note">इस प्लेलिस्ट में मौजूद गानों के आधार पर</string>
     <string name="refresh_suggestions">रीफ़्रेश करें</string>
     <string name="add_to_this_playlist">इस प्लेलिस्ट में जोड़ें</string>
-
     <string name="followed_releases_empty">आप जिन कलाकारों को फ़ॉलो करते हैं, उनकी पिछले बारह महीनों में कोई नई रिलीज़ नहीं है।</string>
     <string name="followed_releases_no_artists">कलाकारों को फ़ॉलो करें ताकि उनके नए एल्बम और सिंगल यहाँ दिखें।</string>
     <string name="followed_releases_partial">कुछ कलाकारों को अपडेट नहीं किया जा सका। फिर से कोशिश करें।</string>
@@ -552,7 +558,6 @@
     <string name="followed_releases_connect">फ़ॉलो किए गए कलाकारों की रिलीज़ देखने के लिए सेटिंग में Spotify कनेक्ट करें।</string>
     <string name="new_from_followed_artists">आपके कलाकारों की नई रिलीज़</string>
     <string name="connected_device_label">कनेक्ट किया गया डिवाइस दिखाएँ</string>
-
     <string name="recap_title">संगीत के साथ आपका महीना</string>
     <string name="recap_plays">%1$d बार सुना</string>
     <string name="recap_minutes">Square में %1$d मिनट</string>
@@ -576,6 +581,9 @@
     <string name="queue_removed">कतार से हटाया गया</string>
     <string name="queue_undo">पूर्ववत करें</string>
     <string name="queue_reorder">क्रम बदलने के लिए खींचें</string>
+    <string name="reorder_tracks">गाने फिर से क्रम में लगाएँ</string>
+    <string name="reorder_done">हो गया</string>
+    <string name="reorder_pinned">पिन की गई प्लेलिस्ट का क्रम बदलें</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d चुना गया</item>
         <item quantity="other">%1$d चुने गए</item>
@@ -705,7 +713,7 @@
     <string name="soloist_download_failed">डाउनलोड विफल: %1$s</string>
     <string name="soloist_step_account">3. साइन इन</string>
     <string name="soloist_account_wait">पहले चरण 1 और 2 पूरे करें।</string>
-    <string name="soloist_account_pair">इसी Wi-Fi पर किसी डिवाइस में Spotify ऐप खोलें, डिवाइस बटन दबाएं और Square चुनें। यह सिर्फ़ एक बार करना है।</string>
+    <string name="soloist_account_pair">इसी Wi-Fi पर किसी डिवाइस में Spotify ऐप खोलें, डिवाइस बटन दबाएं और %1$s चुनें। यह सिर्फ़ एक बार करना है।</string>
     <string name="soloist_account_done">%1$s के रूप में साइन इन</string>
     <string name="soloist_error">Soloist का संदेश: %1$s</string>
     <string name="onboarding_engine_intro">Square दो में से किसी एक प्लेयर से Spotify चला सकता है। librespot तुरंत काम करता है। Soloist, Spotify का आधिकारिक प्लेयर है, लॉसलेस ऑडियो के साथ, और कुछ मिनटों में सेट हो जाता है।</string>
@@ -737,4 +745,22 @@
     <string name="jam_join_failed">Jam में नहीं जुड़ सके</string>
     <string name="jam_scan">Jam कोड स्कैन करें</string>
     <string name="jam_of">%1$s का Jam</string>
+    <string name="lyrics_syllable">शब्दांश दर शब्दांश</string>
+    <string name="lyrics_sync_mode">सिंक</string>
+    <string name="lyrics_sync_syllable">शब्दांश</string>
+    <string name="lyrics_sync_word">शब्द</string>
+    <string name="lyrics_sync_line">पंक्ति</string>
+    <string name="lyrics_overlapping">ओवरलैप होती पंक्तियाँ</string>
+    <string name="lyrics_overlapping_summary">युगल और ओवरलैप होती पंक्तियों को साथ में रोशन रखें</string>
+    <string name="lyrics_presets">एनिमेशन प्रीसेट</string>
+    <string name="lyrics_preset_default">डिफ़ॉल्ट</string>
+    <string name="lyrics_preset_energy">ऊर्जावान</string>
+    <string name="lyrics_preset_dreamy">स्वप्निल चमक</string>
+    <string name="lyrics_preset_minimal">न्यूनतम</string>
+    <string name="lyrics_inactive_blur">दूसरी पंक्तियों पर धुंधलापन</string>
+    <string name="lyrics_glow_intensity">चमक</string>
+    <string name="lyrics_glow_radius">चमक का दायरा</string>
+    <string name="lyrics_jump">उछाल</string>
+    <string name="lyrics_size">बोल का आकार</string>
+    <string name="lyrics_recenter">गाने पर वापस जाएँ</string>
 </resources>

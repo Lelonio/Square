@@ -174,6 +174,9 @@ object NativeBridge {
     /** The bitrate, in kbit/s, of the song librespot plays now; 0 before the first. */
     val playingKbps: Int get() = runCatching { nativePlayingKbps() }.getOrDefault(0)
 
+    /** The format of the song librespot plays ("OGG", or a file's own: "AAC", "MP3"...). */
+    val playingCodec: String get() = runCatching { nativePlayingCodec() }.getOrNull().orEmpty()
+
     /**
      * Keeps the engine's Connect device out of the account's device lists:
      * with Soloist chosen, the phone is Soloist's device there, once. Takes
@@ -196,6 +199,20 @@ object NativeBridge {
      * caller's to put back. Blocking.
      */
     fun setQuality(bitrateKbps: Int, crossfadeMs: Int) = nativeSetQuality(bitrateKbps, crossfadeMs)
+
+    /**
+     * Loudness normalisation on or off, and how many decibels over Spotify's
+     * target songs are brought to: what the next player is built with, so a
+     * change while one runs needs [setQuality] after it.
+     */
+    fun setNormalisation(on: Boolean, pregainDb: Float) = nativeSetNormalisation(on, pregainDb)
+
+    /**
+     * Whether the song playing goes on after the account's playback leaves
+     * this device, neither stopped nor moved on, for a handover to Soloist to
+     * dissolve into: the app fades it out and pauses it.
+     */
+    fun setKeepSounding(on: Boolean) = runCatching { nativeSetKeepSounding(on) }.getOrDefault(Unit)
 
     /**
      * Changes the quality asked for from the next track on.
@@ -236,6 +253,13 @@ object NativeBridge {
 
     /** Takes an item out of a playlist the same way; for local files. Blocking. */
     fun removeFromPlaylist(playlistUri: String, itemUri: String) = nativeRemoveFromPlaylist(playlistUri, itemUri)
+
+    /**
+     * Moves the item at [from] to [to] in a playlist, through the playlist
+     * service; [itemUri] is what should be at [from], checked first. Blocking.
+     */
+    fun moveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int) =
+        nativeMoveInPlaylist(playlistUri, itemUri, from, to)
 
     /**
      * How long a track the listener changes away from dissolves into the one
@@ -450,6 +474,27 @@ object NativeBridge {
      */
     fun setInRootlist(uri: String, keep: Boolean) = nativeSetInRootlist(uri, keep)
 
+    /** A playlist's name and description, through the playlist service. Blocking. */
+    fun setPlaylistDetails(uri: String, name: String, description: String) =
+        nativeSetPlaylistDetails(uri, name, description)
+
+    /** Whether a playlist in the library is public: true, false, or null when its entry does not say. Blocking. */
+    fun playlistPublic(uri: String): Boolean? = when (nativePlaylistPublic(uri)) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+
+    /** Makes a playlist in the library public or not. Blocking. */
+    fun setPlaylistPublic(uri: String, public: Boolean) = nativeSetPlaylistPublic(uri, public)
+
+    /** Sets the picture uploaded as [uploadToken] on a playlist. Blocking. */
+    fun setPlaylistCover(uri: String, uploadToken: String) = nativeSetPlaylistCover(uri, uploadToken)
+
+    /** A new playlist, at the top of the library; its URI. Blocking. */
+    fun createPlaylist(name: String, description: String, public: Boolean): String =
+        nativeCreatePlaylist(name, description, public)
+
     /** JSON array of track URIs contained in a playlist, album or collection. */
     fun contextTracks(contextUri: String): String = nativeContextTracks(contextUri)
 
@@ -519,6 +564,11 @@ object NativeBridge {
     fun friendActivity(): String = nativeFriendActivity()
 
     private external fun nativeFriendActivity(): String
+
+    /** The friend feed as the official clients read it, a protobuf in base64. */
+    fun friendFeed(): String = nativeFriendFeed()
+
+    private external fun nativeFriendFeed(): String
     private external fun nativePlaylistCover(uri: String): String
 
     private external fun nativePlaylistMix(uri: String): String
@@ -571,9 +621,12 @@ object NativeBridge {
     private external fun nativeSpircLost(): Boolean
     private external fun nativeIsSounding(): Boolean
     private external fun nativePlayingKbps(): Int
+    private external fun nativePlayingCodec(): String?
     private external fun nativeSetConnectHidden(hidden: Boolean)
     private external fun nativeSpclient(method: String, path: String, body: String): String
     private external fun nativeSetQuality(bitrateKbps: Int, crossfadeMs: Int)
+    private external fun nativeSetNormalisation(on: Boolean, pregainDb: Float)
+    private external fun nativeSetKeepSounding(on: Boolean)
 
     private external fun nativeSetBitrate(bitrateKbps: Int)
     private external fun nativeSetTrimSilence(enabled: Boolean)
@@ -582,6 +635,7 @@ object NativeBridge {
     private external fun nativeSetLocalFiles(json: String)
     private external fun nativeAddToPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeRemoveFromPlaylist(playlistUri: String, itemUri: String)
+    private external fun nativeMoveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int)
 
     private external fun nativeSetSkipFade(ms: Int)
     private external fun nativeSetLanguage(language: String, rebuild: Int)
@@ -698,6 +752,11 @@ object NativeBridge {
     private external fun nativeCollectionUri(): String
     private external fun nativeRootlist(): String
     private external fun nativeSetInRootlist(uri: String, keep: Boolean)
+    private external fun nativeSetPlaylistDetails(uri: String, name: String, description: String)
+    private external fun nativeCreatePlaylist(name: String, description: String, public: Boolean): String
+    private external fun nativePlaylistPublic(uri: String): String
+    private external fun nativeSetPlaylistCover(uri: String, token: String)
+    private external fun nativeSetPlaylistPublic(uri: String, public: Boolean)
     private external fun nativeContextTracks(contextUri: String): String
     private external fun nativeTracksMetadata(urisJson: String): String
     private external fun nativeLyrics(trackUri: String): String

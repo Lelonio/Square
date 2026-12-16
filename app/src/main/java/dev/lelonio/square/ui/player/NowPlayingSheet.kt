@@ -1,22 +1,29 @@
 package dev.lelonio.square.ui.player
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import dev.lelonio.square.ui.glass.LocalGlassFrozen
+import android.os.Build
+import android.view.RoundedCorner
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
@@ -38,10 +45,10 @@ import kotlinx.coroutines.launch
  * several pieces of live glass, sixty times a second, and deferring every state
  * read only moved the cost around.
  *
- * So the travel is now a transform and nothing else. The player is full size
- * from the first frame, rises a little way into place and fades in as the bar
- * fades out under it. One layer, scaled and faded on the render thread, with no
- * measure or layout anywhere in the frame.
+ * So the player is never measured or laid out on the way. It is full size from
+ * the first frame, and the mini player's pill opens onto it: a clip growing to
+ * the screen with the player carried up inside, its cover flying from the
+ * pill's thumbnail; see PlayerMorph.
  *
  * The same value is what a drag writes to, which is why dragging down works at
  * any point and can be released anywhere: expansion is a position, not an event.
@@ -84,25 +91,51 @@ fun NowPlayingSheet(
     //
     // These two are derived rather than read directly so a recomposition
     // happens when the answer *changes*, not when the number does.
-    val expandedVisible by remember { derivedStateOf { progress.value > 0.001f } }
+    val expandedState = remember { derivedStateOf { progress.value > 0.001f } }
+    val expandedVisible by expandedState
 
     // True only at the two ends of the travel; see LocalGlassEnabled.
     val settled by remember {
-        derivedStateOf { progress.value <= 0.001f || progress.value >= 0.999f }
+        derivedStateOf { progress.value <= 0.001f || progress.value >= AT_REST }
+    }
+    // Derived boolean so draw-phase glass observers only wake at start and end
+    // of the travel instead of invalidating every DrawBackdropNode every frame.
+    val isTravellingState = remember(progress) {
+        derivedStateOf { progress.value > PILL_UNTIL && progress.value < AT_REST }
+    }
+    val travelling: () -> Boolean = remember(isTravellingState) {
+        { isTravellingState.value }
+    }
+    val pageFrozen = LocalGlassFrozen.current
+    // The page's own hold only while the player is the pill over it. The page
+    // is held for as long as the player covers it, which is right for the
+    // page; taken up here as well, it held the open player's glass for good,
+    // the buttons keeping the picture of whatever was behind them when it
+    // opened, through a change of tab, of song, and every frame of a Canvas.
+    val glassHeld: () -> Boolean = remember(pageFrozen, travelling) {
+        { travelling() || (pageFrozen() && progress.value <= PILL_UNTIL) }
+    }
+
+    val host = LocalView.current
+    SideEffect {
+        PlayerMorph.progress = { progress.value }
+        // What the window's corners are rounded to, so that the player on its
+        // way, or held by a finger, is rounded as the phone itself is.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PlayerMorph.screenCorner = host.rootWindowInsets
+                ?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+                ?.radius?.toFloat() ?: 0f
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
-        // One spec for both directions, and the same one the tap uses: closing
-        // is meant to be the opening played backwards, so nothing about the
-        // motion may depend on which way it is going.
+        // The same motion the tap and the arrow use, so that Back is no
+        // different from either; see PlayerMotion.
         fun settle(target: Float) {
             scope.launch {
                 progress.animateTo(
                     target,
-                    // Slightly under-damped: it arrives with the smallest
-                    // settle rather than stopping dead, which is what makes a
-                    // panel this size feel like it has weight.
-                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                    PlayerMotion,
                 )
             }
         }
@@ -113,51 +146,159 @@ fun NowPlayingSheet(
         // the travel touches measure or layout any more: the growing container
         // that used to drive it re-ran a layout pass on the whole player every
         // frame, and no amount of deferring state reads makes that free on a
-        // screen with a video surface and a stack of glass in it. What is left
-        // is one layer being scaled and faded, which the render thread does
-        // without waking the UI thread at all.
-        if (expandedVisible) {
+        // screen with a video surface and a stack of glass in it. What grows out
+        // of the pill is only an outline clipping one layer, with the player
+        // carried up inside it on another, both on the render thread.
+        // Kept made while shut, on a phone where making the whole player on
+        // the first frame of its opening held that frame for a fifth of a
+        // second: the touch seemed not to have been heard. Shut, its layer is
+        // at nothing and not drawn at all.
+        val keep = dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+        if (expandedVisible || keep) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Skip drawing entirely while shut so HWUI doesn't keep or flush
+                    // the composed player's glass Offscreen layers while browsing.
+                    .drawWithContent {
+                        if (expandedState.value) drawContent()
+                    }
+                    // Kept made while shut, it is also kept out of reach: put
+                    // far off the screen, where no touch can find it. Reads the
+                    // derived boolean so placement only runs on open/close, not
+                    // every frame of the animation.
+                    .offset {
+                        if (!expandedState.value) IntOffset(0, 100_000) else IntOffset.Zero
+                    }
                     .graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)
-                        alpha = f
-                        // Rises into place from just below, slightly smaller.
-                        // Small numbers on purpose — this is the player arriving
-                        // where it already is, not flying in from off-screen.
-                        val scale = ENTER_SCALE + (1f - ENTER_SCALE) * f
-                        scaleX = scale
-                        scaleY = scale
-                        translationY = (1f - f) * size.height * ENTER_TRAVEL
-                        transformOrigin = TransformOrigin(0.5f, 1f)
-                        // Rounded while it is on its way in and square once it
-                        // has arrived, so it reads as a sheet rather than as a
-                        // screen appearing.
-                        shape = RoundedCornerShape(SHEET_CORNER * (1f - f))
-                        clip = true
+                        val pill = PlayerMorph.pill
+                        // Whole where there is a pill to grow from: what
+                        // fades is inside, each thing in its own time.
+                        // Too faint to see while it is only being made ready:
+                        // the pill is still the one on show.
+                        alpha = when {
+                            f <= 0.001f -> 0f
+                            pill == null -> f
+                            f <= PILL_UNTIL -> HARDLY
+                            else -> 1f
+                        }
+                        // Cut to the last: the corners are the screen's own by
+                        // then, and dropping them any sooner shows.
+                        if (pill != null && f < 0.999f) {
+                            fun towards(from: Float, to: Float) = from + (to - from) * f
+                            shape = MorphShape(
+                                rect = Rect(
+                                    towards(pill.left, 0f),
+                                    towards(pill.top, 0f),
+                                    towards(pill.right, size.width),
+                                    towards(pill.bottom, size.height),
+                                ),
+                                radius = towards(pill.height / 2f, PlayerMorph.corner(this)),
+                            )
+                            clip = true
+                        } else {
+                            shape = RectangleShape
+                            clip = false
+                        }
                         // Modulated rather than composited: the default draws
                         // the whole subtree into an offscreen buffer the size of
                         // the window before applying alpha, every frame.
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
             ) {
-                background()
-                androidx.compose.runtime.CompositionLocalProvider(
-                    LocalGlassEnabled provides settled,
-                    LocalPlayerSettled provides settled,
+                MorphPane()
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // The player's top rides the top of the opening, so
+                            // what shows through it first is the head of the
+                            // player rather than whichever controls happen to
+                            // lie behind the pill.
+                            val f = progress.value.coerceIn(0f, 1f)
+                            val from = PlayerMorph.pill?.top ?: (size.height * ENTER_TRAVEL)
+                            translationY = from * (1f - f)
+                        },
                 ) {
-                    expandedContent()
+                    // A plain ground coming on over the pill's glass, and the
+                    // player's own blurred one with it, drawn stuck to the
+                    // flying cover; see withGround.
+                    //
+                    // Only drawn so: laid out it travels with what is on it,
+                    // which is where the player's glass looks for it. That
+                    // glass holds what it first saw for the whole way, and
+                    // looking at a ground left behind it saw past the foot of
+                    // the screen, which is black.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                if (PlayerMorph.pill == null) return@drawBehind
+                                if (PlayerMorph.ground() <= 0f) return@drawBehind
+                                drawRect(PlayerMorph.tone, alpha = PlayerMorph.ground())
+                            },
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                withGround { this@drawWithContent.drawContent() }
+                            }
+                            .graphicsLayer {
+                                if (PlayerMorph.pill == null) return@graphicsLayer
+                                // Never quite nothing: a layer at nothing is
+                                // not drawn, and the glass would see nothing.
+                                alpha = PlayerMorph.ground().coerceAtLeast(HARDLY)
+                            },
+                    ) {
+                        background()
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalGlassEnabled provides settled,
+                        LocalPlayerSettled provides settled,
+                        LocalGlassFrozen provides glassHeld,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides travelling,
+                    ) {
+                        expandedContent()
+                    }
                 }
+                // The pill's title and buttons, riding the top of the opening
+                // as they leave.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = PlayerMorph.wordsAlpha() }
+                        .drawBehind { drawPillWords(progress.value.coerceIn(0f, 1f)) },
+                )
             }
         }
     }
 }
 
-/** How small the player starts, growing to its own size as it arrives. */
-private const val ENTER_SCALE = 0.92f
+/** From here on the player counts as open, swinging about or not. */
+private const val AT_REST = 0.985f
 
-/** How far below its place it starts, as a fraction of its height. */
+/** Too faint to be seen, and enough to be drawn. */
+private const val HARDLY = 0.004f
+
+/**
+ * How far below its place the player starts where there is no pill to grow out
+ * of, as a fraction of its height.
+ */
 private const val ENTER_TRAVEL = 0.06f
 
-private val SHEET_CORNER = 22.dp
+/**
+ * The player's light mode: on while the karaoke or the a cappella is, which
+ * keep the GPU busy separating the voices. Nothing the listener set changes;
+ * the motion that costs is left out until they are off again: no Canvas (the
+ * cover instead), and the lyrics on the classic page, without blur or glow.
+ */
+@androidx.compose.runtime.Composable
+internal fun rememberLightPlayer(): Boolean {
+    val karaoke by dev.lelonio.square.playback.AudioEffects.karaoke
+        .collectAsStateWithLifecycle()
+    val acapella by dev.lelonio.square.playback.AudioEffects.acapella
+        .collectAsStateWithLifecycle()
+    return karaoke > 0f || acapella > 0f
+}

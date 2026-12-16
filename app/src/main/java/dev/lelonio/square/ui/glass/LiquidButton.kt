@@ -112,6 +112,13 @@ fun LiquidButton(
      * so they still read as the same glass.
      */
     flat: Boolean = false,
+    /**
+     * Its glass drawn by itself rather than by the blend group around it: for
+     * a control a menu grows out of, which hides it while the menu is open.
+     * Drawn by the group, its glass stayed under the menu, the layer that hid
+     * the button not reaching what the group drew.
+     */
+    ownGlass: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     val press = rememberGlassPressState()
@@ -166,7 +173,7 @@ fun LiquidButton(
     // Upstream's LiquidGlassBlendGroup: inside one, the group draws this
     // button's glass together with its neighbours', so they melt into one
     // another as they meet, and the button draws only what sits on it.
-    val group = if (flat) null else LocalGlassBlendGroup.current
+    val group = if (flat || ownGlass) null else LocalGlassBlendGroup.current
     val member = remember(press, isInteractive) { GlassGroupMember(if (isInteractive) press else null) }
     if (group != null) {
         androidx.compose.runtime.DisposableEffect(group, member) {
@@ -207,11 +214,11 @@ fun LiquidButton(
                 if (grouped) {
                     Modifier
                         .onGloballyPositioned {
-                            member.coordinates = it
                             member.cornerRadiusPx = shape.topStart.toPx(
                                 androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
                                 density,
                             )
+                            member.updateCoordinates(it, group.surface)
                         }
                         .graphicsLayer {
                             if (isInteractive) press.applyTo(this)

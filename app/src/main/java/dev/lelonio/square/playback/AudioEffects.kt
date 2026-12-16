@@ -70,7 +70,46 @@ object AudioEffects {
         val wanted = amount.coerceIn(0f, 1f)
         if (wanted == _karaoke.value) return
         _karaoke.value = wanted
+        if (wanted > 0f && _acapella.value > 0f) setAcapella(0f)
         prefs?.edit()?.putFloat(KEY_KARAOKE, wanted)?.commit()
+        if (wanted > 0f) dev.lelonio.square.playback.stems.Stems.want()
+    }
+
+    private val _acapella = MutableStateFlow(0f)
+
+    /**
+     * The opposite of [karaoke]: how much of everything but the singing to
+     * take out, keeping what sits in the middle of the mix. The same
+     * measurement turned round, with the same limits; the two exclude each
+     * other.
+     */
+    val acapella: StateFlow<Float> = _acapella.asStateFlow()
+
+    fun setAcapella(amount: Float) {
+        val wanted = amount.coerceIn(0f, 1f)
+        if (wanted == _acapella.value) return
+        _acapella.value = wanted
+        if (wanted > 0f && _karaoke.value > 0f) setKaraoke(0f)
+        prefs?.edit()?.putFloat(KEY_ACAPELLA, wanted)?.commit()
+        if (wanted > 0f) dev.lelonio.square.playback.stems.Stems.want()
+    }
+
+    /**
+     * What the separation is asked for: the karaoke's amount, or the a
+     * cappella's as a negative one.
+     */
+    fun vocalAmount(): Float = _acapella.value.takeIf { it > 0f }?.let { -it } ?: _karaoke.value
+
+    private val _eightD = MutableStateFlow(0f)
+
+    /** How far the song turns round the head ("8D"); see EightD. */
+    val eightD: StateFlow<Float> = _eightD.asStateFlow()
+
+    fun setEightD(amount: Float) {
+        val wanted = amount.coerceIn(0f, 1f)
+        if (wanted == _eightD.value) return
+        _eightD.value = wanted
+        prefs?.edit()?.putFloat(KEY_EIGHT_D, wanted)?.commit()
     }
 
     fun load(context: Context) {
@@ -81,6 +120,9 @@ object AudioEffects {
         _speed.value = store.getFloat(KEY_SPEED, 1f)
         _pitch.value = store.getFloat(KEY_PITCH, 1f)
         _karaoke.value = store.getFloat(KEY_KARAOKE, 0f)
+        _acapella.value = store.getFloat(KEY_ACAPELLA, 0f)
+        _eightD.value = store.getFloat(KEY_EIGHT_D, 0f)
+        dev.lelonio.square.playback.stems.Stems.init(context)
         android.util.Log.i(
             "SpotAudio",
             "effects restored: reverb=${_reverb.value} speed=${_speed.value} pitch=${_pitch.value}",
@@ -125,4 +167,6 @@ object AudioEffects {
     private const val KEY_SPEED = "speed"
     private const val KEY_PITCH = "pitch"
     private const val KEY_KARAOKE = "karaoke"
+    private const val KEY_ACAPELLA = "acapella"
+    private const val KEY_EIGHT_D = "eight_d"
 }

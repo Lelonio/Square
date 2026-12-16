@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The originals: the app was written in Italian, and this is that text. -->
+<!--
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
+-->
 <resources>
+    <!-- Shared -->
     <string name="back">Indietro</string>
     <string name="close">Chiudi</string>
     <string name="skip">Salta</string>
@@ -15,6 +20,7 @@
     <string name="translation">Traduzione</string>
     <string name="pronunciation">Pronuncia</string>
     <string name="karaoke_on">Karaoke %d%%</string>
+    <string name="acapella_on">A cappella %d%%</string>
     <string name="pip_listen">Solo audio</string>
     <string name="remove_from_queue">Togli dalla coda</string>
     <string name="credits_none">Nessun credito</string>
@@ -67,7 +73,7 @@
     <string name="log_in_with_spotify">Accedi con Spotify</string>
     <string name="connect">Collega</string>
     <string name="client_id">Client id</string>
-
+    <!-- Home -->
     <string name="good_morning">Buongiorno</string>
     <string name="good_afternoon">Buon pomeriggio</string>
     <string name="good_evening">Buonasera</string>
@@ -84,7 +90,7 @@
     <string name="all_time_favourites">I tuoi grandi classici</string>
     <string name="cannot_connect">Impossibile connettersi a Spotify.</string>
     <string name="rootlist_unavailable">rootlist non disponibile</string>
-
+    <!-- Library -->
     <string name="recently_opened">Aperte di recente</string>
     <string name="spotify_order">Ordine di Spotify</string>
     <string name="change_layout">Cambia disposizione</string>
@@ -95,7 +101,7 @@
     <string name="item_count">%1$d elementi</string>
     <string name="artist_count">%1$d artisti</string>
     <string name="album_count">%1$d album</string>
-
+    <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordine della playlist</string>
     <string name="recently_added">Aggiunti di recente</string>
     <string name="top_tracks">Brani principali</string>
@@ -108,7 +114,7 @@
     <string name="minutes_only">%1$dmin</string>
     <string name="artist_needs_app">Per aprire un artista serve la tua applicazione Spotify, configurala in Cerca.</string>
     <string name="liked_songs_failed">Non è stato possibile leggere i brani che ti piacciono, riprova tra poco.</string>
-
+    <!-- Track menu -->
     <string name="add_to_queue">Aggiungi alla coda</string>
     <string name="add_to_playlist">Aggiungi a una playlist</string>
     <string name="go_to_artist">Vai all\'artista</string>
@@ -131,7 +137,7 @@
     <string name="unlike_failed">Non è stato possibile togliere dai Brani che ti piacciono.</string>
     <string name="permission_needed">Square ha bisogno di un permesso che non ha. Ricollega l\'account nelle impostazioni.</string>
     <string name="remove_failed">Non è stato possibile modificare %1$s. Riprova tra poco.</string>
-
+    <!-- Player -->
     <string name="play_on">Riproduci su</string>
     <string name="no_devices">Nessun dispositivo disponibile</string>
     <string name="queue_empty">La coda è vuota</string>
@@ -140,6 +146,15 @@
     <string name="speed">Velocità</string>
     <string name="pitch">Tonalità</string>
     <string name="reverb">Riverbero</string>
+    <string name="eight_d">8D</string>
+    <string name="acapella">A cappella</string>
+    <string name="stems_downloading">Scarico il modello delle voci… %1$d%%</string>
+    <string name="stems_loading">Preparo il modello delle voci…</string>
+    <string name="stems_failed">Modello delle voci non disponibile</string>
+    <string name="separation">Separazione delle voci</string>
+    <string name="separation_quality">Qualità (MDX-Net, sulla GPU)</string>
+    <string name="separation_light">Leggera (Spleeter, sul processore)</string>
+    <string name="separation_note">Per karaoke e a cappella. Il modello si scarica la prima volta che li attivi (15 MB per Qualità, 39 MB per Leggera). Leggera lascia un po\' di base nella voce, ma gira su qualsiasi telefono.</string>
     <string name="sleep_timer">Timer di spegnimento</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_track_end">Fine del brano</string>
@@ -150,10 +165,10 @@
     <string name="shuffle_play">Riproduzione casuale</string>
     <string name="unnamed">Senza nome</string>
     <string name="preset_original">Originale</string>
-
+    <!-- Search -->
     <string name="search_placeholder">Brani, artisti, album, playlist</string>
     <string name="search_prompt">Cerca qualcosa da ascoltare</string>
-
+    <!-- Settings -->
     <string name="account">Account</string>
     <string name="not_connected">Non connesso</string>
     <string name="log_in_to_resume">Accedi per riprendere</string>
@@ -220,11 +235,11 @@
     <string name="youtube_expired_body">YouTube Music non accetta più questo accesso. Le pagine si aprono lo stesso; accedi di nuovo per la tua home e la tua libreria.</string>
     <string name="later">Più tardi</string>
     <string name="needs_your_app">Serve la tua applicazione Spotify: configurala in Cerca.</string>
-
+    <!-- Web API setup -->
     <string name="turn_on_search">ATTIVA LA RICERCA</string>
     <string name="web_api_explainer">La ricerca usa le API web di Spotify, che hanno un limite di richieste per applicazione. Registra un\'app nel dashboard per sviluppatori e incolla qui il suo client id: così il limite è solo tuo.</string>
     <string name="redirect_uri_note">Nell\'app va aggiunto questo Redirect URI, identico:</string>
-
+    <!-- Onboarding -->
     <string name="onboarding_start">Inizia ad ascoltare</string>
     <string name="onboarding_welcome_1">La tua musica Spotify, con testi, canvas ed effetti audio.</string>
     <string name="onboarding_welcome_2">Serve un account Spotify Premium.</string>
@@ -254,7 +269,7 @@
     <string name="onboarding_done_1">In home ci sono le tue playlist, con la lente cerchi in tutto il catalogo.</string>
     <string name="onboarding_done_2">Nel player scorri per cambiare brano e apri testi, coda ed effetti dalla barra sotto la copertina.</string>
     <string name="onboarding_done_3">Puoi rivedere questa guida da Impostazioni, toccando la tua foto in home.</string>
-
+    <!-- Auth -->
     <string name="browser_return">Puoi tornare all\'app.</string>
     <string name="language">Lingua</string>
     <string name="system_language">Lingua del telefono</string>
@@ -269,6 +284,11 @@
     <string name="update_installing">Aspetto la tua conferma</string>
     <string name="update_needs_permission">Consenti l\'installazione — tocca</string>
     <string name="update_failed">Non adesso — tocca per riprovare</string>
+    <string name="update_signed_differently">Questa copia di Square è firmata in modo diverso dalle versioni su GitHub, quindi Android non la aggiorna. Disinstalla Square una volta, poi installa l\'ultima versione dalla pagina delle release. Da quel momento gli aggiornamenti funzionano.</string>
+    <string name="update_no_space">Spazio insufficiente sul telefono per installare l\'aggiornamento.</string>
+    <string name="update_did_not_install">Android non ha installato l\'aggiornamento. Riprova, oppure installalo dalla pagina delle release.</string>
+    <string name="update_open_releases">Apri le release</string>
+    <string name="update_reinstall">Reinstalla da GitHub — tocca</string>
     <string name="quality">Qualità audio</string>
     <string name="backend">Sorgente</string>
     <string name="backend_spotify">Spotify</string>
@@ -310,6 +330,13 @@
     <string name="update_install">Installa</string>
     <string name="download_get_app">Installa YTDLnis</string>
     <string name="download_with">Scarica con YTDLnis</string>
+    <string name="normalisation">Normalizzazione volume</string>
+    <string name="normalisation_off">Spenta: ogni brano com\'è stato masterizzato</string>
+    <string name="normalisation_quiet">Bassa</string>
+    <string name="normalisation_normal">Normale (Spotify)</string>
+    <string name="normalisation_loud">Alta</string>
+    <string name="normalisation_louder">Più alta</string>
+    <string name="normalisation_note">Porta tutti i brani allo stesso volume, con entrambi i motori. I livelli più alti tengono i picchi con un limitatore.</string>
     <string name="crossfade">Dissolvenza</string>
     <string name="crossfade_off">Spenta</string>
     <string name="crossfade_seconds">%1$d secondi</string>
@@ -378,7 +405,6 @@
     <string name="pin">Fissa in alto</string>
     <string name="unpin">Togli dall\'alto</string>
     <string name="radio">Radio</string>
-
     <string name="glass">Vetro</string>
     <string name="glass_performance">Più veloce</string>
     <string name="glass_performance_note">Una pellicola colorata, senza niente campionato da dietro. Costa quanto disegnare un rettangolo.</string>
@@ -413,7 +439,6 @@
     <string name="glass_where_mini_player">Vetro nella barra di riproduzione</string>
     <string name="glass_where_player">Vetro nel player</string>
     <string name="glass_reset">Torna al profilo</string>
-
     <string name="bar_folds">La barra si richiude</string>
     <string name="bar_folds_note">La barra in basso si stringe in una pillola mentre scorri. È l\'animazione più costosa dell\'app: disattivarla è più fluido sui telefoni vecchi.</string>
     <string name="delete_playlist_title">Eliminare questa playlist?</string>
@@ -438,6 +463,8 @@
     <string name="download_waiting_wifi_hint">I download partiranno sul Wi‑Fi. Per usare anche i dati mobili, disattiva “%3$s” in %1$s → %2$s.</string>
     <string name="download_waiting_network">In attesa di una connessione</string>
     <string name="download_waiting_engine">In attesa di Spotify</string>
+    <string name="download_refused_title">Spotify non permette download a questo account</string>
+    <string name="download_refused_account">Spotify non fornisce a questo account le chiavi necessarie ai download, quindi non si può scaricare nulla. Non dipende dall\'app: con un altro account Premium potrebbe funzionare.</string>
     <string name="download_extras">Completamento di copertine e testi</string>
     <string name="download_quality">Qualità dei download</string>
     <string name="download_quality_note">A che qualità viene tenuto un download. Qui non c\'è l\'automatico: un download si fa una volta e resta, quindi non deve essere la copia che la connessione permetteva in quel minuto.</string>
@@ -516,7 +543,6 @@
     <string name="added_to_queue">Aggiunto in coda: %s</string>
     <string name="videos">Video</string>
     <string name="web_playback_on">Spotify rifiuta a questo account le chiavi per i brani: li riproduco come fa il web player. In questa modalità Spotify Connect e i download non sono disponibili.</string>
-
     <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Spotify Web Playback · prototipo</string>
     <string name="web_sdk_open">Apri prova di riproduzione</string>
@@ -566,7 +592,6 @@
     <string name="suggested_songs_note">In base a quello che c\'è in questa playlist</string>
     <string name="refresh_suggestions">Aggiorna</string>
     <string name="add_to_this_playlist">Aggiungi a questa playlist</string>
-
     <string name="followed_releases_empty">Nessuna uscita negli ultimi dodici mesi dagli artisti che segui.</string>
     <string name="followed_releases_no_artists">Segui degli artisti per vedere qui i loro nuovi album e singoli.</string>
     <string name="followed_releases_partial">Non è stato possibile aggiornare alcuni artisti. Puoi riprovare.</string>
@@ -574,7 +599,6 @@
     <string name="followed_releases_connect">Collega Spotify nelle impostazioni per vedere le uscite degli artisti che segui.</string>
     <string name="new_from_followed_artists">Novità dai tuoi artisti</string>
     <string name="connected_device_label">Mostra dispositivo connesso</string>
-
     <string name="recap_title">Il tuo mese in musica</string>
     <string name="recap_plays">%1$d ascolti</string>
     <string name="recap_minutes">%1$d minuti in Square</string>
@@ -600,6 +624,9 @@
     <string name="queue_removed">Rimosso dalla coda</string>
     <string name="queue_undo">Annulla</string>
     <string name="queue_reorder">Trascina per riordinare</string>
+    <string name="reorder_tracks">Riordina brani</string>
+    <string name="reorder_done">Fine</string>
+    <string name="reorder_pinned">Riordina fissate</string>
     <plurals name="queue_selected">
         <item quantity="one">%1$d selezionato</item>
         <item quantity="other">%1$d selezionati</item>
@@ -707,6 +734,7 @@
     <string name="lyrics_folder_forget">Dimentica la cartella</string>
     <string name="lyrics_folder_note">Square mostra il file .lrc con lo stesso nome della canzone accanto a essa, come canzone.mp3 e canzone.lrc. Da Android 13 deve sapere in quale cartella è la tua musica. I testi scritti nei tag della canzone si leggono anche senza.</string>
     <string name="stream_quality">Qualità dello streaming</string>
+    <string name="stream_downloaded">riproduzione dal download</string>
     <string name="stream_quality_lossless">Lossless</string>
     <string name="stream_quality_very_high">Molto alta</string>
     <string name="stream_quality_high">Alta</string>
@@ -729,7 +757,7 @@
     <string name="soloist_download_failed">Download non riuscito: %1$s</string>
     <string name="soloist_step_account">3. Collegamento</string>
     <string name="soloist_account_wait">Prima completa i passi 1 e 2.</string>
-    <string name="soloist_account_pair">Apri l\'app Spotify su un telefono o computer in questa rete Wi-Fi, tocca il tasto dispositivi e scegli Square. Serve solo la prima volta.</string>
+    <string name="soloist_account_pair">Apri l\'app Spotify su un telefono o computer in questa rete Wi-Fi, tocca il tasto dispositivi e scegli %1$s. Serve solo la prima volta.</string>
     <string name="soloist_account_done">Collegato come %1$s</string>
     <string name="soloist_error">Soloist dice: %1$s</string>
     <string name="onboarding_engine_intro">Square può suonare Spotify con due player. librespot funziona subito. Soloist è il player ufficiale di Spotify, con audio lossless, e si configura in pochi minuti.</string>
@@ -761,4 +789,26 @@
     <string name="jam_join_failed">Impossibile entrare nella Jam</string>
     <string name="jam_scan">Scansiona il QR di una Jam</string>
     <string name="jam_of">Jam di %1$s</string>
+    <string name="wrapped_title">Il tuo Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Rivivi il tuo anno su Spotify.</string>
+    <string name="wrapped_go">Andiamo!</string>
+    <string name="wrapped_for_you">Solo per te</string>
+    <string name="lyrics_syllable">Sillaba per sillaba</string>
+    <string name="lyrics_sync_mode">Sincronia</string>
+    <string name="lyrics_sync_syllable">Sillaba</string>
+    <string name="lyrics_sync_word">Parola</string>
+    <string name="lyrics_sync_line">Riga</string>
+    <string name="lyrics_overlapping">Righe sovrapposte</string>
+    <string name="lyrics_overlapping_summary">Tieni accese insieme le righe dei duetti e quelle sovrapposte</string>
+    <string name="lyrics_presets">Stili di animazione</string>
+    <string name="lyrics_preset_default">Predefinito</string>
+    <string name="lyrics_preset_energy">Energico</string>
+    <string name="lyrics_preset_dreamy">Bagliore sognante</string>
+    <string name="lyrics_preset_minimal">Minimale</string>
+    <string name="lyrics_inactive_blur">Sfocatura sulle altre righe</string>
+    <string name="lyrics_glow_intensity">Bagliore</string>
+    <string name="lyrics_glow_radius">Raggio del bagliore</string>
+    <string name="lyrics_jump">Salto</string>
+    <string name="lyrics_size">Dimensione del testo</string>
+    <string name="lyrics_recenter">Torna al brano</string>
 </resources>

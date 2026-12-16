@@ -12,14 +12,11 @@ package dev.lelonio.square.ui.glass.morph
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
@@ -278,71 +275,34 @@ data class LiquidGlassFrame(
 )
 
 /**
- * The page under a blend group, captured once: sharp, and blurred the way the
- * upstream blur pass blurs it.
+ * The page under a blend group, read live, as upstream reads its backdrop
+ * every frame: recorded into a layer whose effect is the blur and then the
+ * glass, so the shader always refracts what is under it now.
  *
- * Upstream reads a live backdrop every frame; here the page is read when the
- * group appears, since nothing under a modal menu moves while it is open, and
- * every frame after that only moves the shapes.
+ * It used to be read once, when the group appeared, on the thought that
+ * nothing under a modal menu moves while it is open. In the player it does:
+ * a Canvas starting, the next song's cover, a video. The menu kept the page
+ * as it was when it opened (the last song's red over a dark clip) and read
+ * as a picture of glass rather than glass.
  */
 @Stable
 class LiquidGlassCapture internal constructor(
-    internal val page: GraphicsLayer,
-    internal val blurred: GraphicsLayer,
+    internal val layer: GraphicsLayer,
 ) {
     internal var coordinates: LayoutCoordinates? = null
-    internal var recordedSize: IntSize? = null
-    internal var recordedBlur: Float = -1f
-    internal var generation by mutableIntStateOf(0)
-    internal var sharpBitmap by mutableStateOf<ImageBitmap?>(null)
-    internal var blurredBitmap by mutableStateOf<ImageBitmap?>(null)
-    internal var bitmapsFor by mutableIntStateOf(-1)
-    internal var sharpShader: android.graphics.Shader? = null
-    internal var blurredShader: android.graphics.Shader? = null
 
     internal val shader: android.graphics.RuntimeShader? = LiquidGlassRenderer.groupShader()
-    internal val paint = android.graphics.Paint()
     internal val shapeData = FloatArray(LiquidGlassShader.MAX_SHAPES * LiquidGlassShader.SHAPE_STRIDE)
 
-    /** Whether the page has been read and the shader can draw from it. */
+    /** Whether the shader can draw: there is no picture to wait for. */
     val ready: Boolean
-        get() = sharpBitmap != null && blurredBitmap != null && bitmapsFor == generation
-
-    /** Forgets the page, so the next appearance reads it again. */
-    fun reset() {
-        recordedSize = null
-        sharpBitmap = null
-        blurredBitmap = null
-        sharpShader = null
-        blurredShader = null
-        bitmapsFor = -1
-    }
+        get() = shader != null
 }
 
 @Composable
 fun rememberLiquidGlassCapture(): LiquidGlassCapture {
-    val page = rememberGraphicsLayer()
-    val blurred = rememberGraphicsLayer()
-    val capture = remember(page, blurred) { LiquidGlassCapture(page, blurred) }
-    // The pictures the shader reads, taken once the layers have been drawn.
-    LaunchedEffect(capture) {
-        snapshotFlow { capture.generation }.collect { generation ->
-            if (generation == 0) return@collect
-            val sharp = runCatching { capture.page.toImageBitmap() }
-                .onFailure { android.util.Log.w("SquareGlass", "sharp failed", it) }.getOrNull()
-            val blurredImage = runCatching { capture.blurred.toImageBitmap() }
-                .onFailure { android.util.Log.w("SquareGlass", "blurred failed", it) }.getOrNull()
-            if (generation == capture.generation && sharp != null && blurredImage != null) {
-                // Made into shaders once, here, rather than on every frame.
-                capture.sharpShader = nearest(sharp)
-                capture.blurredShader = nearest(blurredImage)
-                capture.sharpBitmap = sharp
-                capture.blurredBitmap = blurredImage
-                capture.bitmapsFor = generation
-            }
-        }
-    }
-    return capture
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { LiquidGlassCapture(layer) }
 }
 
 /**
@@ -362,48 +322,28 @@ fun Modifier.liquidGlassGroup(
 ): Modifier = this
     .onGloballyPositioned { capture.coordinates = it }
     .drawBehind {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@drawBehind
         val shader = capture.shader ?: return@drawBehind
         val pixels = IntSize(size.width.toInt(), size.height.toInt())
         if (pixels.width <= 0 || pixels.height <= 0) return@drawBehind
-        val dpr = density
-
-        // The page, read once for this size and this blur.
-        if (capture.recordedSize != pixels || capture.recordedBlur != settings.effectiveBlur) {
-            capture.page.record(pixels) {
-                with(backdrop) {
-                    drawBackdrop(density = this@record, coordinates = capture.coordinates)
-                }
-            }
-            capture.blurred.renderEffect = blurEffect(settings.effectiveBlur * dpr)
-            capture.blurred.record(pixels) {
-                with(backdrop) {
-                    drawBackdrop(density = this@record, coordinates = capture.coordinates)
-                }
-            }
-            capture.recordedSize = pixels
-            capture.recordedBlur = settings.effectiveBlur
-            capture.generation += 1
-        }
-        if (!capture.ready) return@drawBehind
-        val blurred = capture.blurredShader ?: return@drawBehind
-
         val current = frame()
         if (current.opacity <= 0f || current.shapes.isEmpty()) return@drawBehind
 
-        val bounds = writeUniforms(shader, capture, settings, darkPage, current, dpr, size.width, size.height)
-        shader.setInputShader("content", blurred)
-        capture.paint.shader = shader
-        // Only where the glass or its shadow can be: everywhere else the
-        // shader would only work out that it draws nothing.
-        drawIntoCanvas {
-            it.nativeCanvas.drawRect(
-                bounds.left.coerceAtLeast(0f),
-                bounds.top.coerceAtLeast(0f),
-                bounds.right.coerceAtMost(size.width),
-                bounds.bottom.coerceAtMost(size.height),
-                capture.paint,
-            )
+        writeUniforms(shader, capture, settings, darkPage, current, density, size.width, size.height)
+        // The page under the group, blurred as upstream's blur pass blurs it,
+        // then put through the glass. Made again each frame: the effect takes
+        // the shader's uniforms as they are when it is made.
+        val glass = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val blur = blurEffect(settings.effectiveBlur * density)?.asAndroidRenderEffect()
+        capture.layer.renderEffect = (
+            if (blur != null) android.graphics.RenderEffect.createChainEffect(glass, blur) else glass
+            ).asComposeRenderEffect()
+        capture.layer.record(pixels) {
+            with(backdrop) {
+                drawBackdrop(density = this@record, coordinates = capture.coordinates)
+            }
         }
+        drawLayer(capture.layer)
     }
 
 /**
@@ -418,25 +358,6 @@ private fun blurEffect(sigmaPx: Float): androidx.compose.ui.graphics.RenderEffec
     return android.graphics.RenderEffect
         .createBlurEffect(radius, radius, android.graphics.Shader.TileMode.MIRROR)
         .asComposeRenderEffect()
-}
-
-/** A picture as a child shader, sampled texel by texel: the shader filters it itself. */
-private fun nearest(image: ImageBitmap): android.graphics.Shader {
-    val shader = android.graphics.BitmapShader(
-        image.asAndroidBitmap().let {
-            if (it.config == android.graphics.Bitmap.Config.HARDWARE) {
-                it.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-            } else {
-                it
-            }
-        },
-        android.graphics.Shader.TileMode.CLAMP,
-        android.graphics.Shader.TileMode.CLAMP,
-    )
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        shader.filterMode = android.graphics.BitmapShader.FILTER_MODE_NEAREST
-    }
-    return shader
 }
 
 /** Upstream's uniforms, from `LiquidGlassRenderObject` and `LiquidGlassBlendGroup`. */
