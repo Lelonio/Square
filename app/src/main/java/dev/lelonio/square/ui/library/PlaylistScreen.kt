@@ -715,16 +715,13 @@ fun PlaylistScreen(
         dev.lelonio.square.ui.theme.LocalInkOverride provides pageInk,
         androidx.compose.material3.LocalContentColor provides pageInk,
     ) {
-    MaterialTheme(
+    dev.lelonio.square.ui.theme.PageTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
             onSurface = pageInk,
             onSurfaceVariant = pageInk.copy(alpha = 0.66f),
             onBackground = pageInk,
         ),
         typography = MaterialTheme.typography,
-    ) {
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.foundation.LocalIndication provides dev.lelonio.square.ui.glass.PressFeel,
     ) {
     Box(Modifier.fillMaxSize()) {
         // The page, without the things that sample it.
@@ -1745,7 +1742,6 @@ fun PlaylistScreen(
             }
         }
 
-    }
     }
     }
     }

@@ -169,6 +169,24 @@ fun SquareTheme(
     }
 }
 
+/**
+ * A page's own colours inside the app's theme. MaterialTheme hands its ripple
+ * out again, so the press is put back here.
+ */
+@Composable
+fun PageTheme(
+    colorScheme: androidx.compose.material3.ColorScheme,
+    typography: androidx.compose.material3.Typography,
+    content: @Composable () -> Unit,
+) {
+    MaterialTheme(colorScheme = colorScheme, typography = typography) {
+        CompositionLocalProvider(
+            androidx.compose.foundation.LocalIndication provides dev.lelonio.square.ui.glass.PressFeel,
+            content = content,
+        )
+    }
+}
+
 private val DarkBase = Color(0xFF0D0E11)
 private val LightBase = Color(0xFFF1F2F6)
 
