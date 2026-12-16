@@ -214,11 +214,11 @@ fun LiquidButton(
                 if (grouped) {
                     Modifier
                         .onGloballyPositioned {
-                            member.coordinates = it
                             member.cornerRadiusPx = shape.topStart.toPx(
                                 androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
                                 density,
                             )
+                            member.updateCoordinates(it, group.surface)
                         }
                         .graphicsLayer {
                             if (isInteractive) press.applyTo(this)

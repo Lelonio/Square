@@ -138,7 +138,7 @@ object PageMorph {
 
     private var pressed: Origin? = null
     private var held: Origin? = null
-    private var heldFor: String? = null
+    private var heldFor by mutableStateOf<String?>(null)
 
     /** Where each page still open came from, for going back to it. */
     private val origins = HashMap<String, Origin?>()
@@ -267,13 +267,14 @@ object PageMorph {
         // leaves its transition unfinished with the page fully there, and the
         // page went on frozen, without its title, or with its name left
         // standing on the screen.
-        val mine: () -> Boolean = remember(owns, progress) {
-            {
+        val mineState = remember(owns, progress) {
+            derivedStateOf {
                 owns() &&
                     (transition.currentState != transition.targetState || transition.isRunning) &&
                     (clock.value < THERE || progress.value < 1f - HOME * 2f)
             }
         }
+        val mine: () -> Boolean = remember(mineState) { { mineState.value } }
         if (owns()) running = mine
         // A page growing is held at 60 Hz on a mid-range phone; see FrameRate.
         LaunchedEffect(progress) {
@@ -326,6 +327,9 @@ object PageMorph {
         } ?: fallback
 
         val measurer = rememberTextMeasurer()
+        val nameCache = remember { NameLayoutCache() }
+        val edgePath = remember { Path() }
+        val coverPath = remember { Path() }
         val target = remember { PageTarget() }
         val at = remember { arrayOf(Offset.Zero) }
         val frozen = LocalGlassFrozen.current
@@ -383,7 +387,7 @@ object PageMorph {
                         return@drawWithContent
                     }
                     drawContent()
-                    drawCarried(there, at[0], p, screenRadius(), target, measurer)
+                    drawCarried(there, at[0], p, screenRadius(), target, measurer, nameCache, edgePath, coverPath)
                 },
         ) {
             Box(
@@ -428,13 +432,30 @@ object PageMorph {
                     }
                     .onGloballyPositioned { target.page = it },
             ) {
-                // Glass keeps the picture it has for the length of the travel.
-                CompositionLocalProvider(
-                    LocalGlassFrozen provides heldStill,
-                    LocalGlassHeldWhileMoving provides still,
-                    LocalPageCover provides picture,
-                    LocalPageTarget provides target,
-                ) { content() }
+                // Separate static hardware layer so HWUI caches the page (including
+                // its glass buttons and hero) as one GPU texture while the outer
+                // layer scales, translates, and clips every frame.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = if (
+                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
+                            ) {
+                                CompositingStrategy.Offscreen
+                            } else {
+                                CompositingStrategy.Auto
+                            }
+                        },
+                ) {
+                    // Glass keeps the picture it has for the length of the travel.
+                    CompositionLocalProvider(
+                        LocalGlassFrozen provides heldStill,
+                        LocalGlassHeldWhileMoving provides still,
+                        LocalPageCover provides picture,
+                        LocalPageTarget provides target,
+                    ) { content() }
+                }
             }
         }
 
@@ -461,16 +482,18 @@ object PageMorph {
         screenRadius: Float,
         target: PageTarget,
         measurer: TextMeasurer,
+        nameCache: NameLayoutCache,
+        edgePath: Path,
+        coverPath: Path,
     ) {
         val from = origin.bounds.translate(-at.x, -at.y)
         val window = Rect(
             Offset(lerp(from.left, 0f, p), lerp(from.top, 0f, p)),
             Size(lerp(from.width, size.width, p), lerp(from.height, size.height, p)),
         )
-        val edge = Path().apply {
-            addRoundRect(RoundRect(window, CornerRadius(lerp(origin.radius, screenRadius, p).coerceAtLeast(0f))))
-        }
-        clipPath(edge) {
+        edgePath.rewind()
+        edgePath.addRoundRect(RoundRect(window, CornerRadius(lerp(origin.radius, screenRadius, p).coerceAtLeast(0f))))
+        clipPath(edgePath) {
             val row = origin.row
             // The row's ground turning into the page's: a colour changing, not
             // the page coming up through the row.
@@ -527,9 +550,10 @@ object PageMorph {
                     ),
                     round = (origin.coverRadius * (1f - q)).coerceAtLeast(0f),
                     strength = shown,
+                    path = coverPath,
                 )
             }
-            if (row != null) drawName(row, at, from.topLeft, window, p, target, measurer)
+            if (row != null) drawName(row, at, from.topLeft, window, p, target, measurer, nameCache)
         }
     }
 
@@ -542,6 +566,7 @@ object PageMorph {
         p: Float,
         target: PageTarget,
         measurer: TextMeasurer,
+        nameCache: NameLayoutCache,
     ) {
         val start = row.bounds.translate(-at.x, -at.y)
         // Scrolled, the name is read in the bar at the top, and leaves from there.
@@ -552,18 +577,13 @@ object PageMorph {
         val small = row.style.fontSize.value / style.fontSize.value
         // One line while it is still a row's name, the title's two after.
         val asRow = p < ONE_LINE_TO
-        val words = measurer.measure(
+        val words = nameCache.measure(
+            measurer = measurer,
             text = row.text,
-            // In the row's own weight while it reads as the row's, or it
-            // changed under the eye on arriving.
-            style = if (asRow) row.style.copy(textAlign = TextAlign.Start) else style.copy(textAlign = TextAlign.Center),
-            overflow = TextOverflow.Ellipsis,
-            maxLines = if (asRow || bar != null) 1 else 2,
-            constraints = if (asRow) {
-                Constraints(maxWidth = start.width.roundToInt().coerceAtLeast(1))
-            } else {
-                Constraints(minWidth = width, maxWidth = width)
-            },
+            asRow = asRow,
+            barMode = bar != null,
+            maxWidth = if (asRow) start.width.roundToInt().coerceAtLeast(1) else width,
+            style = if (asRow) row.style else style,
         )
         // The title as it stands in the window on this frame.
         val shrunk = window.width / size.width
@@ -572,8 +592,7 @@ object PageMorph {
         val scale = if (asRow) seen / small else seen
         // Followed by its left edge, which is where a row's words begin and the
         // centred title's happen to.
-        var inset = words.getLineLeft(0)
-        for (line in 1 until words.lineCount) inset = minOf(inset, words.getLineLeft(line))
+        val inset = nameCache.inset
         val titleLeft = end?.left ?: (size.width * 0.1f)
         val endLeft = (titleLeft + if (asRow) (width - words.size.width) / 2f else inset) * shrunk
         val endMiddle = (end?.center?.y ?: (size.width + words.size.height)) * shrunk
@@ -914,14 +933,72 @@ fun Modifier.pageFade(depth: () -> Float): Modifier = composed {
     onPlaced { fade.at = it }
 }
 
+/** Caches the measured row/title text across frames of [PageMorph]. */
+private class NameLayoutCache {
+    private var text: String? = null
+    private var asRow: Boolean = false
+    private var barMode: Boolean = false
+    private var maxWidth: Int = -1
+    private var style: TextStyle? = null
+    private var result: androidx.compose.ui.text.TextLayoutResult? = null
+    var inset: Float = 0f
+        private set
+
+    fun measure(
+        measurer: TextMeasurer,
+        text: String,
+        asRow: Boolean,
+        barMode: Boolean,
+        maxWidth: Int,
+        style: TextStyle,
+    ): androidx.compose.ui.text.TextLayoutResult {
+        val cached = result
+        if (cached != null && this.text == text && this.asRow == asRow &&
+            this.barMode == barMode && this.maxWidth == maxWidth && this.style == style
+        ) {
+            return cached
+        }
+        val measured = measurer.measure(
+            text = text,
+            style = if (asRow) style.copy(textAlign = TextAlign.Start) else style.copy(textAlign = TextAlign.Center),
+            overflow = TextOverflow.Ellipsis,
+            maxLines = if (asRow || barMode) 1 else 2,
+            constraints = if (asRow) {
+                Constraints(maxWidth = maxWidth)
+            } else {
+                Constraints(minWidth = maxWidth, maxWidth = maxWidth)
+            },
+        )
+        var leftInset = measured.getLineLeft(0)
+        for (line in 1 until measured.lineCount) {
+            leftInset = minOf(leftInset, measured.getLineLeft(line))
+        }
+        this.text = text
+        this.asRow = asRow
+        this.barMode = barMode
+        this.maxWidth = maxWidth
+        this.style = style
+        this.result = measured
+        this.inset = leftInset
+        return measured
+    }
+}
+
 /** [image] in [rect], cropped to fill it as the tile was. */
-private fun DrawScope.drawCover(image: ImageBitmap, rect: Rect, round: Float, strength: Float) {
+private fun DrawScope.drawCover(
+    image: ImageBitmap,
+    rect: Rect,
+    round: Float,
+    strength: Float,
+    path: Path,
+) {
     if (rect.width < 1f || rect.height < 1f) return
     val scale = maxOf(rect.width / image.width, rect.height / image.height)
     val across = (rect.width / scale).toInt().coerceIn(1, image.width)
     val down = (rect.height / scale).toInt().coerceIn(1, image.height)
-    val corners = Path().apply { addRoundRect(RoundRect(rect, CornerRadius(round))) }
-    clipPath(corners) {
+    path.rewind()
+    path.addRoundRect(RoundRect(rect, CornerRadius(round)))
+    clipPath(path) {
         drawImage(
             image = image,
             srcOffset = IntOffset((image.width - across) / 2, (image.height - down) / 2),
@@ -944,18 +1021,17 @@ private class Window(private val height: Float, private val radius: Float) : Sha
         Outline.Rounded(RoundRect(Rect(0f, 0f, size.width, height), CornerRadius(radius)))
 }
 
-// Soft away from rest and a long way into place.
-private val OpenEase = CubicBezierEasing(0.3f, 0f, 0f, 1f)
-private const val OPEN_MS = 500
+// Responsive away from rest and a smooth settle into place.
+private val OpenEase = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val OPEN_MS = 420
 
-// Back without a spring: off at once and a long, slowing way into place.
+// Back without a spring: off at once and a slowing settle into place.
 private val CloseEase = CubicBezierEasing(0.25f, 0.5f, 0.15f, 1f)
-private const val CLOSE_MS = 440
+private const val CLOSE_MS = 380
 
-// The first frame either way is a long one, the page or the one under it being
-// composed: without a moment's wait the travel was half over by the second.
-private const val OPEN_WAIT_MS = 70
-private const val CLOSE_WAIT_MS = 90
+// One frame of grace for initial composition so movement begins immediately.
+private const val OPEN_WAIT_MS = 16
+private const val CLOSE_WAIT_MS = 16
 
 private const val FADE_BY = 0.55f
 

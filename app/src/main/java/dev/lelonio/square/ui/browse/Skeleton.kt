@@ -18,13 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.lelonio.square.ui.PageMorph
 
 /**
  * The shape of a row that has not arrived yet.
@@ -40,24 +44,31 @@ import androidx.compose.ui.unit.dp
  * eye to the one part of the page with nothing to see.
  */
 @Composable
-fun SkeletonRow(
-    /** How wide the tiles are, matched to the row this stands in for. */
-    tile: Dp = 146.dp,
-    tiles: Int = 4,
-    modifier: Modifier = Modifier,
-) {
-    val breath = rememberInfiniteTransition(label = "skeleton")
-    val alpha by breath.animateFloat(
+private fun rememberBreathAlpha(label: String): State<Float>? {
+    val paused by remember { derivedStateOf { PageMorph.moving() } }
+    if (paused) return null
+    val breath = rememberInfiniteTransition(label = label)
+    return breath.animateFloat(
         initialValue = 0.5f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(BreathMs),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "skeletonBreath",
+        label = "${label}Breath",
     )
+}
 
-    Column(modifier.alpha(alpha)) {
+@Composable
+fun SkeletonRow(
+    /** How wide the tiles are, matched to the row this stands in for. */
+    tile: Dp = 146.dp,
+    tiles: Int = 4,
+    modifier: Modifier = Modifier,
+) {
+    val alphaState = rememberBreathAlpha("skeleton")
+
+    Column(modifier.graphicsLayer { alpha = alphaState?.value ?: 0.75f }) {
         // Where the heading will be.
         Box(
             Modifier
@@ -100,16 +111,10 @@ fun SkeletonRow(
  */
 @Composable
 fun SkeletonTrackRow(modifier: Modifier = Modifier) {
-    val breath = rememberInfiniteTransition(label = "skeletonTrack")
-    val alpha by breath.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(BreathMs), repeatMode = RepeatMode.Reverse),
-        label = "skeletonTrackBreath",
-    )
+    val alphaState = rememberBreathAlpha("skeletonTrack")
     Row(
         modifier
-            .alpha(alpha)
+            .graphicsLayer { alpha = alphaState?.value ?: 0.75f }
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,

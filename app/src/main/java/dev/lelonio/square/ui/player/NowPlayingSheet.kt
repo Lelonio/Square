@@ -91,16 +91,20 @@ fun NowPlayingSheet(
     //
     // These two are derived rather than read directly so a recomposition
     // happens when the answer *changes*, not when the number does.
-    val expandedVisible by remember { derivedStateOf { progress.value > 0.001f } }
+    val expandedState = remember { derivedStateOf { progress.value > 0.001f } }
+    val expandedVisible by expandedState
 
     // True only at the two ends of the travel; see LocalGlassEnabled.
     val settled by remember {
         derivedStateOf { progress.value <= 0.001f || progress.value >= AT_REST }
     }
-    // The same, asked while a frame is drawn: every pane on the player holds
-    // its capture for the length of the travel; see LocalGlassHeldWhileMoving.
-    val travelling: () -> Boolean = remember(progress) {
-        { progress.value > 0.001f && progress.value < AT_REST }
+    // Derived boolean so draw-phase glass observers only wake at start and end
+    // of the travel instead of invalidating every DrawBackdropNode every frame.
+    val isTravellingState = remember(progress) {
+        derivedStateOf { progress.value > PILL_UNTIL && progress.value < AT_REST }
+    }
+    val travelling: () -> Boolean = remember(isTravellingState) {
+        { isTravellingState.value }
     }
     val pageFrozen = LocalGlassFrozen.current
     val glassHeld: () -> Boolean = remember(pageFrozen, travelling) {
@@ -144,17 +148,22 @@ fun NowPlayingSheet(
         // the first frame of its opening held that frame for a fifth of a
         // second: the touch seemed not to have been heard. Shut, its layer is
         // at nothing and not drawn at all.
-        val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-            dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+        val keep = dev.lelonio.square.ui.perf.FrameRate.keepPlayer
         if (expandedVisible || keep) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Skip drawing entirely while shut so HWUI doesn't keep or flush
+                    // the composed player's glass Offscreen layers while browsing.
+                    .drawWithContent {
+                        if (expandedState.value) drawContent()
+                    }
                     // Kept made while shut, it is also kept out of reach: put
-                    // far off the screen, where no touch can find it. Read
-                    // while placing, so it costs a placing and no more.
+                    // far off the screen, where no touch can find it. Reads the
+                    // derived boolean so placement only runs on open/close, not
+                    // every frame of the animation.
                     .offset {
-                        if (progress.value <= 0.001f) IntOffset(0, 100_000) else IntOffset.Zero
+                        if (!expandedState.value) IntOffset(0, 100_000) else IntOffset.Zero
                     }
                     .graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)
@@ -233,19 +242,6 @@ fun NowPlayingSheet(
                             }
                             .graphicsLayer {
                                 if (PlayerMorph.pill == null) return@graphicsLayer
-                                // One picture for the way, on a phone that cannot
-                                // draw the player's room afresh on every frame:
-                                // it does not change while it travels, and only
-                                // its place and its strength do. See FrameRate.
-                                compositingStrategy = if (
-                                    dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-                                    dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
-                                    progress.value < 0.999f
-                                ) {
-                                    CompositingStrategy.Offscreen
-                                } else {
-                                    CompositingStrategy.Auto
-                                }
                                 // Never quite nothing: a layer at nothing is
                                 // not drawn, and the glass would see nothing.
                                 alpha = PlayerMorph.ground().coerceAtLeast(HARDLY)
@@ -257,6 +253,7 @@ fun NowPlayingSheet(
                         LocalGlassEnabled provides settled,
                         LocalPlayerSettled provides settled,
                         LocalGlassFrozen provides glassHeld,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides travelling,
                     ) {
                         expandedContent()
                     }
