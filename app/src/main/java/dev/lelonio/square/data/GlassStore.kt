@@ -140,6 +140,8 @@ class GlassStore(private val context: Context) {
 
     fun setNavBarEnabled(value: Boolean) = putBoolean(KEY_NAV_BAR, value)
 
+    fun setClearPlayer(value: Boolean) = putBoolean(KEY_CLEAR_PLAYER, value)
+
     /** How strongly the selected tab is washed; see [read]. */
     fun setPuckOpacity(value: Float) = putFloat(KEY_PUCK, value)
 
@@ -247,6 +249,7 @@ class GlassStore(private val context: Context) {
             playerEnabled = prefs.getBoolean(KEY_PLAYER, base.playerEnabled),
             miniPlayerEnabled = prefs.getBoolean(KEY_MINI_PLAYER, base.miniPlayerEnabled),
             navBarEnabled = prefs.getBoolean(KEY_NAV_BAR, base.navBarEnabled),
+            clearPlayer = prefs.getBoolean(KEY_CLEAR_PLAYER, base.clearPlayer),
             // Square has one appearance, and it is dark glass over artwork. The
             // library's own default asks the Material scheme whether it is light
             // or dark and washes the selection puck accordingly, which here
@@ -292,6 +295,7 @@ class GlassStore(private val context: Context) {
         const val KEY_PLAYER = "player"
         const val KEY_MINI_PLAYER = "mini_player"
         const val KEY_NAV_BAR = "nav_bar"
+        const val KEY_CLEAR_PLAYER = "clear_player"
         const val KEY_BAR_FOLDS = "bar_folds"
         const val KEY_PUCK = "puck"
         const val KEY_TINT_HUE = "tint_hue"

@@ -453,6 +453,7 @@
     <string name="glass_where_bar">Glass on the bottom bar</string>
     <string name="glass_where_mini_player">Glass on the playing bar</string>
     <string name="glass_where_player">Glass in the player</string>
+    <string name="glass_clear_player">Faster player glass</string>
     <string name="glass_reset">Back to the profile</string>
 
     <string name="bar_folds">Bar folds away</string>

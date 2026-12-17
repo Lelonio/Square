@@ -430,6 +430,7 @@
     <string name="glass_where_bar">Glas in der unteren Leiste</string>
     <string name="glass_where_mini_player">Glas in der Wiedergabeleiste</string>
     <string name="glass_where_player">Glas im Player</string>
+    <string name="glass_clear_player">Schnelleres Glas im Player</string>
     <string name="glass_reset">Zurück zum Profil</string>
     <string name="bar_folds">Leiste klappt ein</string>
     <string name="bar_folds_note">Die untere Leiste schrumpft beim Scrollen zu einer Pille. Die teuerste Animation der App: ausgeschaltet läuft es auf älteren Telefonen runder.</string>

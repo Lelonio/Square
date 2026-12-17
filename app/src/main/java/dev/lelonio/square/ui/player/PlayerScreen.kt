@@ -233,6 +233,9 @@ private const val STAGE_FADE_MS = 180
 /** And the whole of a change between the cover and a Canvas; see the use of it. */
 private const val CLIP_FADE_MS = 460
 
+/** From where the player's opening counts as done. */
+private const val ARRIVED = 0.995f
+
 /**
  * The song, on one line across the top while its lyrics are read alone: the
  * cover, the title and the artist, and a tap to go back to the cover.
@@ -671,6 +674,24 @@ fun PlayerScreen(
     // now, and reading a slider over a moving clip is no easier than reading a
     // lyric over one.
     val panelOpen = panel != PlayerPanel.NONE
+
+    // Clear glass in a panel, and over a cover that stands still; see
+    // PlayerGlass.
+    val stillCover = !showingClip && !coverMoving
+    val wantsClear = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.clearPlayer
+    // On the way open or shut a moving cover stands still too, so the glass is
+    // clear over it until the player has arrived.
+    val travelling by remember {
+        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() < ARRIVED }
+    }
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.glass.PlayerGlass.steady =
+            wantsClear && (panelOpen || stillCover)
+        dev.lelonio.square.ui.glass.PlayerGlass.clear =
+            wantsClear &&
+                (panelOpen || stillCover || travelling)
+        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
+    }
 
     // On its side: the stage and the controls side by side; see stageBlock.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -1858,7 +1879,7 @@ fun PlayerScreen(
                         ) {
                             // The library's sort button: the menu grows out of
                             // it in the same liquid glass.
-                            dev.lelonio.square.ui.components.GlassPullDownButton(
+                            dev.lelonio.square.ui.glass.KeepGlass { dev.lelonio.square.ui.components.GlassPullDownButton(
                                 icon = if (fromDownload) PhosphorIcons.Bold.ArrowCircleDown else PhosphorIcons.Bold.Waveform,
                                 label = streamLabel.orEmpty(),
                                 semanticLabel = stringResource(R.string.stream_quality) + ": " + streamLabel.orEmpty() +
@@ -1872,7 +1893,7 @@ fun PlayerScreen(
                                 labelStyle = MaterialTheme.typography.labelLarge,
                                 iconSize = 18.dp,
                                 ink = LocalContentColor.current,
-                            )
+                            ) }
                         }
                         }
                         }
@@ -1933,7 +1954,7 @@ fun PlayerScreen(
                                 // The two discs in one blend group, as the
                                 // transport's are: dragged, one swells as a
                                 // drop and melts into the other.
-                                GlassBlendGroup(backdrop = lowerBackdrop) {
+                                dev.lelonio.square.ui.glass.OnPane { GlassBlendGroup(backdrop = lowerBackdrop) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                 // The song's link, built from its own id so it goes without
                                 // a network too. A file of the phone's has none to give.
@@ -2044,7 +2065,7 @@ fun PlayerScreen(
                                 }
                                 }
                                 }
-                                }
+                                } }
                             }
                         }
 
@@ -2527,8 +2548,10 @@ private fun TopBar(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassButton(backdrop, onClick = onCollapse) {
-            Icon(PhosphorIcons.Regular.CaretDown, contentDescription = stringResource(R.string.close))
+        dev.lelonio.square.ui.glass.KeepGlass {
+            GlassButton(backdrop, onClick = onCollapse) {
+                Icon(PhosphorIcons.Regular.CaretDown, contentDescription = stringResource(R.string.close))
+            }
         }
         // Names whatever the middle of the screen is currently showing, so the
         // switch below has a label without carrying one.
@@ -2608,7 +2631,7 @@ private fun TopBar(
         }
         if (connectAvailable) {
             val jam by dev.lelonio.square.data.Jam.session.collectAsStateWithLifecycle()
-            GlassButton(backdrop, onClick = onOpenDevices) {
+            dev.lelonio.square.ui.glass.KeepGlass { GlassButton(backdrop, onClick = onOpenDevices) {
                 // In a Jam, who is in it, in place of the icon: two pictures
                 // overlapping fit the disc, centred, as Spotify's own pill has
                 // them.
@@ -2630,7 +2653,7 @@ private fun TopBar(
                         else -> panelTint(panel == PlayerPanel.DEVICES)
                     },
                 )
-            }
+            } }
         }
 
     }
