@@ -4,6 +4,7 @@
 # longer has, and the audio and automix settings added or taken away since
 # settings.txt. Usage: check.sh <work dir>; the report is <work dir>/report.md.
 set -euo pipefail
+export LC_ALL=C
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$1"
 mkdir -p "$work"
