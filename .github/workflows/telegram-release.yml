@@ -9,6 +9,10 @@ on:
         description: Published release tag to announce
         required: true
         type: string
+      only:
+        description: Optional destinations to send to alone (e.g. the group's id), for a run that stopped before reaching them
+        default: ''
+        type: string
       notes_sent:
         description: Optional destinations that already have the notes (e.g. @SquareAppOfficial); they get the APKs alone
         default: ''
@@ -32,7 +36,7 @@ concurrency:
 jobs:
   announce:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,5 +57,6 @@ jobs:
           TELEGRAM_BETA_THREAD_ID: ${{ vars.TELEGRAM_BETA_THREAD_ID }}
           TELEGRAM_EDIT_MESSAGES: ${{ inputs.edit_messages }}
           TELEGRAM_NOTES_SENT: ${{ inputs.notes_sent }}
+          TELEGRAM_ONLY: ${{ inputs.only }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: python3 scripts/telegram-release.py "$RUNNER_TEMP/telegram-release.json"

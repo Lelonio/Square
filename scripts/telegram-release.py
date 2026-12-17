@@ -190,6 +190,12 @@ def main():
         if not beta_thread:
             raise ValueError("Set the TELEGRAM_BETA_THREAD_ID repository variable to announce a beta")
         destinations = [{"chat_id": group, "message_thread_id": int(beta_thread)}]
+    # A run that stopped halfway, finished where it had not reached.
+    only = {c.strip() for c in os.environ.get("TELEGRAM_ONLY", "").split(",") if c.strip()}
+    if only:
+        destinations = [d for d in destinations if str(d["chat_id"]) in only]
+        if not destinations:
+            raise ValueError("TELEGRAM_ONLY names none of the destinations")
     if os.environ.get("DRY_RUN", "false").lower() == "true":
         print(json.dumps({"destinations": destinations, "notes": notes,
                           "apks": [a["name"] for a, _ in assets]}, indent=2, ensure_ascii=False))
