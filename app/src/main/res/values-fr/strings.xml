@@ -837,6 +837,7 @@
     <string name="lyrics_recenter">Revenir à la chanson</string>
     <string name="lyrics_in_notification">Ligne dans la notification</string>
     <string name="lyrics_in_notification_summary">Afficher la ligne chantée sous le titre dans la notification et sur l\'écran de verrouillage</string>
+    <string name="share_song">Partager le titre</string>
 </resources>
                 
 

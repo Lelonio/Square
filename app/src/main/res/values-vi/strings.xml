@@ -803,4 +803,5 @@
     <string name="lyrics_recenter">Quay lại bài hát</string>
     <string name="lyrics_in_notification">Dòng trong thông báo</string>
     <string name="lyrics_in_notification_summary">Hiện dòng đang hát dưới tên bài trong thông báo và trên màn hình khóa</string>
+    <string name="share_song">Chia sẻ bài hát</string>
 </resources>

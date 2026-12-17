@@ -803,4 +803,5 @@
     <string name="lyrics_recenter">곡으로 돌아가기</string>
     <string name="lyrics_in_notification">알림에 가사 줄</string>
     <string name="lyrics_in_notification_summary">부르는 중인 줄을 알림과 잠금 화면의 제목 아래에 표시</string>
+    <string name="share_song">노래 공유</string>
 </resources>
