@@ -1862,6 +1862,11 @@ class SoloistPlayer(
                 frozen != null -> "the last title still held"
                 state.upcoming.isEmpty() -> "nothing up next"
                 SoloistEngine.ownCrossfade -> "Soloist's own crossfade"
+                // Soloist mixing the playlist itself, by its own word: skipping
+                // ahead for a dissolve of Square's took the song away before
+                // its transition came. A mixed playlist it does not mix still
+                // has Square's dissolve rather than none.
+                SoloistEngine.automixing.value -> "Soloist's own mix"
                 else -> null
             }
             if (blocked != null) {
