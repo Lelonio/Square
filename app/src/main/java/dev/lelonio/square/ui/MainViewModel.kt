@@ -7494,11 +7494,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A show's episodes, newest first, up to [SHOW_EPISODES_LIMIT].
+     * A show's episodes, newest first, to the end as a playlist is read.
      *
-     * Not to the end, as a playlist is read: a daily show has thousands, and a
-     * page of the last few hundred is what anybody scrolls. Null when the first
-     * page would not come back.
+     * Page by page, each shown as it comes, so the newest are there at once
+     * and the rest fill in below. Stopping at the last few hundred left a
+     * show's first years out of it (#349); [SHOW_EPISODES_LIMIT] is only a
+     * bound for a show with no end. Null when the first page would not come
+     * back.
      */
     private suspend fun readShow(
         uri: String,
@@ -7625,8 +7627,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val NEW_EPISODES = 30
         const val NEW_EPISODES_FRESH_MS = 10 * 60 * 1000L
 
-        /** How many of a show's episodes a page reads; see [readShow]. */
-        const val SHOW_EPISODES_LIMIT = 300
+        /** The most of a show's episodes a page reads; see [readShow]. */
+        const val SHOW_EPISODES_LIMIT = 5000
 
         /** How long a home row gets before it stops being worth scrolling. */
         const val FEED_ROW = 12
