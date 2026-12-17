@@ -9,6 +9,10 @@ on:
         description: Published release tag to announce
         required: true
         type: string
+      notes_sent:
+        description: Optional destinations that already have the notes (e.g. @SquareAppOfficial); they get the APKs alone
+        default: ''
+        type: string
       edit_messages:
         description: Optional existing notes message IDs [channel, group]; edits notes only
         default: ''
@@ -48,5 +52,6 @@ jobs:
           # Where a pre-release is announced instead: only this topic.
           TELEGRAM_BETA_THREAD_ID: ${{ vars.TELEGRAM_BETA_THREAD_ID }}
           TELEGRAM_EDIT_MESSAGES: ${{ inputs.edit_messages }}
+          TELEGRAM_NOTES_SENT: ${{ inputs.notes_sent }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: python3 scripts/telegram-release.py "$RUNNER_TEMP/telegram-release.json"
