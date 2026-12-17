@@ -804,4 +804,7 @@
     <string name="lyrics_in_notification">Dòng trong thông báo</string>
     <string name="lyrics_in_notification_summary">Hiện dòng đang hát dưới tên bài trong thông báo và trên màn hình khóa</string>
     <string name="share_song">Chia sẻ bài hát</string>
+    <string name="glass_clear_player">Kính trình phát nhanh hơn</string>
+    <string name="glass_bar_blur">Thanh trên cùng làm mờ</string>
+    <string name="glass_group_effects">Hiệu ứng</string>
 </resources>

@@ -838,6 +838,9 @@
     <string name="lyrics_in_notification">Ligne dans la notification</string>
     <string name="lyrics_in_notification_summary">Afficher la ligne chantée sous le titre dans la notification et sur l\'écran de verrouillage</string>
     <string name="share_song">Partager le titre</string>
+    <string name="glass_clear_player">Verre du lecteur plus rapide</string>
+    <string name="glass_bar_blur">Barre du haut floutée</string>
+    <string name="glass_group_effects">Effets</string>
 </resources>
                 
 

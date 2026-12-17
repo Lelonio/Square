@@ -758,4 +758,7 @@
     <string name="lyrics_in_notification">Bildirimde satır</string>
     <string name="lyrics_in_notification_summary">Söylenen satırı bildirimde ve kilit ekranında başlığın altında göster</string>
     <string name="share_song">Şarkıyı paylaş</string>
+    <string name="glass_clear_player">Daha hızlı oynatıcı camı</string>
+    <string name="glass_bar_blur">Bulanık üst çubuk</string>
+    <string name="glass_group_effects">Efektler</string>
 </resources>

@@ -804,4 +804,7 @@
     <string name="lyrics_in_notification">通知に歌詞の行</string>
     <string name="lyrics_in_notification_summary">歌われている行を通知とロック画面のタイトルの下に表示</string>
     <string name="share_song">曲を共有</string>
+    <string name="glass_clear_player">プレーヤーのガラスを軽く</string>
+    <string name="glass_bar_blur">上部バーをぼかす</string>
+    <string name="glass_group_effects">エフェクト</string>
 </resources>

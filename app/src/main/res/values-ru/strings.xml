@@ -779,4 +779,7 @@
     <string name="lyrics_in_notification">Строка в уведомлении</string>
     <string name="lyrics_in_notification_summary">Показывать исполняемую строку под названием в уведомлении и на экране блокировки</string>
     <string name="share_song">Поделиться треком</string>
+    <string name="glass_clear_player">Облегчённое стекло плеера</string>
+    <string name="glass_bar_blur">Размытая верхняя панель</string>
+    <string name="glass_group_effects">Эффекты</string>
 </resources>

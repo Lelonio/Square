@@ -814,4 +814,7 @@
     <string name="lyrics_in_notification">Riga nella notifica</string>
     <string name="lyrics_in_notification_summary">Mostra la riga cantata sotto il titolo nella notifica e sulla schermata di blocco</string>
     <string name="share_song">Condividi brano</string>
+    <string name="glass_clear_player">Vetro del player più leggero</string>
+    <string name="glass_bar_blur">Barra in alto sfocata</string>
+    <string name="glass_group_effects">Effetti</string>
 </resources>

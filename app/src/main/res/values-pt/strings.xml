@@ -766,4 +766,7 @@
     <string name="lyrics_in_notification">Linha na notificação</string>
     <string name="lyrics_in_notification_summary">Mostrar a linha cantada sob o título na notificação e na tela de bloqueio</string>
     <string name="share_song">Compartilhar música</string>
+    <string name="glass_clear_player">Vidro do player mais rápido</string>
+    <string name="glass_bar_blur">Barra superior desfocada</string>
+    <string name="glass_group_effects">Efeitos</string>
 </resources>

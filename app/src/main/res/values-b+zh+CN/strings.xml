@@ -806,4 +806,7 @@
     <string name="lyrics_in_notification">通知中显示歌词</string>
     <string name="lyrics_in_notification_summary">在通知和锁屏的标题下方显示正在演唱的歌词</string>
     <string name="share_song">分享歌曲</string>
+    <string name="glass_clear_player">更快的播放器玻璃</string>
+    <string name="glass_bar_blur">模糊顶部栏</string>
+    <string name="glass_group_effects">效果</string>
 </resources>

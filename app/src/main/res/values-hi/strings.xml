@@ -766,4 +766,7 @@
     <string name="lyrics_in_notification">सूचना में पंक्ति</string>
     <string name="lyrics_in_notification_summary">गाई जा रही पंक्ति को सूचना और लॉक स्क्रीन पर शीर्षक के नीचे दिखाएँ</string>
     <string name="share_song">गाना शेयर करें</string>
+    <string name="glass_clear_player">तेज़ प्लेयर ग्लास</string>
+    <string name="glass_bar_blur">धुंधली ऊपरी पट्टी</string>
+    <string name="glass_group_effects">इफ़ेक्ट</string>
 </resources>
