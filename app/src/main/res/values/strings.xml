@@ -130,6 +130,7 @@
     <string name="mix_auto">Auto</string>
     <string name="mix_overlap">%1$d s</string>
     <string name="copy_link">Copy link</string>
+    <string name="share_song">Share song</string>
     <string name="remove_from_playlist">Remove from playlist</string>
     <string name="queued">Queued</string>
     <string name="added_to">Added to %1$s</string>

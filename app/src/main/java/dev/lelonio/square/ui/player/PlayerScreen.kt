@@ -128,6 +128,7 @@ import dev.lelonio.square.ui.glass.GlassBlendGroup
 import dev.lelonio.square.ui.glass.LiquidButton
 import dev.lelonio.square.ui.library.formatDuration
 import dev.lelonio.square.ui.theme.softShadow
+import com.adamglin.phosphoricons.regular.Export
 import com.adamglin.phosphoricons.regular.MonitorPlay
 import com.adamglin.phosphoricons.fill.UserSound
 import com.adamglin.phosphoricons.regular.UserSound
@@ -1934,6 +1935,34 @@ fun PlayerScreen(
                                 // drop and melts into the other.
                                 GlassBlendGroup(backdrop = lowerBackdrop) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                // The song's link, built from its own id so it goes without
+                                // a network too. A file of the phone's has none to give.
+                                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                                val shareLink = state.mediaId?.let { songLink(it) }
+                                if (shareLink != null) {
+                                    RoundGlassButton(
+                                        backdrop = lowerBackdrop,
+                                        size = 40.dp,
+                                        onClick = {
+                                            shareContext.startActivity(
+                                                android.content.Intent.createChooser(
+                                                    android.content.Intent(android.content.Intent.ACTION_SEND)
+                                                        .setType("text/plain")
+                                                        .putExtra(android.content.Intent.EXTRA_TEXT, shareLink),
+                                                    null,
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            PhosphorIcons.Regular.Export,
+                                            contentDescription = stringResource(R.string.share_song),
+                                            tint = panelTint(false),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    if (onRadio != null) Spacer(Modifier.size(8.dp))
+                                }
                                 // A station built from this track, the way the
                                 // official client's own radio button does it.
                                 if (onRadio != null) {
@@ -2604,6 +2633,17 @@ private fun TopBar(
             }
         }
 
+    }
+}
+
+/** The web address of a song or episode by its id, or null where it has none. */
+private fun songLink(mediaId: String): String? {
+    val id = mediaId.substringAfterLast(':')
+    return when {
+        mediaId.startsWith("spotify:track:") -> "https://open.spotify.com/track/$id"
+        mediaId.startsWith("spotify:episode:") -> "https://open.spotify.com/episode/$id"
+        mediaId.startsWith("ytmusic:") -> "https://music.youtube.com/watch?v=$id"
+        else -> null
     }
 }
 

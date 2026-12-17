@@ -124,6 +124,7 @@
     <string name="mix_auto">Auto</string>
     <string name="mix_overlap">%1$d s</string>
     <string name="copy_link">Link kopieren</string>
+    <string name="share_song">Song teilen</string>
     <string name="remove_from_playlist">Aus der Playlist entfernen</string>
     <string name="queued">In der Warteschlange</string>
     <string name="added_to">Zu %1$s hinzugefügt</string>
