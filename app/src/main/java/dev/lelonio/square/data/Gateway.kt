@@ -1,6 +1,7 @@
 package dev.lelonio.square.data
 
 import dev.lelonio.square.nativecore.NativeBridge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -374,9 +375,14 @@ class Gateway(private val keys: PathfinderKeys) {
      * Null when the gateway will not answer, and the Web API is where the
      * caller goes then; see SpotifyBackend.
      */
+    private val background =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     suspend fun search(term: String, offset: Int = 0): String? {
         if (term.isBlank()) return null
-        keys.refresh()
+        // Not waited for: once a day this is a download of its own, and the
+        // hash already held is good for this search.
+        background.launch { keys.refresh() }
         val quoted = org.json.JSONObject.quote(term)
         return runCatching {
             query(
@@ -398,7 +404,12 @@ class Gateway(private val keys: PathfinderKeys) {
                     """"includeAuthors":false,"includeEpisodeContentRatingsV2":false}""",
             )
         }
-            .onFailure { android.util.Log.i(TAG, "gateway search unavailable: ${it.message}") }
+            .onFailure {
+                // A search overtaken by the next letter is not one the gateway
+                // could not answer, and must not be asked again elsewhere.
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                android.util.Log.i(TAG, "gateway search unavailable: ${it.message}")
+            }
             .getOrNull()
     }
 

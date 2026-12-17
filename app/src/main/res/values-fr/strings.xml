@@ -29,6 +29,7 @@
     <string name="credits_writers">Auteurs</string>
     <string name="credits_producers">Producteurs</string>
     <string name="search_history">D\'après vos recherches</string>
+    <string name="search_top_results">Meilleurs résultats</string>
     <string name="lyrics_match">Correspondance des paroles</string>
     <string name="retry">Réessayer</string>
     <string name="log_out">Se déconnecter</string>

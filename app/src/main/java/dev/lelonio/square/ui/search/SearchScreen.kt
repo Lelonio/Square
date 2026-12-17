@@ -159,7 +159,9 @@ fun SearchScreen(
             )
         }
 
-        if (!state.results.isEmpty && !state.loading) {
+        // The last results stay while the next are fetched, rather than the page
+        // emptying to a spinner at every pause in the typing.
+        if (!state.results.isEmpty && state.query.isNotBlank()) {
             item(contentType = "chips") {
                 // Videos only where the source has them: Spotify's search does not.
                 KindRow(
@@ -183,7 +185,7 @@ fun SearchScreen(
                 WebApiSetup(webApi, backdrop, onClientIdChange, onConnectWebApi)
             }
 
-            state.loading -> item(contentType = "status") {
+            state.loading && (state.results.isEmpty || state.query.isBlank()) -> item(contentType = "status") {
                 StatusBox { CircularProgressIndicator(color = Ink, strokeWidth = 2.dp) }
             }
 
@@ -288,7 +290,54 @@ fun SearchScreen(
 
             else -> {
                 val all = kind == Kind.ALL
+                val top = if (all) state.results.top.take(BEST_RESULTS) else emptyList()
+                val shownAbove = top.mapTo(mutableSetOf()) { it.uri }
+                if (top.isNotEmpty()) {
+                    item(contentType = "section") { SectionTitle(stringResource(R.string.search_top_results)) }
+                    items(
+                        count = top.size,
+                        key = { "top-${top[it].uri}" },
+                        contentType = { "track" },
+                    ) { index ->
+                        val hit = top[index]
+                        val track = hit.track
+                        if (track != null) {
+                            SwipeToQueue(onQueue = { onEnqueue(track) }) {
+                                ResultRow(
+                                    title = track.name,
+                                    subtitle = track.artist,
+                                    artworkUrl = track.artworkUrl,
+                                    highlighted = track.uri == nowPlayingUri,
+                                    round = false,
+                                    onClick = {
+                                        // Among the other songs found, so the
+                                        // queue carries on past it.
+                                        val songs = state.results.tracks
+                                        val at = songs.indexOfFirst { it.uri == track.uri }
+                                        if (at >= 0) onPlayTrack(songs, at) else onPlayTrack(listOf(track), 0)
+                                    },
+                                    onMenu = { onTrackMenu(track) },
+                                    badge = stringResource(R.string.lyrics_match)
+                                        .takeIf { track.uri in state.results.lyricMatches },
+                                )
+                            }
+                        } else {
+                            val found = hit.item!!
+                            ResultRow(
+                                title = found.title,
+                                subtitle = found.subtitle,
+                                artworkUrl = found.artworkUrl,
+                                highlighted = false,
+                                round = hit.round,
+                                onClick = { onOpenContext(found) },
+                                onMenu = null,
+                            )
+                        }
+                    }
+                }
+
                 val tracks = state.results.tracks
+                    .filterNot { it.uri in shownAbove }
                     .let { if (all) it.take(TOP_RESULTS) else it }
 
                 if ((all || kind == Kind.TRACKS) && tracks.isNotEmpty()) {
@@ -344,20 +393,20 @@ fun SearchScreen(
                 }
 
                 if (all || kind == Kind.ARTISTS) {
-                    section(R.string.artists, state.results.artists, all, round = true, onOpenContext)
+                    section(R.string.artists, state.results.artists.filterNot { it.uri in shownAbove }, all, round = true, onOpenContext)
                 }
                 if (all || kind == Kind.ALBUMS) {
-                    section(R.string.albums, state.results.albums, all, round = false, onOpenContext)
+                    section(R.string.albums, state.results.albums.filterNot { it.uri in shownAbove }, all, round = false, onOpenContext)
                 }
                 if (all || kind == Kind.PLAYLISTS) {
-                    section(R.string.playlists, state.results.playlists, all, round = false, onOpenContext)
+                    section(R.string.playlists, state.results.playlists.filterNot { it.uri in shownAbove }, all, round = false, onOpenContext)
                 }
 
                 // Shows open as their episodes; an episode plays where it is.
                 if (all || kind == Kind.PODCASTS) {
-                    section(R.string.podcasts, state.results.podcasts, all, round = false, onOpenContext)
+                    section(R.string.podcasts, state.results.podcasts.filterNot { it.uri in shownAbove }, all, round = false, onOpenContext)
                 }
-                val episodes = state.results.episodes.let { if (all) it.take(TOP_RESULTS) else it }
+                val episodes = state.results.episodes.filterNot { it.uri in shownAbove }.let { if (all) it.take(TOP_RESULTS) else it }
                 if ((all || kind == Kind.PODCASTS) && episodes.isNotEmpty()) {
                     item(contentType = "section") { SectionTitle(stringResource(R.string.episodes)) }
                     items(
@@ -628,6 +677,9 @@ private val BadgeFilm = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.
  * belongs, but the page they sit on should be worth scrolling first.
  */
 private const val TOP_RESULTS = 8
+
+/** How many of the best of everything lead the combined page. */
+private const val BEST_RESULTS = 4
 
 /** How many rows from the end the next page is asked for. */
 private const val LOAD_AHEAD = 6

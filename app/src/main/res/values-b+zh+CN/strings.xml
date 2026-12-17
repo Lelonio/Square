@@ -30,6 +30,7 @@
     <string name="credits_writers">作词作曲</string>
     <string name="credits_producers">制作人</string>
     <string name="search_history">来自你的搜索</string>
+    <string name="search_top_results">最佳结果</string>
     <string name="lyrics_match">歌词匹配</string>
     <string name="retry">重试</string>
     <string name="log_out">退出登录</string>

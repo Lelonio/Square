@@ -29,6 +29,7 @@
     <string name="credits_writers">Söz yazarları</string>
     <string name="credits_producers">Prodüktörler</string>
     <string name="search_history">Aramalarından</string>
+    <string name="search_top_results">En iyi sonuçlar</string>
     <string name="lyrics_match">Şarkı sözünde bulundu</string>
     <string name="retry">Yeniden dene</string>
     <string name="log_out">Çıkış yap</string>

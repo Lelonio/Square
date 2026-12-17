@@ -30,6 +30,7 @@
     <string name="credits_writers">Авторы</string>
     <string name="credits_producers">Продюсеры</string>
     <string name="search_history">Из ваших поисков</string>
+    <string name="search_top_results">Лучшие результаты</string>
     <string name="lyrics_match">Совпадение текста</string>
     <string name="retry">Повторить</string>
     <string name="log_out">Выйти</string>

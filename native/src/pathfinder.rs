@@ -18,6 +18,7 @@
 //! And it is a different host from the rest, so it needs the tokens spelled out
 //! rather than the access point's own plumbing.
 
+use std::io::Read;
 use crate::engine;
 use bytes::Bytes;
 use http::{header::HeaderValue, Method, Request};
@@ -94,6 +95,10 @@ async fn query_with(
             http::header::ACCEPT,
             HeaderValue::from_static("application/json"),
         );
+        headers.insert(
+            http::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("gzip"),
+        );
         headers.insert("app-platform", HeaderValue::from_static(APP_PLATFORM));
         // The shelves are titled by the server, and the greeting with them, so
         // the page arrives in English unless this says otherwise.
@@ -135,7 +140,20 @@ async fn query_with(
         .await
         .map_err(|e| format!("{} failed: {e}", query.name))?;
 
-    String::from_utf8(response.to_vec()).map_err(|e| format!("unreadable answer: {e}"))
+    unpack(response.to_vec()).map_err(|e| format!("unreadable answer: {e}"))
+}
+
+/// The body as text, unpacked if it came gzipped: the HTTP client hands it
+/// over as it arrived.
+fn unpack(body: Vec<u8>) -> std::io::Result<String> {
+    let text = if body.starts_with(&[0x1f, 0x8b]) {
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(body.as_slice()).read_to_end(&mut text)?;
+        text
+    } else {
+        body
+    };
+    String::from_utf8(text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// A stable stand-in for the web client's visitor cookie.

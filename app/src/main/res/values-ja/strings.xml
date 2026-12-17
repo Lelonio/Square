@@ -30,6 +30,7 @@
     <string name="credits_writers">作詞・作曲</string>
     <string name="credits_producers">プロデューサー</string>
     <string name="search_history">検索履歴から</string>
+    <string name="search_top_results">上位の結果</string>
     <string name="lyrics_match">歌詞が一致</string>
     <string name="retry">再試行</string>
     <string name="log_out">ログアウト</string>

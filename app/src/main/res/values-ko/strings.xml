@@ -30,6 +30,7 @@
     <string name="credits_writers">작사·작곡</string>
     <string name="credits_producers">프로듀서</string>
     <string name="search_history">최근 검색</string>
+    <string name="search_top_results">상위 결과</string>
     <string name="lyrics_match">가사 일치</string>
     <string name="retry">다시 시도</string>
     <string name="log_out">로그아웃</string>
