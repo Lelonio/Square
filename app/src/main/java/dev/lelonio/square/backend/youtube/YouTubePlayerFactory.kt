@@ -1,5 +1,6 @@
 package dev.lelonio.square.backend.youtube
 
+import kotlinx.coroutines.flow.drop
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -132,6 +133,19 @@ object YouTubePlayerFactory {
                 }
                 val preferences = (host.context.applicationContext as? dev.lelonio.square.SquareApplication)
                     ?.preferences
+                // What follows in the queue made again in the mode now chosen:
+                // its sources were made in the old one, and the next song
+                // came as sound alone under the last frame of the video. Only
+                // the ones whose mode changed are made again; see ModeBound.
+                CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
+                    YouTubeVideoMode.enabled.drop(1).collect {
+                        val from = exo.currentMediaItemIndex + 1
+                        val until = exo.mediaItemCount
+                        if (from in 1 until until) {
+                            exo.replaceMediaItems(from, until, (from until until).map(exo::getMediaItemAt))
+                        }
+                    }
+                }
                 // Each song found for a video in the queue renames its entry, so
                 // the player shows what it plays; see SongCounterparts.
                 CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
@@ -522,13 +536,64 @@ private class VideoAwareSourceFactory(
     private val progressive = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSources)
 
     override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
-        val uri = mediaItem.localConfiguration?.uri?.toString() ?: return base.createMediaSource(mediaItem)
+        val given = mediaItem.localConfiguration?.uri?.toString() ?: return base.createMediaSource(mediaItem)
+        // An item handed back with a half's address, as a merged source names
+        // itself after its first half: the song is the address before the mark.
+        val uri = given.substringBefore('#')
+        val item = if (uri == given) mediaItem else mediaItem.buildUpon().setUri(uri).build()
         val ours = uri.startsWith(YouTubeBackend.TRACK_PREFIX) || uri.startsWith(YouTubeBackend.VIDEO_PREFIX)
-        if (!ours || !YouTubeVideoMode.wantsVideo(uri)) return base.createMediaSource(mediaItem)
-        fun half(part: String) = progressive.createMediaSource(
-            mediaItem.buildUpon().setUri("$uri#$part").build(),
-        )
-        return androidx.media3.exoplayer.source.MergingMediaSource(half(PART_VIDEO), half(PART_AUDIO))
+        if (!ours) return base.createMediaSource(mediaItem)
+        val video = YouTubeVideoMode.wantsVideo(uri)
+        val made = if (!video) {
+            base.createMediaSource(item)
+        } else {
+            fun half(part: String) = progressive.createMediaSource(
+                item.buildUpon().setUri("$uri#$part").build(),
+            )
+            androidx.media3.exoplayer.source.MergingMediaSource(half(PART_VIDEO), half(PART_AUDIO))
+        }
+        return ModeBound(made, item, uri, video)
+    }
+
+    /**
+     * A source that stands only for the mode it was made in.
+     *
+     * The video button reloads the song by putting the same item back, and the
+     * player keeps the source it has for an item it can update in place: the
+     * song came back as sound alone, with the picture never asked for. Refused
+     * once the mode has changed, so the item is given a new source made for it.
+     */
+    private class ModeBound(
+        source: androidx.media3.exoplayer.source.MediaSource,
+        private val item: androidx.media3.common.MediaItem,
+        private val uri: String,
+        private val video: Boolean,
+    ) : androidx.media3.exoplayer.source.WrappingMediaSource(source) {
+        // The song's own item, not the first half's: a merged source answers
+        // with its video half, whose address the player then hands back.
+        override fun getMediaItem(): androidx.media3.common.MediaItem = item
+
+        // And the same in what it reports as playing: the player reads the
+        // item off the timeline's window, which the video half fills in.
+        override fun onChildSourceInfoRefreshed(newTimeline: androidx.media3.common.Timeline) {
+            if (!video) return super.onChildSourceInfoRefreshed(newTimeline)
+            refreshSourceInfo(
+                object : androidx.media3.exoplayer.source.ForwardingTimeline(newTimeline) {
+                    override fun getWindow(
+                        windowIndex: Int,
+                        window: Window,
+                        defaultPositionProjectionUs: Long,
+                    ): Window {
+                        super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+                        window.mediaItem = item
+                        return window
+                    }
+                },
+            )
+        }
+
+        override fun canUpdateMediaItem(mediaItem: androidx.media3.common.MediaItem): Boolean =
+            YouTubeVideoMode.wantsVideo(uri) == video && super.canUpdateMediaItem(mediaItem)
     }
 }
 
