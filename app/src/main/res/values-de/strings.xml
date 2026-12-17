@@ -770,4 +770,6 @@
     <string name="lyrics_recenter">Zurück zum Song</string>
     <string name="lyrics_in_notification">Zeile in der Benachrichtigung</string>
     <string name="lyrics_in_notification_summary">Die gesungene Zeile unter dem Titel in der Benachrichtigung und auf dem Sperrbildschirm zeigen</string>
+    <string name="glass_bar_blur">Unschärfe in der Titelleiste</string>
+    <string name="glass_group_effects">Effekte</string>
 </resources>

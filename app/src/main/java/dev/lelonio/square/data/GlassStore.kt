@@ -125,6 +125,8 @@ class GlassStore(private val context: Context) {
 
     fun setFrost(value: Boolean) = putBoolean(KEY_FROST, value)
 
+    fun setBarBlur(value: Boolean) = putBoolean(KEY_BAR_BLUR, value)
+
     /**
      * Dev builds, from adb: the glass in another style until the app starts
      * again, for measuring what the material costs; nothing is saved. Null
@@ -246,6 +248,7 @@ class GlassStore(private val context: Context) {
                 KEY_FROST,
                 base.frost && !dev.lelonio.square.ui.perf.DeviceTier.midRange,
             ),
+            barBlur = prefs.getBoolean(KEY_BAR_BLUR, base.barBlur),
             playerEnabled = prefs.getBoolean(KEY_PLAYER, base.playerEnabled),
             miniPlayerEnabled = prefs.getBoolean(KEY_MINI_PLAYER, base.miniPlayerEnabled),
             navBarEnabled = prefs.getBoolean(KEY_NAV_BAR, base.navBarEnabled),
@@ -292,6 +295,7 @@ class GlassStore(private val context: Context) {
         const val KEY_DEPTH = "depth"
         const val KEY_IOS27 = "ios27"
         const val KEY_FROST = "frost"
+        const val KEY_BAR_BLUR = "bar_blur"
         const val KEY_PLAYER = "player"
         const val KEY_MINI_PLAYER = "mini_player"
         const val KEY_NAV_BAR = "nav_bar"

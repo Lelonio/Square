@@ -133,6 +133,13 @@ object PageMorph {
         }
     }
 
+    /**
+     * Whether the glass is to keep the picture it has while a page travels.
+     * Only on a mid-range phone: a flagship makes it on every frame, so that
+     * what it bends and takes its colour from moves with the page.
+     */
+    fun holdsGlass(): Boolean = dev.lelonio.square.ui.perf.DeviceTier.midRange && moving()
+
     /** The listener's switch: off, pages arrive as they did before. */
     var enabled = true
 
@@ -168,6 +175,9 @@ object PageMorph {
     /** For what should hold still while a page is under way. */
     fun moving(): Boolean = active && running()
 
+    /** Whether that is a page on its way in. */
+    fun growing(): Boolean = moving() && !leaving
+
     internal fun press(area: PageArea, whole: Boolean, radius: Float) {
         val cover = area.coverBounds() ?: return
         val bounds = if (whole) area.ownBounds() ?: return else cover
@@ -201,6 +211,7 @@ object PageMorph {
         // Nothing of this one's: whatever is under way is left alone.
         if (heldFor != entry && !origins.containsKey(entry)) return false
         leaving = true
+        leftAt = SystemClock.uptimeMillis()
         // A page opened from inside another has been opened since: back from
         // the outer one goes to where that one came from.
         if (heldFor != entry && origins.containsKey(entry)) {
@@ -211,6 +222,14 @@ object PageMorph {
         if (active) returningTo = held?.key
         return active
     }
+
+    private var leftAt = 0L
+
+    /**
+     * Whether a page has this moment been told to shrink away. Not [moving]:
+     * the page has not begun to when what is under it is being made again.
+     */
+    fun shrinking(): Boolean = active && leaving && SystemClock.uptimeMillis() - leftAt < JUST_MS
 
     /** Any other way of leaving or arriving. */
     fun plain() {
@@ -333,8 +352,16 @@ object PageMorph {
         val target = remember { PageTarget() }
         val at = remember { arrayOf(Offset.Zero) }
         val frozen = LocalGlassFrozen.current
-        val still: () -> Boolean = remember { { moving() } }
-        val heldStill: () -> Boolean = remember(frozen) { { moving() || frozen() } }
+        val still: () -> Boolean = remember { { holdsGlass() } }
+        val heldStill: () -> Boolean = remember(frozen) { { holdsGlass() || frozen() } }
+
+        // A page shown inside another, as every record's is inside the one the
+        // navigation moves: while the movement is not its own, what the outer
+        // page was given and is told goes straight through it. It put nothing
+        // in place of the cover tapped, and the head of the page stood empty
+        // until the large picture had arrived.
+        val outerCover = LocalPageCover.current
+        val outerTarget = LocalPageTarget.current
 
         Box(
             Modifier
@@ -440,7 +467,8 @@ object PageMorph {
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = if (
-                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
+                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                    dev.lelonio.square.ui.perf.DeviceTier.midRange
                             ) {
                                 CompositingStrategy.Offscreen
                             } else {
@@ -452,8 +480,8 @@ object PageMorph {
                     CompositionLocalProvider(
                         LocalGlassFrozen provides heldStill,
                         LocalGlassHeldWhileMoving provides still,
-                        LocalPageCover provides picture,
-                        LocalPageTarget provides target,
+                        LocalPageCover provides if (owns()) picture else outerCover,
+                        LocalPageTarget provides if (owns()) target else outerTarget ?: target,
                     ) { content() }
                 }
             }
@@ -616,6 +644,9 @@ object PageMorph {
     internal fun away(area: PageArea): Boolean = active && leaving && landing === area && running()
 
     private const val FRESH_MS = 1500L
+
+    /** How long after being told to, a page counts as only just leaving. */
+    private const val JUST_MS = 150L
 }
 
 /**

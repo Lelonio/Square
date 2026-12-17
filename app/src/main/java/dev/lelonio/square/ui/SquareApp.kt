@@ -1608,6 +1608,9 @@ fun SquareApp(
                 // page as well as the route: the detail screen changes what it
                 // is showing without the route changing at all.
                 LaunchedEffect(route, playlist.uri) { navFreeze.mark() }
+                LaunchedEffect(route) {
+                    if (route != null && route != Routes.PLAYLIST) viewModel.detailLeft()
+                }
 
                 // Which tab the bar shows as the current one.
                 //
@@ -2341,9 +2344,14 @@ fun SquareApp(
                             // depth says which side that is.
                             val pageDepth by viewModel.pageDepth
                                 .collectAsStateWithLifecycle()
+                            // A page on its way out keeps what it was showing:
+                            // another may be opened before it has gone, and it
+                            // turned into that one as it shrank.
+                            val kept = remember { arrayOf(playlist to pageDepth) }
+                            if (currentEntry?.id == navEntry.id) kept[0] = playlist to pageDepth
                             with(PageMorph) { Page(key = navEntry.id) {
                             androidx.compose.animation.AnimatedContent(
-                                targetState = playlist to pageDepth,
+                                targetState = kept[0],
                                 contentKey = { (page, depth) -> page.uri to depth },
                                 transitionSpec = {
                                     val deeper = targetState.second > initialState.second

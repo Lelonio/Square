@@ -134,10 +134,15 @@ fun LiquidButton(
     // component and wrong in an app where the bottom bar is the reference: next
     // to it these buttons read as a thinner, harder glass.
     val configured = LocalGlassEffectConfig.current
+    val shade = LocalButtonShade.current
     val config = if (flat) configured.copy(style = GlassStyle.TRANSPARENT) else configured
     // The shared film is drawn first; these are only what this particular
     // control adds to it, then the ambient lift.
     val drawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+        // Read while drawing, so it can come and go without the button being
+        // made again or its glass recorded again.
+        val shaded = shade()
+        if (shaded > 0f) drawRect(Color.Black.copy(alpha = shaded))
         if (tint.isSpecified) {
             drawRect(tint, blendMode = BlendMode.Hue)
             drawRect(tint.copy(alpha = 0.75f))
@@ -268,3 +273,6 @@ fun LiquidButton(
         content = content
     )
 }
+
+/** How dark the buttons under it are to be drawn, 0 for as they are. */
+val LocalButtonShade = androidx.compose.runtime.compositionLocalOf<() -> Float> { { 0f } }

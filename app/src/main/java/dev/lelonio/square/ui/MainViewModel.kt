@@ -43,6 +43,7 @@ import dev.lelonio.square.nativecore.NativeBridge
 import dev.lelonio.square.playback.BuiltInPresets
 import dev.lelonio.square.playback.EffectPreset
 import dev.lelonio.square.playback.PlaybackService
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
@@ -81,6 +82,9 @@ import java.util.concurrent.ConcurrentHashMap
  * one source of truth instead of two copies that can drift.
  */
 /** Longer than a page takes to grow over the list it was opened from. */
+/** How many songs are looked at for a playlist's four covers. */
+private const val COVER_SONGS = 12
+
 private const val COUNT_OPENED_AFTER_MS = 750L
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -3064,21 +3068,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val missing = ready.playlists.filter { it.artworkUrl == null || it.artworkUrl.startsWith("content://") }
         if (missing.isEmpty()) return@launch
 
-        missing.forEach { playlist ->
-            val cover = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
-            if (cover.isNullOrEmpty()) return@forEach
-            coverCache[playlist.uri] = cover
-
-            // Re-read each time: the list can have been replaced by a refresh
-            // while these were being fetched, one at a time.
-            val current = _state.value as? UiState.Ready ?: return@launch
+        // A playlist with no picture of its own is shown by Spotify as its
+        // first covers put together. The index does not carry that and the Web
+        // API refuses an account asked too often, so it is put together here
+        // from the songs, and kept from one start to the next.
+        val kept = getApplication<SquareApplication>()
+            .getSharedPreferences("square_playlist_pictures", android.content.Context.MODE_PRIVATE)
+        fun show(covers: Map<String, String>) {
+            val current = _state.value as? UiState.Ready ?: return
             _state.value = current.copy(
                 playlists = current.playlists.map {
-                    if (it.uri == playlist.uri) it.copy(artworkUrl = cover) else it
+                    val cover = covers[it.uri]
+                    if (cover != null && missing.any { gap -> gap.uri == it.uri }) it.copy(artworkUrl = cover) else it
                 },
             )
         }
+        val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
+        if (before.isNotEmpty()) show(before)
+
+        // The last opened first: they are the ones at the top of the library.
+        val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
+        missing.filterNot { it.uri in before }
+            .sortedBy { order[it.uri] ?: Int.MAX_VALUE }
+            .forEach { playlist ->
+                val own = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
+                val cover = own?.takeIf { it.isNotEmpty() }
+                    ?: coverFromSongs(playlist.uri)?.also { kept.edit().putString(playlist.uri, it).apply() }
+                    ?: return@forEach
+                coverCache[playlist.uri] = cover
+
+                // Re-read each time: the list can have been replaced by a refresh
+                // while these were being fetched, one at a time.
+                show(mapOf(playlist.uri to cover))
+            }
+        (_state.value as? UiState.Ready)?.let { keepLibrarySnapshot(it) }
     }
+
+    /**
+     * The first four different covers among a playlist's songs as one picture,
+     * as Spotify's own clients make it; the first alone where there are fewer.
+     */
+    private suspend fun coverFromSongs(uri: String): String? = runCatching {
+        val songs = Catalog.contextTrackUris(uri)
+            .filter { it.startsWith("spotify:track:") }
+            .take(COVER_SONGS)
+        val covers = Catalog.tracks(songs).mapNotNull { it.artworkUrl }.distinct()
+        val ids = covers.filter { "/image/" in it }.map { it.substringAfterLast('/') }
+        if (ids.size >= 4) {
+            "https://mosaic.scdn.co/640/" + ids.take(4).joinToString("")
+        } else {
+            covers.firstOrNull()
+        }
+    }.onFailure { android.util.Log.w(TAG, "no cover from the songs of $uri: ${describe(it)}") }.getOrNull()
 
     /** The account's own Spotify id, once the profile has been read. */
     private var meId: String? = null
@@ -4476,13 +4517,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var pageOnScreen = false
 
+    /** How many detail screens are composed: two while one replaces another. */
+    private var detailScreens = 0
+
+    /** A page has been asked for whose screen is not up yet. */
+    private var screenAwaited = false
+
     /** Told by the screen itself; see the detail route. */
     fun detailShown() {
+        detailScreens++
+        screenAwaited = false
         pageOnScreen = true
+    }
+
+    /** The navigation has moved on, though its page may still be on its way out. */
+    fun detailLeft() {
+        pageOnScreen = false
     }
 
     /** And when it goes, so does everything behind it. */
     fun detailClosed() {
+        detailScreens = (detailScreens - 1).coerceAtLeast(0)
+        // A page opened while this one was still shrinking away owns what is
+        // open now: clearing it here left that one empty, its load cancelled.
+        if (detailScreens > 0 || screenAwaited) return
         pageOnScreen = false
         playlistJob?.cancel()
         _playlist.value = PlaylistState()
@@ -4644,6 +4702,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val shown = _playlist.value
             if (shown.tracks.any { LocalLibrary.isSpotifyLocal(it.uri) }) publishPlaylist(shown)
         }
+        // Opened from outside any page: nothing is behind it, and its screen
+        // is still to come.
+        if (!pageOnScreen) {
+            screenAwaited = true
+            clearPageHistory()
+        }
         // What is on screen now, if it is a different page and a real one. The
         // list is kept whole rather than re-resolved on the way back: an artist
         // page is four requests and a discography, and walking back into it
@@ -4676,6 +4740,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // sight and is already in order when the page goes back.
         viewModelScope.launch {
             kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            // Not one already left, or on its way out under a finger: the list
+            // is in sight then, and sorted it moved the entry away from the
+            // page shrinking into it.
+            while (BackGesture.under) {
+                androidx.compose.runtime.snapshotFlow { BackGesture.under }.first { !it }
+                // Long enough for a gesture carried through to have left the page.
+                kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            }
+            if (!pageOnScreen) return@launch
             container.playlistOrder.record(playlist.uri)
             container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
             dev.lelonio.square.widget.SquareWidget.refresh(getApplication())

@@ -68,6 +68,8 @@ data class GlassEffectConfig(
      * the frost costs about as much again as the rest of the glass.
      */
     val frost: Boolean = true,
+    /** Songs blurred as they pass under a page's top bar; off, the bar is solid. */
+    val barBlur: Boolean = true,
     /**
      * The player's panes clear, without blur or bending, over a still cover
      * and in its panels: less work for the graphics. Off, the full glass with
