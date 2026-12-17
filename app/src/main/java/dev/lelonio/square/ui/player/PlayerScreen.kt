@@ -1879,7 +1879,7 @@ fun PlayerScreen(
                         ) {
                             // The library's sort button: the menu grows out of
                             // it in the same liquid glass.
-                            dev.lelonio.square.ui.glass.KeepGlass { dev.lelonio.square.ui.components.GlassPullDownButton(
+                            dev.lelonio.square.ui.components.GlassPullDownButton(
                                 icon = if (fromDownload) PhosphorIcons.Bold.ArrowCircleDown else PhosphorIcons.Bold.Waveform,
                                 label = streamLabel.orEmpty(),
                                 semanticLabel = stringResource(R.string.stream_quality) + ": " + streamLabel.orEmpty() +
@@ -1893,7 +1893,7 @@ fun PlayerScreen(
                                 labelStyle = MaterialTheme.typography.labelLarge,
                                 iconSize = 18.dp,
                                 ink = LocalContentColor.current,
-                            ) }
+                            )
                         }
                         }
                         }

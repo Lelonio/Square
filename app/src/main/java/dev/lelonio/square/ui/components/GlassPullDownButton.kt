@@ -119,7 +119,9 @@ fun GlassPullDownButton(
                 onOpen()
             },
             backdrop = backdrop,
-            ownGlass = trigger != null,
+            // Its own only while its menu is out, which hides it: closed, it
+            // is one of the group's, and melts into the controls beside it.
+            ownGlass = trigger?.morph != null,
             modifier = sizeModifier
                 .then(if (trigger != null) Modifier.glassMenuTrigger(trigger) else Modifier)
                 .onGloballyPositioned { latestBounds[0] = it.boundsInRoot().toIntRect() }
