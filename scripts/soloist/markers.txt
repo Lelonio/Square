@@ -1,0 +1,34 @@
+# What Square reads from Soloist, one fixed piece of text per line, each
+# looked for in a new build's binary. A line missing means a part of Square
+# that stops working with that build. Keep in step with SoloistEngine.readLog
+# and the commands SoloistEngine sends.
+#
+# Log lines
+ZeroConf service on port
+client expires in
+logged in as
+device_id=
+websocket server listening on
+codec:
+FileStreamer file average bitrate
+CURL error
+GainCalculator
+is_speech
+Cannot create auto transition
+# Prefs Square writes (SoloistRuntime.writeQuality)
+audio.play_bitrate_enumeration
+audio.play_bitrate_non_metered_enumeration
+audio.normalize_v2
+audio.automix
+# WebSocket commands
+get_queue
+get_state
+set_options
+set_queue
+add_to_queue
+skip_next
+skip_prev
+set_repeat_context
+set_repeat_track
+set_shuffle
+seek

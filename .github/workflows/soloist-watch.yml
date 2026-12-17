@@ -1,0 +1,57 @@
+name: Soloist watch
+
+# Spotify replaces the Soloist build Square downloads without notice, and the
+# app takes the new one within a day (SoloistDownload). Soloist 2.0.0 turned
+# automix off and dropped log lines Square read. This looks every six hours
+# and opens an issue for each new build, with what in it concerns Square.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/soloist
+
+      - name: When the current build was published
+        id: build
+        run: |
+          stamp=$(curl -fsSI https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz \
+            | tr -d '\r' | awk -F': ' 'tolower($1)=="last-modified"{print $2}')
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          title="Soloist build of $(date -u -d "$stamp" +%Y-%m-%d\ %H:%M) UTC"
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          known=$(gh issue list --state all --label soloist-build --search "\"$title\" in:title" --json number --jq length)
+          echo "known=$known" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+      - name: What changed for Square
+        if: steps.build.outputs.known == '0'
+        run: bash scripts/soloist/check.sh "$RUNNER_TEMP/soloist"
+
+      - name: Open an issue
+        if: steps.build.outputs.known == '0'
+        run: |
+          gh label create soloist-build --color 1DB954 --description "A new Soloist build from Spotify" 2>/dev/null || true
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Spotify published a new Soloist build. Square installs it within a day of its last check."
+            echo
+            echo "Test a Mix, a skip, a song's end and Connect on a phone before users meet it."
+            echo
+            cat "$RUNNER_TEMP/soloist/report.md"
+          } > "$body"
+          gh issue create --title "${{ steps.build.outputs.title }}" --label soloist-build --body-file "$body"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
