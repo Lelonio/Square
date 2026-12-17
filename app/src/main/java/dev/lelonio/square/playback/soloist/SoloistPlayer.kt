@@ -2010,12 +2010,20 @@ class SoloistPlayer(
     private fun item(song: SoloistEngine.Song, source: String, contextUri: String?): MediaItem {
         val fromContext = source == "context" && contextUri != null && contextUri != SoloistEngine.LIST_CONTEXT &&
             !contextUri.startsWith("spotify:track:")
+        // A song queued by hand is from nowhere: it was named after the
+        // playlist playing around it, which read as the song being in it.
+        val byHand = source == "queue" || song.uri in SoloistEngine.queuedByHand
+        val label = if (byHand) null else labelFor(song.uri, contextUri)
         if (song.name.isEmpty()) {
             known[song.uri]?.let { described ->
                 val extras = Bundle(described.extras ?: Bundle()).apply {
                     if (fromContext) putString(EXTRA_CONTEXT_URI, contextUri) else remove(EXTRA_CONTEXT_URI)
                     putBoolean(EXTRA_CONTEXT_ORDERED, fromContext)
-                    labelFor(song.uri, contextUri)?.let { putString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL, it) }
+                    if (label != null) {
+                        putString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL, label)
+                    } else {
+                        remove(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL)
+                    }
                     putBoolean(dev.lelonio.square.data.SmartShuffle.MODE, smartShown())
                     putBoolean(dev.lelonio.square.data.SmartShuffle.RECOMMENDED, recommended(song.uri, source))
                 }
@@ -2037,7 +2045,7 @@ class SoloistPlayer(
                         Bundle().apply {
                             if (fromContext) putString(EXTRA_CONTEXT_URI, contextUri)
                             putBoolean(EXTRA_CONTEXT_ORDERED, fromContext)
-                            labelFor(song.uri, contextUri)?.let { putString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL, it) }
+                            label?.let { putString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL, it) }
                             putBoolean(dev.lelonio.square.data.SmartShuffle.MODE, smartShown())
                             putBoolean(dev.lelonio.square.data.SmartShuffle.RECOMMENDED, recommended(song.uri, source))
                             song.artists.firstOrNull()?.second?.let { putString(EXTRA_ARTIST_URI, it) }
