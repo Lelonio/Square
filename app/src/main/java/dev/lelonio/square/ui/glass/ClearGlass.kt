@@ -66,6 +66,15 @@ fun KeepGlass(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalKeepGlass provides true, content = content)
 }
 
+/**
+ * For a control whose glass is all there is of it (the karaoke and a cappella
+ * dials): clear, it was not there at all.
+ */
+@Composable
+fun FullGlass(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalInPlayer provides false, content = content)
+}
+
 /** Whether a pane here is to be clear. */
 @Composable
 fun clearGlass(): Boolean =

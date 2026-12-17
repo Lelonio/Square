@@ -3554,7 +3554,7 @@ private fun LyricsStage(
         // Not over the official SDK, whose audio never passes through the effect.
         val sdkPlayback by dev.lelonio.square.playback.websdk.WebSdkRecovery.inUse
             .collectAsStateWithLifecycle()
-        if (!sdkPlayback && !optionsOpen) KaraokeDial(
+        if (!sdkPlayback && !optionsOpen) dev.lelonio.square.ui.glass.FullGlass { KaraokeDial(
             amount = karaoke,
             onChange = dev.lelonio.square.playback.AudioEffects::setKaraoke,
             backdrop = backdrop,
@@ -3565,13 +3565,13 @@ private fun LyricsStage(
                 // the middle of the panel.
                 .align(Alignment.BottomEnd)
                 .padding(end = 6.dp, bottom = 6.dp),
-        )
+        ) }
 
         // The karaoke turned round, beside it: the singing alone. The same
         // dial, so the two read as a pair; turning one up turns the other off.
         val acapella by dev.lelonio.square.playback.AudioEffects.acapella
             .collectAsStateWithLifecycle()
-        if (!sdkPlayback && !optionsOpen) KaraokeDial(
+        if (!sdkPlayback && !optionsOpen) dev.lelonio.square.ui.glass.FullGlass { KaraokeDial(
             amount = acapella,
             onChange = dev.lelonio.square.playback.AudioEffects::setAcapella,
             backdrop = backdrop,
@@ -3582,7 +3582,7 @@ private fun LyricsStage(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 56.dp, bottom = 6.dp),
-        )
+        ) }
 
         // While the voice model is on its way, said so above the two dials:
         // until it is here they change nothing.
