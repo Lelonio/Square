@@ -159,6 +159,13 @@ fun LibraryScreen(
     /** False when the source cannot be written to; see MusicBackend. */
     canEdit: Boolean = false,
     onCreatePlaylist: () -> Unit = {},
+    /**
+     * Whether the plus opens Spotify's "Create" choices (a playlist, one to
+     * make with others, a mixed one, a Blend, a Jam) rather than making a
+     * playlist straight away.
+     */
+    createKinds: Boolean = false,
+    onCreate: (CreateKind) -> Unit = {},
     /** Long press: rename and delete live in a sheet, like a track's actions. */
     onPlaylistMenu: (CatalogPlaylist) -> Unit = {},
     /** The artists the account follows; empty leaves the shelf out entirely. */
@@ -262,6 +269,9 @@ fun LibraryScreen(
             androidx.compose.runtime.LaunchedEffect(stagger) { stagger.run() }
             var sortAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
             val sortTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
+            var createOpen by remember { mutableStateOf(false) }
+            var createAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+            val createTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
 
             val artistItems = remember(artists) {
                 artists.map { artist ->
@@ -415,6 +425,21 @@ fun LibraryScreen(
                         sort = { sortButton(Modifier.padding(end = 20.dp)) },
                         canEdit = canEdit,
                         onCreatePlaylist = onCreatePlaylist,
+                        create = if (createKinds) ({
+                            // Spotify's "Create" menu, out of the plus as the
+                            // sort's grows out of its disc.
+                            dev.lelonio.square.ui.components.GlassPullDownButton(
+                                icon = PhosphorIcons.Regular.Plus,
+                                semanticLabel = stringResource(R.string.create),
+                                onOpen = { createOpen = true },
+                                onAnchor = { createAnchor = it },
+                                backdrop = backdrop,
+                                trigger = createTrigger,
+                                ink = Ink,
+                                buttonSize = 42.dp,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }) else null,
                         onOpenRecap = if (listeningEvents != null) ({ recapOpen = true }) else null,
                     )
                 }
@@ -639,6 +664,30 @@ fun LibraryScreen(
                 )
             }
 
+            var createAsked by remember { mutableStateOf(false) }
+            if (createOpen) createAsked = true
+            if (createAsked) GlassChoiceMenu(
+                visible = createOpen,
+                anchor = createAnchor,
+                backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
+                onDismiss = { createOpen = false },
+                trigger = createTrigger,
+                width = 300.dp,
+            ) {
+                CreateKind.entries.forEach { kind ->
+                    dev.lelonio.square.ui.components.GlassMenuItem(
+                        stringResource(kind.label),
+                        icon = kind.icon,
+                        subtitle = stringResource(kind.note),
+                        iconInDisc = true,
+                        onClick = {
+                            createOpen = false
+                            onCreate(kind)
+                        },
+                    )
+                }
+            }
+
             // Done with the pins' handles, above the bars at the bottom.
             androidx.compose.animation.AnimatedVisibility(
                 visible = reorderingPinned,
@@ -704,6 +753,8 @@ private fun Header(
     sort: @Composable () -> Unit,
     canEdit: Boolean,
     onCreatePlaylist: () -> Unit,
+    /** In place of the plain plus: the button that opens Spotify's "Create" choices. */
+    create: (@Composable () -> Unit)? = null,
     onOpenRecap: (() -> Unit)? = null,
 ) {
     Column(
@@ -762,7 +813,9 @@ private fun Header(
                     // Only where a playlist can actually be made: on a source with no
                     // account signed in, a plus that always failed would be worse than
                     // no plus at all.
-                    if (canEdit) {
+                    if (canEdit && create != null) {
+                        create()
+                    } else if (canEdit) {
                         LiquidButton(
                             onClick = onCreatePlaylist,
                             backdrop = backdrop,
@@ -1242,3 +1295,16 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.bring(ke
 
 /** Far enough for any library, and an end where the item is not in it. */
 private const val MAX_STEPS = 120
+
+/** What Spotify's "Create" menu makes, in its order. */
+enum class CreateKind(
+    val label: Int,
+    val note: Int,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+) {
+    PLAYLIST(R.string.create_playlist, R.string.create_playlist_note, dev.lelonio.square.ui.icons.CreateIcons.Playlist),
+    COLLABORATIVE(R.string.create_collaborative, R.string.create_collaborative_note, dev.lelonio.square.ui.icons.CreateIcons.Collaborative),
+    MIXED(R.string.create_mixed, R.string.create_mixed_note, dev.lelonio.square.ui.icons.CreateIcons.Mixed),
+    BLEND(R.string.create_blend, R.string.create_blend_note, dev.lelonio.square.ui.icons.CreateIcons.Blend),
+    JAM(R.string.create_jam, R.string.create_jam_note, dev.lelonio.square.ui.icons.CreateIcons.Jam),
+}

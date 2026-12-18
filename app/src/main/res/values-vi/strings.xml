@@ -807,4 +807,22 @@
     <string name="glass_clear_player">Kính trình phát nhanh hơn</string>
     <string name="glass_bar_blur">Thanh trên cùng làm mờ</string>
     <string name="glass_group_effects">Hiệu ứng</string>
+    <string name="create_playlist">Danh sách phát</string>
+    <string name="create_collaborative">Danh sách phát cộng tác</string>
+    <string name="create_mixed">Danh sách phát đã trộn</string>
+    <string name="create_blend">Blend</string>
+    <string name="create_jam">Jam</string>
+    <string name="create_link_failed">Không thể tạo liên kết mời</string>
+    <string name="create_mix_failed">Đã tạo danh sách phát nhưng Spotify không trộn nó</string>
+    <string name="blend_share_text">Tạo Blend với mình trên Spotify</string>
+    <string name="collaborative_share_text">Cùng mình thêm bài vào %1$s</string>
+    <string name="blend_joined">Đã tạo Blend: có trong thư viện của bạn</string>
+    <string name="blend_join_failed">Không thể tham gia Blend</string>
+    <string name="contributor_joined">Giờ bạn có thể thêm bài vào danh sách phát này</string>
+    <string name="contributor_join_failed">Không thể tham gia danh sách phát</string>
+    <string name="create_playlist_note">Bài hát và tập do bạn chọn</string>
+    <string name="create_collaborative_note">Cùng bạn bè: họ cũng thêm bài</string>
+    <string name="create_mixed_note">Các bài nối vào nhau như một DJ</string>
+    <string name="create_blend_note">Gu của bạn và một người bạn, trong một danh sách</string>
+    <string name="create_jam_note">Cùng nghe, dù ở đâu</string>
 </resources>

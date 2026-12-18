@@ -848,4 +848,22 @@
     <string name="lyrics_in_notification_summary">Show the line being sung under the title in the notification and on the lock screen</string>
     <string name="glass_bar_blur">Blurred top bar</string>
     <string name="glass_group_effects">Effects</string>
+    <string name="create_playlist">Playlist</string>
+    <string name="create_collaborative">Collaborative playlist</string>
+    <string name="create_mixed">Mixed playlist</string>
+    <string name="create_blend">Blend</string>
+    <string name="create_jam">Jam</string>
+    <string name="create_link_failed">Could not make the invite link</string>
+    <string name="create_mix_failed">The playlist was made, but Spotify did not mix it</string>
+    <string name="blend_share_text">Make a Blend with me on Spotify</string>
+    <string name="collaborative_share_text">Add songs to %1$s with me</string>
+    <string name="blend_joined">Blend made: it is in your library</string>
+    <string name="blend_join_failed">Could not join the Blend</string>
+    <string name="contributor_joined">You can now add songs to this playlist</string>
+    <string name="contributor_join_failed">Could not join the playlist</string>
+    <string name="create_playlist_note">Songs and episodes of your choosing</string>
+    <string name="create_collaborative_note">Made with friends: they add songs too</string>
+    <string name="create_mixed_note">Songs flowing into each other, as a DJ would</string>
+    <string name="create_blend_note">Your tastes and a friend\'s, in one playlist</string>
+    <string name="create_jam_note">Listen together, wherever you are</string>
 </resources>

@@ -809,4 +809,22 @@
     <string name="glass_clear_player">更快的播放器玻璃</string>
     <string name="glass_bar_blur">模糊顶部栏</string>
     <string name="glass_group_effects">效果</string>
+    <string name="create_playlist">歌单</string>
+    <string name="create_collaborative">协作歌单</string>
+    <string name="create_mixed">混音歌单</string>
+    <string name="create_blend">Blend</string>
+    <string name="create_jam">Jam</string>
+    <string name="create_link_failed">无法创建邀请链接</string>
+    <string name="create_mix_failed">歌单已创建，但 Spotify 没有混音</string>
+    <string name="blend_share_text">在 Spotify 上和我一起创建 Blend</string>
+    <string name="collaborative_share_text">和我一起往 %1$s 添加歌曲</string>
+    <string name="blend_joined">Blend 已创建：在你的音乐库中</string>
+    <string name="blend_join_failed">无法加入 Blend</string>
+    <string name="contributor_joined">现在你可以向这个歌单添加歌曲了</string>
+    <string name="contributor_join_failed">无法加入歌单</string>
+    <string name="create_playlist_note">你挑选的歌曲和单集</string>
+    <string name="create_collaborative_note">和朋友一起：他们也能添加歌曲</string>
+    <string name="create_mixed_note">歌曲像 DJ 一样相互衔接</string>
+    <string name="create_blend_note">你和朋友的口味，合成一个歌单</string>
+    <string name="create_jam_note">无论身在何处，一起收听</string>
 </resources>

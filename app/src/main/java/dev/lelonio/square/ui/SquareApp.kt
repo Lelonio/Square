@@ -209,7 +209,27 @@ import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.MusicNotes
 
 /** A name being asked for: null playlist means one that does not exist yet. */
-private data class NamingRequest(val playlist: CatalogPlaylist?)
+private data class NamingRequest(
+    val playlist: CatalogPlaylist?,
+    /** For a new one: which of Spotify's kinds; see CreateKind. */
+    val kind: dev.lelonio.square.ui.library.CreateKind = dev.lelonio.square.ui.library.CreateKind.PLAYLIST,
+)
+
+/** Hands [text] to the share sheet. */
+private fun shareText(context: android.content.Context, text: String) {
+    context.startActivity(
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, text),
+            null,
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
+
+private fun toast(context: android.content.Context, text: Int) {
+    android.widget.Toast.makeText(context, context.getString(text), android.widget.Toast.LENGTH_SHORT).show()
+}
 
 /** A track menu waiting to be drawn: what it is about, and where it points. */
 private data class TrackMenuRequest(
@@ -2242,6 +2262,26 @@ fun SquareApp(
                                 onReorderPinnedDone = { viewModel.setReorderingPinned(false) },
                                 canEdit = viewModel.canEditPlaylists,
                                 onCreatePlaylist = { naming = NamingRequest(null) },
+                                createKinds = backend == dev.lelonio.square.backend.BackendId.SPOTIFY,
+                                onCreate = { kind ->
+                                    when (kind) {
+                                        dev.lelonio.square.ui.library.CreateKind.BLEND -> scope.launch {
+                                            val invite = dev.lelonio.square.data.SpotifyCreate.blendInvite()
+                                            if (invite == null) toast(context, R.string.create_link_failed)
+                                            else shareText(context, context.getString(R.string.blend_share_text) + "\n" + invite)
+                                        }
+                                        dev.lelonio.square.ui.library.CreateKind.JAM -> scope.launch {
+                                            if (dev.lelonio.square.playback.soloist.SoloistEngine.deviceId == null) {
+                                                toast(context, R.string.jam_needs_soloist)
+                                            } else if (dev.lelonio.square.data.Jam.start()) {
+                                                dev.lelonio.square.data.Jam.session.value?.let { shareText(context, it.link) }
+                                            } else {
+                                                toast(context, R.string.create_link_failed)
+                                            }
+                                        }
+                                        else -> naming = NamingRequest(null, kind)
+                                    }
+                                },
                                 onPlaylistMenu = {
                                     // Whose it is, from the library's own index;
                                     // unknown is still offered, as before.
@@ -4085,10 +4125,14 @@ fun SquareApp(
                     )
                 }
 
-                naming?.takeIf { it.playlist == null }?.let {
+                naming?.takeIf { it.playlist == null }?.let { request ->
                     val creating by viewModel.creatingPlaylist.collectAsStateWithLifecycle()
                     dev.lelonio.square.ui.components.CreatePlaylistDialog(
-                        title = stringResource(R.string.new_playlist),
+                        title = when (request.kind) {
+                            dev.lelonio.square.ui.library.CreateKind.COLLABORATIVE -> stringResource(R.string.create_collaborative)
+                            dev.lelonio.square.ui.library.CreateKind.MIXED -> stringResource(R.string.create_mixed)
+                            else -> stringResource(R.string.new_playlist)
+                        },
                         confirmLabel = stringResource(R.string.create),
                         describes = viewModel.describesPlaylists,
                         busy = creating.busy,
@@ -4096,6 +4140,19 @@ fun SquareApp(
                         onCreate = { name, description, public, cover ->
                             viewModel.createPlaylist(name, description, public, cover) { created ->
                                 naming = null
+                                when (request.kind) {
+                                    dev.lelonio.square.ui.library.CreateKind.COLLABORATIVE -> scope.launch {
+                                        val link = dev.lelonio.square.data.SpotifyCreate.contributorLink(created.uri)
+                                        if (link == null) toast(context, R.string.create_link_failed)
+                                        else shareText(context, context.getString(R.string.collaborative_share_text, created.name) + "\n" + link)
+                                    }
+                                    dev.lelonio.square.ui.library.CreateKind.MIXED -> scope.launch {
+                                        if (!dev.lelonio.square.data.SpotifyCreate.setMixed(created.uri, true)) {
+                                            toast(context, R.string.create_mix_failed)
+                                        }
+                                    }
+                                    else -> Unit
+                                }
                                 navController.openPlaylist(viewModel, created)
                             }
                         },

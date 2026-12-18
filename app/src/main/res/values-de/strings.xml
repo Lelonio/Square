@@ -772,4 +772,22 @@
     <string name="lyrics_in_notification_summary">Die gesungene Zeile unter dem Titel in der Benachrichtigung und auf dem Sperrbildschirm zeigen</string>
     <string name="glass_bar_blur">Unschärfe in der Titelleiste</string>
     <string name="glass_group_effects">Effekte</string>
+    <string name="create_playlist">Playlist</string>
+    <string name="create_collaborative">Gemeinsame Playlist</string>
+    <string name="create_mixed">Gemixte Playlist</string>
+    <string name="create_blend">Blend</string>
+    <string name="create_jam">Jam</string>
+    <string name="create_link_failed">Einladungslink konnte nicht erstellt werden</string>
+    <string name="create_mix_failed">Die Playlist wurde erstellt, aber Spotify hat sie nicht gemixt</string>
+    <string name="blend_share_text">Erstell mit mir einen Blend auf Spotify</string>
+    <string name="collaborative_share_text">Füg mit mir Songs zu %1$s hinzu</string>
+    <string name="blend_joined">Blend erstellt: Er ist in deiner Bibliothek</string>
+    <string name="blend_join_failed">Beitritt zum Blend fehlgeschlagen</string>
+    <string name="contributor_joined">Du kannst jetzt Songs zu dieser Playlist hinzufügen</string>
+    <string name="contributor_join_failed">Beitritt zur Playlist fehlgeschlagen</string>
+    <string name="create_playlist_note">Songs und Folgen deiner Wahl</string>
+    <string name="create_collaborative_note">Mit Freunden: Sie fügen auch Songs hinzu</string>
+    <string name="create_mixed_note">Songs, die ineinander übergehen wie bei einem DJ</string>
+    <string name="create_blend_note">Dein Geschmack und der eines Freundes in einer Playlist</string>
+    <string name="create_jam_note">Hört zusammen, wo immer ihr seid</string>
 </resources>

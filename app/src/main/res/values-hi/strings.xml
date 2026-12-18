@@ -769,4 +769,22 @@
     <string name="glass_clear_player">तेज़ प्लेयर ग्लास</string>
     <string name="glass_bar_blur">धुंधली ऊपरी पट्टी</string>
     <string name="glass_group_effects">इफ़ेक्ट</string>
+    <string name="create_playlist">प्लेलिस्ट</string>
+    <string name="create_collaborative">साझा प्लेलिस्ट</string>
+    <string name="create_mixed">मिक्स्ड प्लेलिस्ट</string>
+    <string name="create_blend">Blend</string>
+    <string name="create_jam">Jam</string>
+    <string name="create_link_failed">आमंत्रण लिंक नहीं बन सका</string>
+    <string name="create_mix_failed">प्लेलिस्ट बन गई, पर Spotify ने उसे मिक्स नहीं किया</string>
+    <string name="blend_share_text">Spotify पर मेरे साथ Blend बनाएँ</string>
+    <string name="collaborative_share_text">मेरे साथ %1$s में गाने जोड़ें</string>
+    <string name="blend_joined">Blend बन गया: यह आपकी लाइब्रेरी में है</string>
+    <string name="blend_join_failed">Blend में शामिल नहीं हो सके</string>
+    <string name="contributor_joined">अब आप इस प्लेलिस्ट में गाने जोड़ सकते हैं</string>
+    <string name="contributor_join_failed">प्लेलिस्ट में शामिल नहीं हो सके</string>
+    <string name="create_playlist_note">आपकी पसंद के गाने और एपिसोड</string>
+    <string name="create_collaborative_note">दोस्तों के साथ: वे भी गाने जोड़ते हैं</string>
+    <string name="create_mixed_note">DJ की तरह एक-दूसरे में घुलते गाने</string>
+    <string name="create_blend_note">आपकी और एक दोस्त की पसंद, एक प्लेलिस्ट में</string>
+    <string name="create_jam_note">जहाँ भी हों, साथ सुनें</string>
 </resources>
