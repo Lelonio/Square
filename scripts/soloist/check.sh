@@ -25,6 +25,19 @@ grep -oE '^(audio|automix)\.[a-z0-9_.]+$' "$work/strings.txt" | sort -u > "$work
   done < "$here/markers.txt"
   [[ $missing == 0 ]] && echo "Nothing: everything Square reads is still there."
   echo
+  echo "## Features Square waits for"
+  echo
+  echo "Text matching scripts/soloist/watch.txt, which may mean a feature has reached Soloist:"
+  found=0
+  while IFS= read -r w; do
+    [[ -z "$w" || "$w" == \#* ]] && continue
+    hits=$(grep -iE -- "$w" "$work/strings.txt" | sort -u | head -20 || true)
+    if [[ -n "$hits" ]]; then
+      echo; echo "\`$w\`:"; echo '```'; echo "$hits"; echo '```'; found=1
+    fi
+  done < "$here/watch.txt"
+  [[ $found == 0 ]] && echo "None yet."
+  echo
   echo "## Settings added"
   comm -13 "$here/settings.txt" "$work/settings.txt" | sed 's/^/- `/; s/$/`/'
   echo
