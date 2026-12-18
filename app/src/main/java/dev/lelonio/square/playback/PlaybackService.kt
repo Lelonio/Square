@@ -49,6 +49,7 @@ class PlaybackService : MediaLibraryService() {
 
     private lateinit var container: dev.lelonio.square.SquareApplication
     private lateinit var browseTree: MediaBrowseTree
+    private var zeroVolumePause: ZeroVolumePauseController? = null
 
     private fun redrawButtons() {
         val live = session ?: return
@@ -479,6 +480,13 @@ class PlaybackService : MediaLibraryService() {
         crossfade = container.crossfade
 
         player = buildPlayer(container.preferences.backend.value)
+        zeroVolumePause = ZeroVolumePauseController(
+            context = this,
+            onPause = { player.pause() },
+            onResume = { player.play() },
+            isPlaying = { player.isPlaying || player.playWhenReady },
+            enabled = { container.preferences.pauseOnZeroVolume.value },
+        )
         startListeningRecorder()
         startWidgetUpdates()
         // The line being sung, under the title in the notification.
@@ -2698,6 +2706,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        zeroVolumePause?.release()
+        zeroVolumePause = null
         SessionKeeper.engine = null
         // Before cancelling the scope: the last position is the one worth having.
         runCatching { savePlayback() }
