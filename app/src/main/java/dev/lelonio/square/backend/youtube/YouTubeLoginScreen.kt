@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
 fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var completing by remember { mutableStateOf(false) }
+    // Signed in and on YouTube Music, the account not yet being checked: the
+    // page is still loading behind the "Signing in" it is covered with.
+    var landing by remember { mutableStateOf(false) }
     // Remembered: a plain local was lost every time the page redrew, and the
     // progress bar redraws it many times a second.
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
@@ -127,7 +130,14 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
             // account. Asking now turns a cookie that will never work into a
             // login that visibly did not happen, rather than a library that is
             // mysteriously empty later.
-            YouTube.accountInfo()
+            // Within a time limit: a request that never answers left the
+            // sign-in on its spinner for as long as the network took (#335).
+            // Run out, it counts as an answer this does not read rather than a
+            // refusal, and the session is kept, as below.
+            (
+                kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { YouTube.accountInfo() }
+                    ?: Result.failure(java.io.IOException("account check timed out"))
+                )
                 .onSuccess { info -> keep(info.name) }
                 .onFailure { error ->
                     val message = error.message.orEmpty()
@@ -145,7 +155,8 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
                     // signed in, were sent back signed out, and the next try
                     // found Google already signed in and did the same.
                     if (!refused && "SAPISID=" in cookie) {
-                        val name = YouTube.accounts().getOrNull()?.firstOrNull()?.name
+                        val name = kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { YouTube.accounts() }
+                            ?.getOrNull()?.firstOrNull()?.name
                         keep(name ?: context.getString(dev.lelonio.square.R.string.youtube_account_fallback_name))
                         return@onFailure
                     }
@@ -153,6 +164,7 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
                     // being sent for the rest of the run.
                     account.reapply()
                     completing = false
+                    landing = false
                     android.widget.Toast.makeText(
                         context,
                         context.getString(dev.lelonio.square.R.string.youtube_sign_in_failed),
@@ -262,6 +274,59 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                                 url?.let { android.net.Uri.parse(it).host }?.let { host = it }
+                                watchForAccount(view, url)
+                            }
+
+                            private var watching = false
+
+                            /**
+                             * Finishes the sign-in as soon as YouTube Music has
+                             * said whose page it is, not once it has loaded.
+                             *
+                             * The two ids are in the page's config, set near
+                             * the top of it; onPageFinished waits for all of
+                             * the page and everything it pulls in, which on a
+                             * slow connection took most of a minute, with the
+                             * web page loading and nothing to say the sign-in
+                             * had worked (#335). Looked for a few times a
+                             * second from the moment the page starts, under
+                             * "Signing in". Both ids or nothing: a page that
+                             * has not given them yet is left to
+                             * onPageFinished, as before.
+                             */
+                            private fun watchForAccount(view: WebView, url: String?) {
+                                val signedIn = url?.contains("music.youtube.com") == true &&
+                                    "SAPISID=" in CookieManager.getInstance().getCookie(MUSIC_URL).orEmpty()
+                                if (!signedIn || completing || watching) return
+                                watching = true
+                                landing = true
+                                var tries = 0
+                                view.postDelayed(
+                                    object : Runnable {
+                                        override fun run() {
+                                            if (completing || webViewHolder[0] !== view) {
+                                                watching = false
+                                                return
+                                            }
+                                            val again = this
+                                            view.evaluateJavascript(CONFIG_SCRIPT) { result ->
+                                                val ids = runCatching { org.json.JSONArray(result) }.getOrNull()
+                                                val visitorData = ids?.optString(0).orEmpty()
+                                                val dataSyncId = ids?.optString(1).orEmpty().substringBefore("||")
+                                                when {
+                                                    completing -> watching = false
+                                                    visitorData.isNotEmpty() && dataSyncId.isNotEmpty() -> {
+                                                        watching = false
+                                                        complete(visitorData = visitorData, dataSyncId = dataSyncId)
+                                                    }
+                                                    ++tries < WATCH_TRIES -> view.postDelayed(again, WATCH_EVERY_MS)
+                                                    else -> watching = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    WATCH_EVERY_MS,
+                                )
                             }
 
                             // Anything that is not a web page, which the WebView
@@ -301,10 +366,7 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
                                 // through a bridge and checked straight after,
                                 // the check always went before the page had
                                 // answered, with both of them empty.
-                                view.evaluateJavascript(
-                                    "(function(){try{var c=window.yt.config_;" +
-                                        "return [c.VISITOR_DATA||'',c.DATASYNC_ID||''];}catch(e){return ['',''];}})()",
-                                ) { result ->
+                                view.evaluateJavascript(CONFIG_SCRIPT) { result ->
                                     val ids = runCatching { org.json.JSONArray(result) }.getOrNull()
                                     complete(
                                         visitorData = ids?.optString(0).orEmpty(),
@@ -329,7 +391,7 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
             // The account being checked, once Google has let it in: a moment
             // with nothing to press, said rather than left to look stuck.
             androidx.compose.animation.AnimatedVisibility(
-                visible = completing,
+                visible = completing || landing,
                 enter = androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.fadeOut(),
                 modifier = Modifier.fillMaxSize(),
@@ -389,6 +451,18 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
 }
 
 private const val TAG = "SquareYouTubeLogin"
+
+/** The page's own ids for the account and its channel; see YouTubeLoginScreen.complete. */
+private const val CONFIG_SCRIPT =
+    "(function(){try{var c=window.yt.config_;" +
+        "return [c.VISITOR_DATA||'',c.DATASYNC_ID||''];}catch(e){return ['',''];}})()"
+
+/** How often, and how many times, the page is asked for its ids while it loads. */
+private const val WATCH_EVERY_MS = 300L
+private const val WATCH_TRIES = 40
+
+/** How long the account check may take before it counts as unanswered. */
+private const val CHECK_TIMEOUT_MS = 15_000L
 private const val MUSIC_URL = "https://music.youtube.com"
 private const val SIGN_IN_URL =
     "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
