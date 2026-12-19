@@ -1871,6 +1871,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val search: StateFlow<SearchState> = _search.asStateFlow()
     private var searchJob: Job? = null
 
+    private data class SearchKey(val backend: Any, val query: String)
+
+    /** The last few searches and when they were asked. */
+    private val searchCache = object : LinkedHashMap<SearchKey, Pair<Long, SearchResults>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SearchKey, Pair<Long, SearchResults>>?) =
+            size > SEARCH_CACHE_SIZE
+    }
+
     /** How far into the results the next page starts. */
     private var searchOffset = 0
     private var searchMoreJob: Job? = null
@@ -1918,9 +1926,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        val asked = android.os.SystemClock.elapsedRealtime()
+
+        // Asked a moment ago, as happens on every letter taken back: the answer
+        // is still here and there is nothing to wait for.
+        val key = SearchKey(backend, query.trim())
+        searchCache[key]
+            ?.takeIf { asked - it.first < SEARCH_CACHE_MS }
+            ?.let { (_, results) ->
+                searchOffset = SEARCH_PAGE
+                _search.value = _search.value.copy(
+                    loading = false,
+                    error = null,
+                    results = results,
+                    needsSetup = false,
+                    loadingMore = false,
+                    exhausted = false,
+                )
+                return
+            }
+
+        // Marked as loading from the first letter, so the rows still on screen
+        // are not asked for a next page under the new words.
+        _search.value = _search.value.copy(loading = true, error = null, loadingMore = false)
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            _search.value = _search.value.copy(loading = true, error = null)
             runCatching {
                 backend.search(
                     query,
@@ -1938,6 +1968,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
+                    if (!results.isEmpty) searchCache[key] = asked to results
                     _search.value = _search.value.copy(
                         loading = false,
                         results = results,
@@ -7789,7 +7820,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** How many track lists to keep resolved; see contextCache. */
         const val CONTEXT_CACHE_SIZE = 8
 
-        const val SEARCH_DEBOUNCE_MS = 350L
+        const val SEARCH_DEBOUNCE_MS = 300L
+        const val SEARCH_CACHE_SIZE = 30
+        const val SEARCH_CACHE_MS = 5 * 60 * 1000L
 
         /** How many of each kind a page of results holds; see Gateway. */
         const val SEARCH_PAGE = 20

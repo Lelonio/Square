@@ -30,6 +30,7 @@
     <string name="credits_writers">Tác giả</string>
     <string name="credits_producers">Nhà sản xuất</string>
     <string name="search_history">Từ lịch sử tìm kiếm</string>
+    <string name="search_top_results">Kết quả hàng đầu</string>
     <string name="lyrics_match">Khớp lời bài hát</string>
     <string name="retry">Thử lại</string>
     <string name="log_out">Đăng xuất</string>
