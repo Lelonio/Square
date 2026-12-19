@@ -31,6 +31,7 @@
     <string name="credits_writers">Writers</string>
     <string name="credits_producers">Producers</string>
     <string name="search_history">From your searches</string>
+    <string name="search_top_results">Top results</string>
     <string name="lyrics_match">Lyrics match</string>
     <string name="retry">Retry</string>
     <string name="log_out">Log out</string>

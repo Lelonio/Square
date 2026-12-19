@@ -48,48 +48,74 @@ internal object GatewaySearch {
                 // section holds a match, and the match holds the track.
                 GatewayTracks.track(wrapper.optJSONObject("item")?.optJSONObject("data"), null)
             },
-            artists = search.items("artists").mapNotNull { wrapper ->
-                val data = wrapper.optJSONObject("data") ?: return@mapNotNull null
-                SearchItem(
-                    uri = data.uriOf("spotify:artist:") ?: return@mapNotNull null,
-                    title = data.optJSONObject("profile")?.optString("name").orEmpty(),
-                    subtitle = labels.artist,
-                    artworkUrl = data.optJSONObject("visuals")
-                        ?.optJSONObject("avatarImage").best(),
-                )
-            },
-            albums = search.items("albumsV2").mapNotNull { wrapper ->
-                val data = wrapper.optJSONObject("data") ?: return@mapNotNull null
-                SearchItem(
-                    uri = data.uriOf("spotify:album:") ?: return@mapNotNull null,
-                    title = data.optString("name"),
-                    subtitle = labels.album,
-                    artworkUrl = data.optJSONObject("coverArt").best(),
-                )
-            },
-            playlists = search.items("playlists").mapNotNull { wrapper ->
-                val data = wrapper.optJSONObject("data") ?: return@mapNotNull null
-                SearchItem(
-                    uri = data.uriOf("spotify:playlist:") ?: return@mapNotNull null,
-                    title = data.optString("name"),
-                    subtitle = labels.playlist,
-                    artworkUrl = data.optJSONObject("images")
-                        ?.optJSONArray("items")?.optJSONObject(0).best(),
-                )
-            },
+            artists = search.items("artists").mapNotNull { artist(it.optJSONObject("data"), labels) },
+            albums = search.items("albumsV2").mapNotNull { album(it.optJSONObject("data"), labels) },
+            playlists = search.items("playlists").mapNotNull { playlist(it.optJSONObject("data"), labels) },
             lyricMatches = lyricMatches,
-            podcasts = search.items("podcasts").mapNotNull { wrapper ->
-                val show = SpotifyPodcasts.showTile(wrapper.optJSONObject("data")) ?: return@mapNotNull null
-                SearchItem(
-                    uri = show.uri,
-                    title = show.name,
-                    subtitle = show.subtitle ?: labels.podcast,
-                    artworkUrl = wrapper.optJSONObject("data")?.optJSONObject("coverArt").best(),
-                )
-            },
+            podcasts = search.items("podcasts").mapNotNull { podcast(it.optJSONObject("data"), labels) },
             episodes = search.items("episodes").mapNotNull { wrapper ->
                 SpotifyPodcasts.episode(wrapper.optJSONObject("data"))
             },
+            top = topResults(search, labels),
+        )
+    }
+
+    /**
+     * What Spotify itself would put at the head of the page: one ranking across
+     * songs, artists, records and the rest. The sections each rank only their
+     * own kind, so without this the artist somebody typed the name of sits
+     * under every song that mentions them.
+     */
+    private fun topResults(search: JSONObject, labels: SearchLabels): List<SearchHit> {
+        val items = search.optJSONObject("topResultsV2")?.optJSONArray("itemsV2") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { index ->
+            val wrapper = items.optJSONObject(index)?.optJSONObject("item") ?: return@mapNotNull null
+            val data = wrapper.optJSONObject("data")
+            when (wrapper.optString("__typename")) {
+                "TrackResponseWrapper" -> GatewayTracks.track(data, null)?.let { SearchHit(track = it) }
+                "ArtistResponseWrapper" -> artist(data, labels)?.let { SearchHit(item = it, round = true) }
+                "AlbumResponseWrapper" -> album(data, labels)?.let { SearchHit(item = it) }
+                "PlaylistResponseWrapper" -> playlist(data, labels)?.let { SearchHit(item = it) }
+                "PodcastResponseWrapper" -> podcast(data, labels)?.let { SearchHit(item = it) }
+                else -> SpotifyPodcasts.episode(data)?.let { SearchHit(track = it) }
+            }
+        }.distinctBy { it.uri }
+    }
+
+    private fun artist(data: JSONObject?, labels: SearchLabels): SearchItem? {
+        return SearchItem(
+            uri = data?.uriOf("spotify:artist:") ?: return null,
+            title = data.optJSONObject("profile")?.optString("name").orEmpty(),
+            subtitle = labels.artist,
+            artworkUrl = data.optJSONObject("visuals")?.optJSONObject("avatarImage").best(),
+        )
+    }
+
+    private fun album(data: JSONObject?, labels: SearchLabels): SearchItem? {
+        return SearchItem(
+            uri = data?.uriOf("spotify:album:") ?: return null,
+            title = data.optString("name"),
+            subtitle = labels.album,
+            artworkUrl = data.optJSONObject("coverArt").best(),
+        )
+    }
+
+    private fun playlist(data: JSONObject?, labels: SearchLabels): SearchItem? {
+        return SearchItem(
+            uri = data?.uriOf("spotify:playlist:") ?: return null,
+            title = data.optString("name"),
+            subtitle = labels.playlist,
+            artworkUrl = data.optJSONObject("images")?.optJSONArray("items")?.optJSONObject(0).best(),
+        )
+    }
+
+    private fun podcast(data: JSONObject?, labels: SearchLabels): SearchItem? {
+        val show = SpotifyPodcasts.showTile(data) ?: return null
+        return SearchItem(
+            uri = show.uri,
+            title = show.name,
+            subtitle = show.subtitle ?: labels.podcast,
+            artworkUrl = data?.optJSONObject("coverArt").best(),
         )
     }
 
