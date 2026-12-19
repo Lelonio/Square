@@ -2135,3 +2135,178 @@ pub fn set_playlist_cover(playlist_uri: &str, upload_token: &str) -> EngineResul
         Ok(())
     })
 }
+
+/// A whole playlist at once, as Spotify's app reads one: its rows from one
+/// `playlist/v2` request, a thousand songs or more with the day each was
+/// added, and the songs' own metadata from `extended-metadata`, a hundred to
+/// a request and several requests at a time. The gateway's pages, two
+/// hundred songs each, one after another, were the list filling in by
+/// blocks.
+///
+/// A JSON array of tracks as [tracks_metadata] gives them, each with its
+/// `addedAt`; `null` when this way cannot give the whole list (episodes or
+/// local files in it, a list the server cut short, songs it does not
+/// describe), and the caller reads it the gateway's way.
+pub fn playlist_whole(uri: &str) -> EngineResult<String> {
+    let parsed = SpotifyUri::from_uri(uri).map_err(|e| format!("bad uri: {e}"))?;
+    let SpotifyUri::Playlist { id, .. } = parsed else {
+        return Ok("null".into());
+    };
+    let session = with_session(|s| s.clone())?;
+    block_on(async move {
+        let bytes = session
+            .spclient()
+            .get_playlist(&id)
+            .await
+            .map_err(|e| format!("playlist read failed: {e}"))?;
+        let list = SelectedListContent::parse_from_bytes(&bytes)
+            .map_err(|e| format!("playlist was not a SelectedListContent: {e}"))?;
+        let contents = &list.contents;
+        if contents.truncated() {
+            log::info!("playlist whole: cut short, read by pages");
+            return Ok("null".into());
+        }
+        let rows: Vec<(String, Option<String>)> = contents
+            .items
+            .iter()
+            .map(|item| {
+                let added = item.attributes.timestamp.filter(|ms| *ms > 0).map(iso_utc);
+                (item.uri().to_string(), added)
+            })
+            .collect();
+        let song_or_local = |uri: &str| uri.starts_with("spotify:track:") || uri.starts_with("spotify:local:");
+        if rows.iter().any(|(uri, _)| !song_or_local(uri)) {
+            let others: Vec<&str> = rows.iter().map(|(u, _)| u.as_str()).filter(|u| !song_or_local(u)).take(3).collect();
+            log::info!("playlist whole: not songs only ({others:?}), read by pages");
+            return Ok("null".into());
+        }
+
+        let mut unique: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (uri, _) in rows.iter().filter(|(uri, _)| uri.starts_with("spotify:track:")) {
+            if seen.insert(uri.clone()) {
+                unique.push(uri.clone());
+            }
+        }
+        let chunks: Vec<Vec<String>> = unique.chunks(100).map(|c| c.to_vec()).collect();
+        let answers: Vec<Result<std::collections::HashMap<String, Vec<u8>>, String>> = stream::iter(chunks.into_iter().map(|chunk| {
+            let session = session.clone();
+            async move {
+                let mut last = String::new();
+                for attempt in 0..RESOLVE_ATTEMPTS {
+                    match extension_payloads(&session, &chunk, TRACK_V4).await {
+                        Ok(found) => return Ok(found),
+                        Err(e) => {
+                            last = e;
+                            if attempt + 1 < RESOLVE_ATTEMPTS {
+                                tokio::time::sleep(RETRY_DELAY).await;
+                            }
+                        }
+                    }
+                }
+                Err(last)
+            }
+        }))
+        .buffered(WHOLE_CONCURRENCY)
+        .collect()
+        .await;
+
+        let mut described: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
+        for answer in answers {
+            for (uri, payload) in answer? {
+                let Ok(message) = librespot_protocol::metadata::Track::parse_from_bytes(&payload) else { continue };
+                let Ok(track) = Track::try_from(&message) else { continue };
+                described.insert(uri, track_json(&track));
+            }
+        }
+        let mut tracks = Vec::with_capacity(rows.len());
+        for (uri, added) in rows {
+            let local = uri.starts_with("spotify:local:").then(|| local_json(&uri));
+            let Some(mut track) = local.or_else(|| described.get(&uri).cloned()) else {
+                log::info!("playlist whole: a song not described, read by pages");
+                return Ok("null".into());
+            };
+            if let Some(added) = added {
+                track["addedAt"] = json!(added);
+            }
+            tracks.push(track);
+        }
+        log::info!("playlist whole: {} songs in {} metadata requests", tracks.len(), unique.len().div_ceil(100));
+        Ok(Value::from(tracks).to_string())
+    })
+}
+
+/// A local file in a playlist, from what its `spotify:local:` URI says:
+/// artist, album, title, URL-encoded with `+` for a space, and its length in
+/// seconds; as GatewayTracks.localTrack reads one.
+fn local_json(uri: &str) -> Value {
+    let parts: Vec<String> = uri
+        .trim_start_matches("spotify:local:")
+        .split(':')
+        .map(form_decode)
+        .collect();
+    let part = |i: usize| parts.get(i).cloned().unwrap_or_default();
+    let seconds: u64 = parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
+    json!({
+        "uri": uri,
+        "name": part(2),
+        "artist": part(0),
+        "album": part(1),
+        "durationMs": seconds * 1000,
+    })
+}
+
+/// `application/x-www-form-urlencoded` text decoded: `+` a space, `%xx` a byte.
+fn form_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => {
+                // By bytes: a slice of the text could cut a character.
+                match std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                    Some(b) => {
+                        out.push(b);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `TRACK_V4` among extended-metadata's kinds: a track's metadata.Track.
+const TRACK_V4: u64 = 10;
+
+/// How many metadata requests of a whole playlist are in flight at once.
+const WHOLE_CONCURRENCY: usize = 6;
+
+/// Milliseconds since 1970 as `2026-02-20T11:09:59Z`, the form the gateway
+/// gives a song's `addedAt` in.
+fn iso_utc(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let rest = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}

@@ -514,6 +514,13 @@ object NativeBridge {
      */
     fun tracksMetadata(urisJson: String): String = nativeTracksMetadata(urisJson)
 
+    /**
+     * A whole playlist in one go, as Spotify's app reads it: a JSON array of
+     * tracks as [tracksMetadata] gives them, each with its `addedAt`, or the
+     * string `null` when it has to be read by pages.
+     */
+    fun playlistWhole(uri: String): String = nativePlaylistWhole(uri)
+
     /** Lyrics JSON for a track, or the string `null` when Spotify has none. */
     fun lyrics(trackUri: String): String = nativeLyrics(trackUri)
 
@@ -767,6 +774,7 @@ object NativeBridge {
     private external fun nativeSetPlaylistPublic(uri: String, public: Boolean)
     private external fun nativeContextTracks(contextUri: String): String
     private external fun nativeTracksMetadata(urisJson: String): String
+    private external fun nativePlaylistWhole(uri: String): String
     private external fun nativeLyrics(trackUri: String): String
     private external fun nativeTrackRelatives(trackUri: String): String
     private external fun nativeCanvas(trackUri: String): String

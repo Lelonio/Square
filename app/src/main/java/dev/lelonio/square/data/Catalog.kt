@@ -272,6 +272,17 @@ object Catalog {
         json.decodeFromString<List<String>>(NativeBridge.contextTracks(contextUri))
     }
 
+    /** A whole playlist in one go, or null when it has to be read by pages; see NativeBridge.playlistWhole. */
+    suspend fun playlistWhole(uri: String): List<CatalogTrack>? = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        runCatching { NativeBridge.playlistWhole(uri) }
+            .onFailure { android.util.Log.w("Catalog", "whole playlist unavailable: ${it.message}") }
+            .getOrNull()
+            ?.takeIf { it != "null" }
+            ?.let { json.decodeFromString<List<CatalogTrack>>(it) }
+            ?.also { android.util.Log.i("Catalog", "whole playlist: ${it.size} songs in ${System.currentTimeMillis() - started} ms") }
+    }
+
     suspend fun tracks(uris: List<String>): List<CatalogTrack> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext emptyList()
         val urisJson = json.encodeToString(ListSerializer(String.serializer()), uris)
