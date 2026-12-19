@@ -6168,6 +6168,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         if (!uri.startsWith("spotify:playlist:")) return null
+        // The whole list at once, as Spotify's app reads it; the gateway's
+        // pages when it cannot be.
+        Catalog.playlistWhole(uri)?.let { return it }
         gatewayTracks(base, showProgress) { offset ->
             container.gateway.playlistTracks(uri, offset)
         }?.let { return completeSparse(it) }

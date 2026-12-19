@@ -124,6 +124,14 @@ fun BackdropEffectScope.liquidGlassMaterial(
         }
     }
     val glass = settings.effectiveGlassColor
+    // CoreAnimation's glassFace for this size: the widest of the shapes'
+    // shortest sides, in logical pixels, as upstream measures it.
+    val shortestSide = if (shapes == null) {
+        size.minDimension / dpr
+    } else {
+        shapes.maxOf { minOf(it.bounds.width, it.bounds.height) } / density
+    }
+    val face = GlassFaceOptics.resolve(settings, shortestSide)
 
     shader.setFloatUniform("uSize", width + 2f * padding, height + 2f * padding)
     shader.setFloatUniform("uGeometryOffset", geometryLeft - inflate, geometryTop - inflate)
@@ -137,7 +145,7 @@ fun BackdropEffectScope.liquidGlassMaterial(
         "uOpticalProps",
         settings.effectiveRefractiveIndex,
         settings.effectiveChromaticAberration,
-        settings.effectiveThickness * scale,
+        face.thickness * scale,
         1f,
     )
     shader.setFloatUniform(
@@ -186,7 +194,7 @@ fun BackdropEffectScope.liquidGlassMaterial(
         "uFrost",
         if (frostRadius > 0f) {
             // Eased in over its first 2 pt, and kept above 0 so it doubles as the switch.
-            maxOf(settings.frostOpacity.coerceIn(0f, 1f) * (settings.effectiveFrost / 2f).coerceIn(0f, 1f), 1e-3f)
+            maxOf(face.frostOpacity * (settings.effectiveFrost / 2f).coerceIn(0f, 1f), 1e-3f)
         } else {
             0f
         },
@@ -194,10 +202,12 @@ fun BackdropEffectScope.liquidGlassMaterial(
         if (ghostSigma > LiquidGlassSettings.FROST_GHOST_MAX_SIGMA) 0f else ghostSigma,
         settings.blurWeight.coerceAtLeast(0f),
     )
+    shader.setFloatUniform("uFace", face.faceBlack, face.faceWhite, face.faceMaxLuma, face.faceFillAlpha)
+    shader.setFloatUniform("uFaceExtra", face.faceChroma, face.bleedStrength, face.bleedSign, face.lumaBracketTint)
     shader.setFloatUniform("uNumShapes", (shapes?.size ?: 1).toFloat())
     shader.setFloatUniform("uDpr", dpr)
     shader.setFloatUniform("uBlend", blendPx * contentScale)
-    shader.setFloatUniform("uNativeEdge", if (settings.rimShade > 0f) 1f else 0f)
+    shader.setFloatUniform("uNativeEdge", settings.nativeEdge(frosted = frostRadius > 0f))
     shader.setFloatUniform("uShapeData", shapeData)
     shader.setFloatUniform("uOpacity", 1f)
     // GlassShadow.defaults, as the blend group's writeUniforms draws it on
@@ -205,7 +215,11 @@ fun BackdropEffectScope.liquidGlassMaterial(
     // 0.57735 × its blur radius + 0.5.
     // The settings' own shadows (upstream's effectiveShadow): the elevation's
     // pair by default, ios27Light's one long faint shadow, none on ios27Dark.
-    val shadows = if (groupShadow) settings.effectiveShadow else emptyList()
+    val shadows = if (groupShadow) {
+        settings.effectiveShadow.map { it.copy(alpha = it.alpha * face.shadowOpacityScale) }
+    } else {
+        emptyList()
+    }
     if (shadows.isNotEmpty()) {
         fun sigma(blurRadius: Float) = (blurRadius * 0.57735f + 0.5f) * dpr
         val a = shadows[0]
@@ -374,3 +388,13 @@ fun <T> indicatorPressSpring(pressing: Boolean): androidx.compose.animation.core
     } else {
         androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 438.6f)
     }
+
+/**
+ * Upstream's uNativeEdge: 1 for a frosted platter's edge, 2 for a clear
+ * lens's (an outline or a paraxial rim light), 0 for the classic ramp.
+ */
+internal fun LiquidGlassSettings.nativeEdge(frosted: Boolean): Float = when {
+    frosted -> 1f
+    rimShade > 0f || (lensModel == GlassLensModel.Paraxial && rimLight > 0f) -> 2f
+    else -> 0f
+}

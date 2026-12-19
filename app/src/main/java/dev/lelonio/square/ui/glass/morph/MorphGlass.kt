@@ -143,6 +143,12 @@ data class LiquidGlassSettings(
      * of the elevation's. Null takes [shadowElevation]'s.
      */
     val shadow: List<GlassShadowLayer>? = null,
+    /**
+     * Upstream's `sizeAdaptive`: the glass follows the surface's size as
+     * CoreAnimation's glassFace does (see GlassFaceOptics): its luminance
+     * mapping, its frost's opacity, its bevel and its shadow.
+     */
+    val sizeAdaptive: Boolean = false,
 ) {
     /**
      * Upstream's `effectiveShadow`: [shadow] where given, else the default
@@ -191,8 +197,8 @@ data class LiquidGlassSettings(
             saturation = 2.1f,
             blur = 0.6f,
             blurWeight = 0.8f,
-            frost = 14f,
-            frostOpacity = 0.73f,
+            frost = 8f,
+            frostOpacity = 0.5f,
             frostClamp = 0.4f,
             frostWeight = 2.0f,
             thickness = 32f,
@@ -204,8 +210,11 @@ data class LiquidGlassSettings(
             chromaticAberration = 0f,
             edgeAbsorption = 0.035f,
             rimShade = 1f,
+            // Upstream #562: the light line keeps 30% at the light axis' ends.
+            rimShadeEnds = 0.3f,
             rimLight = 1f,
-            shadow = listOf(GlassShadowLayer(alpha = 4f / 255f, blurRadius = 10f, offsetY = 7f)),
+            shadow = listOf(GlassShadowLayer(alpha = 10f / 255f, blurRadius = 10f, offsetY = 7f)),
+            sizeAdaptive = true,
         )
 
         /** Upstream's `LiquidGlassSettings.ios27Dark`; see [Ios27Light]. */
@@ -214,8 +223,8 @@ data class LiquidGlassSettings(
             saturation = 1.4f,
             blur = 0.6f,
             blurWeight = 2.5f,
-            frost = 14f,
-            frostOpacity = 0.85f,
+            frost = 8f,
+            frostOpacity = 0.65f,
             frostClamp = -0.45f,
             frostWeight = 0.5f,
             thickness = 32f,
@@ -231,6 +240,7 @@ data class LiquidGlassSettings(
             rimLight = 1.15f,
             bodyShade = 0.28f,
             shadowElevation = 0f,
+            sizeAdaptive = true,
         )
 
         /** Upstream's frostGhostMaxSigma: the widest blur, in physical px, the shader draws itself under a frost. */
@@ -409,13 +419,19 @@ private fun writeUniforms(
         (bottom - top + 2 * inflate) * dpr,
     )
 
+    val face = GlassFaceOptics.resolve(
+        settings,
+        shapes.maxOfOrNull { minOf(it.bounds.width, it.bounds.height) } ?: 0f,
+    )
+    shader.setFloatUniform("uFace", face.faceBlack, face.faceWhite, face.faceMaxLuma, face.faceFillAlpha)
+    shader.setFloatUniform("uFaceExtra", face.faceChroma, face.bleedStrength, face.bleedSign, face.lumaBracketTint)
     val glass = settings.effectiveGlassColor
     shader.setFloatUniform("uGlassColor", glass.red, glass.green, glass.blue, glass.alpha)
     shader.setFloatUniform(
         "uOpticalProps",
         settings.effectiveRefractiveIndex,
         settings.effectiveChromaticAberration,
-        settings.effectiveThickness * scale,
+        face.thickness * scale,
         1f,
     )
     shader.setFloatUniform(
@@ -450,7 +466,7 @@ private fun writeUniforms(
     shader.setFloatUniform("uNumShapes", shapes.size.toFloat())
     shader.setFloatUniform("uDpr", dpr)
     shader.setFloatUniform("uBlend", frame.blend * dpr)
-    shader.setFloatUniform("uNativeEdge", if (settings.rimShade > 0f) 1f else 0f)
+    shader.setFloatUniform("uNativeEdge", settings.nativeEdge(frosted = false))
     shader.setFloatUniform("uShapeData", capture.shapeData)
 
     shader.setFloatUniform("uOpacity", frame.opacity.coerceIn(0f, 1f))
