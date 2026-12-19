@@ -79,9 +79,13 @@ object LyricsLibrary {
     fun preferredFor(uri: String): LyricsSource? =
         LyricsSource.entries.firstOrNull { it.name == preferred() }?.takeIf { it in sourcesFor(uri) }
 
-    /** Whether these words may be shown for the song, by the source the listener prefers. */
+    /**
+     * Whether these words may be shown for the song: words at all, not an
+     * instrumental's placeholder kept before those were told apart, and by
+     * the source the listener prefers.
+     */
     fun shows(uri: String, lyrics: Lyrics): Boolean =
-        preferredFor(uri)?.let { it.name == lyrics.source } ?: true
+        !Instrumental.only(lyrics) && (preferredFor(uri)?.let { it.name == lyrics.source } ?: true)
 
     /**
      * Whether words already in hand are worth asking the sources about again:
@@ -135,7 +139,7 @@ object LyricsLibrary {
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, duration)
             LyricsSource.LYRICS_OVH -> LyricsOvh.lyrics(title, artist, duration)
         }
-    }.getOrNull()?.takeIf { it.lines.isNotEmpty() }?.copy(source = source.name)
+    }.getOrNull()?.takeIf { it.lines.isNotEmpty() && !Instrumental.only(it) }?.copy(source = source.name)
 
     /**
      * Words timed to the word, from any source, are better than words timed
