@@ -204,6 +204,8 @@ data class LiquidGlassSettings(
             chromaticAberration = 0f,
             edgeAbsorption = 0.035f,
             rimShade = 1f,
+            // Upstream #562: the light line keeps 30% at the light axis' ends.
+            rimShadeEnds = 0.3f,
             rimLight = 1f,
             shadow = listOf(GlassShadowLayer(alpha = 4f / 255f, blurRadius = 10f, offsetY = 7f)),
         )

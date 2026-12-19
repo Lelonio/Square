@@ -833,8 +833,10 @@ half4 main(float2 fragCoord) {
     }
 
     if (hairline > 0.0) {
-        float across = 1.0 - dot(rimN, uLightDirection) * dot(rimN, uLightDirection);
-        across = pow(max(across, 0.0), 1.75);
+        // cos^2 of the angle from across the light axis, as measured on the
+        // native iOS 27.2 materials (upstream #562; it was cos^3.5, which
+        // lost the long top and bottom edges of a wide control on white).
+        float across = max(1.0 - dot(rimN, uLightDirection) * dot(rimN, uLightDirection), 0.0);
         float shade = uRimConfig.x * 0.314 * mix(uRimConfig.z, 1.0, across);
         // LOCAL CHANGE: the dark material's line eases off over a bright page.
         // Upstream keeps it at full strength, as measured on the native
