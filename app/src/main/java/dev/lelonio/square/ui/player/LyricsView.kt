@@ -32,6 +32,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -359,6 +360,8 @@ fun LyricsView(
     syncMode: LyricsSyncMode = LyricsSyncMode.SYLLABLE,
     multiActiveLines: Boolean = true,
     backdrop: Backdrop? = null,
+    /** A line held down, to be sent as a picture; see LyricCard. */
+    onShareLine: ((String) -> Unit)? = null,
     onSeek: (Long) -> Unit,
 ) {
     val lines = remember(lyrics) { prepareAnimatedLines(lyrics) }
@@ -524,6 +527,7 @@ fun LyricsView(
                                 autoScrollPaused = false
                                 onSeek(targetTimeMs)
                             },
+                            onLineHold = onShareLine,
                         )
 
                         // Instrumental interlude dots whenever there is a >= 7s gap to the next line
@@ -930,6 +934,7 @@ private fun StaticWordsLine(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricLineItem(
     line: LyricLine,
@@ -943,6 +948,7 @@ private fun LyricLineItem(
     lineChangeTrigger: Int,
     itemIndex: Int,
     onLineClick: (Long) -> Unit,
+    onLineHold: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val visualSettings = LocalLyricVisualSettings.current
@@ -1004,11 +1010,13 @@ private fun LyricLineItem(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clickable(
-                enabled = !unsynced && line.startTimeMs != null,
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { onLineClick(line.effectiveStartMs) }
+                onLongClick = onLineHold
+                    ?.takeIf { line.text.isNotBlank() && line.text.trim() != "♪" }
+                    ?.let { hold -> { hold(line.text) } },
+            ) { if (!unsynced && line.startTimeMs != null) onLineClick(line.effectiveStartMs) }
             .overflowBounds(16.dp)
             .graphicsLayer {
                 scaleX = animatedScale

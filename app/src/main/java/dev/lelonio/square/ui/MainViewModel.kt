@@ -43,6 +43,7 @@ import dev.lelonio.square.nativecore.NativeBridge
 import dev.lelonio.square.playback.BuiltInPresets
 import dev.lelonio.square.playback.EffectPreset
 import dev.lelonio.square.playback.PlaybackService
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
@@ -81,6 +82,9 @@ import java.util.concurrent.ConcurrentHashMap
  * one source of truth instead of two copies that can drift.
  */
 /** Longer than a page takes to grow over the list it was opened from. */
+/** How many songs are looked at for a playlist's four covers. */
+private const val COVER_SONGS = 12
+
 private const val COUNT_OPENED_AFTER_MS = 750L
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -686,9 +690,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         feedJob = viewModelScope.launch {
             // The gateway goes through the engine, which may still be starting.
             if (container.spotifySignedIn) withTimeoutOrNull(8000L) { awaitEngine() }
-            // The catalogue's new releases are the Web API's alone; the rest
-            // of the feed is the gateway's first.
-            val releases = if (!container.webApi.isReady) emptyList() else runCatching {
+            // The catalogue's new releases: the albums on Spotify's own New
+            // releases page, which needs no key of one's own; the Web API's
+            // list where that page has none.
+            val releases = gatewayReleases().ifEmpty { if (!container.webApi.isReady) emptyList() else runCatching {
                 container.api.newReleases().albums?.items.orEmpty().mapNotNull { album ->
                     SearchItem(
                         uri = album.uri ?: return@mapNotNull null,
@@ -698,7 +703,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }.onFailure { android.util.Log.w(TAG, "new releases unavailable: ${describe(it)}") }
-                .getOrDefault(emptyList())
+                .getOrDefault(emptyList()) }
 
             val artists = container.gateway.topContent("SHORT_TERM", artists = TOP_ARTISTS, tracks = 0)
                 ?.first?.takeIf { it.isNotEmpty() }
@@ -1867,6 +1872,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val search: StateFlow<SearchState> = _search.asStateFlow()
     private var searchJob: Job? = null
 
+    private data class SearchKey(val backend: Any, val query: String)
+
+    /** The last few searches and when they were asked. */
+    private val searchCache = object : LinkedHashMap<SearchKey, Pair<Long, SearchResults>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SearchKey, Pair<Long, SearchResults>>?) =
+            size > SEARCH_CACHE_SIZE
+    }
+
     /** How far into the results the next page starts. */
     private var searchOffset = 0
     private var searchMoreJob: Job? = null
@@ -1914,9 +1927,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        val asked = android.os.SystemClock.elapsedRealtime()
+
+        // Asked a moment ago, as happens on every letter taken back: the answer
+        // is still here and there is nothing to wait for.
+        val key = SearchKey(backend, query.trim())
+        searchCache[key]
+            ?.takeIf { asked - it.first < SEARCH_CACHE_MS }
+            ?.let { (_, results) ->
+                searchOffset = SEARCH_PAGE
+                _search.value = _search.value.copy(
+                    loading = false,
+                    error = null,
+                    results = results,
+                    needsSetup = false,
+                    loadingMore = false,
+                    exhausted = false,
+                )
+                return
+            }
+
+        // Marked as loading from the first letter, so the rows still on screen
+        // are not asked for a next page under the new words.
+        _search.value = _search.value.copy(loading = true, error = null, loadingMore = false)
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            _search.value = _search.value.copy(loading = true, error = null)
             runCatching {
                 backend.search(
                     query,
@@ -1934,6 +1969,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
+                    if (!results.isEmpty) searchCache[key] = asked to results
                     _search.value = _search.value.copy(
                         loading = false,
                         results = results,
@@ -3064,21 +3100,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val missing = ready.playlists.filter { it.artworkUrl == null || it.artworkUrl.startsWith("content://") }
         if (missing.isEmpty()) return@launch
 
-        missing.forEach { playlist ->
-            val cover = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
-            if (cover.isNullOrEmpty()) return@forEach
-            coverCache[playlist.uri] = cover
-
-            // Re-read each time: the list can have been replaced by a refresh
-            // while these were being fetched, one at a time.
-            val current = _state.value as? UiState.Ready ?: return@launch
+        // A playlist with no picture of its own is shown by Spotify as its
+        // first covers put together. The index does not carry that and the Web
+        // API refuses an account asked too often, so it is put together here
+        // from the songs, and kept from one start to the next.
+        val kept = getApplication<SquareApplication>()
+            .getSharedPreferences("square_playlist_pictures", android.content.Context.MODE_PRIVATE)
+        fun show(covers: Map<String, String>) {
+            val current = _state.value as? UiState.Ready ?: return
             _state.value = current.copy(
                 playlists = current.playlists.map {
-                    if (it.uri == playlist.uri) it.copy(artworkUrl = cover) else it
+                    val cover = covers[it.uri]
+                    if (cover != null && missing.any { gap -> gap.uri == it.uri }) it.copy(artworkUrl = cover) else it
                 },
             )
         }
+        val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
+        if (before.isNotEmpty()) show(before)
+
+        // The last opened first: they are the ones at the top of the library.
+        val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
+        missing.filterNot { it.uri in before }
+            .sortedBy { order[it.uri] ?: Int.MAX_VALUE }
+            .forEach { playlist ->
+                val own = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
+                val cover = own?.takeIf { it.isNotEmpty() }
+                    ?: coverFromSongs(playlist.uri)?.also { kept.edit().putString(playlist.uri, it).apply() }
+                    ?: return@forEach
+                coverCache[playlist.uri] = cover
+
+                // Re-read each time: the list can have been replaced by a refresh
+                // while these were being fetched, one at a time.
+                show(mapOf(playlist.uri to cover))
+            }
+        (_state.value as? UiState.Ready)?.let { keepLibrarySnapshot(it) }
     }
+
+    /**
+     * The first four different covers among a playlist's songs as one picture,
+     * as Spotify's own clients make it; the first alone where there are fewer.
+     */
+    private suspend fun coverFromSongs(uri: String): String? = runCatching {
+        val songs = Catalog.contextTrackUris(uri)
+            .filter { it.startsWith("spotify:track:") }
+            .take(COVER_SONGS)
+        val covers = Catalog.tracks(songs).mapNotNull { it.artworkUrl }.distinct()
+        val ids = covers.filter { "/image/" in it }.map { it.substringAfterLast('/') }
+        if (ids.size >= 4) {
+            "https://mosaic.scdn.co/640/" + ids.take(4).joinToString("")
+        } else {
+            covers.firstOrNull()
+        }
+    }.onFailure { android.util.Log.w(TAG, "no cover from the songs of $uri: ${describe(it)}") }.getOrNull()
 
     /** The account's own Spotify id, once the profile has been read. */
     private var meId: String? = null
@@ -3757,6 +3830,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * list are on "made for you", and the charts are how it knows to leave
      * them to New.
      */
+    /** The albums of Spotify's New releases page, read as the New tab reads it. */
+    private suspend fun gatewayReleases(): List<SearchItem> {
+        val page = _releasesPage.value.ifEmpty {
+            withContext(Dispatchers.IO) {
+                container.gateway.browsePage(dev.lelonio.square.data.SpotifyBrowse.Pages.NEW_RELEASES)
+                    ?.let { dev.lelonio.square.data.SpotifyBrowse.parse(it) }
+                    .orEmpty()
+            }.also { if (it.isNotEmpty() && _releasesPage.value.isEmpty()) _releasesPage.value = it }
+        }
+        return page.flatMap { it.items }
+            .filter { it.uri.startsWith("spotify:album:") }
+            .distinctBy { it.uri }
+            .map { SearchItem(uri = it.uri, title = it.name, subtitle = it.subtitle.orEmpty(), artworkUrl = it.artworkUrl) }
+    }
+
     fun loadBrowse() {
         if (browseJob?.isActive == true) return
         if (_releasesPage.value.isNotEmpty() && _madeForYouPage.value.isNotEmpty()) return
@@ -4476,13 +4564,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var pageOnScreen = false
 
+    /** How many detail screens are composed: two while one replaces another. */
+    private var detailScreens = 0
+
+    /** A page has been asked for whose screen is not up yet. */
+    private var screenAwaited = false
+
     /** Told by the screen itself; see the detail route. */
     fun detailShown() {
+        detailScreens++
+        screenAwaited = false
         pageOnScreen = true
+    }
+
+    /** The navigation has moved on, though its page may still be on its way out. */
+    fun detailLeft() {
+        pageOnScreen = false
     }
 
     /** And when it goes, so does everything behind it. */
     fun detailClosed() {
+        detailScreens = (detailScreens - 1).coerceAtLeast(0)
+        // A page opened while this one was still shrinking away owns what is
+        // open now: clearing it here left that one empty, its load cancelled.
+        if (detailScreens > 0 || screenAwaited) return
         pageOnScreen = false
         playlistJob?.cancel()
         _playlist.value = PlaylistState()
@@ -4644,6 +4749,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val shown = _playlist.value
             if (shown.tracks.any { LocalLibrary.isSpotifyLocal(it.uri) }) publishPlaylist(shown)
         }
+        // Opened from outside any page: nothing is behind it, and its screen
+        // is still to come.
+        if (!pageOnScreen) {
+            screenAwaited = true
+            clearPageHistory()
+        }
         // What is on screen now, if it is a different page and a real one. The
         // list is kept whole rather than re-resolved on the way back: an artist
         // page is four requests and a discography, and walking back into it
@@ -4676,6 +4787,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // sight and is already in order when the page goes back.
         viewModelScope.launch {
             kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            // Not one already left, or on its way out under a finger: the list
+            // is in sight then, and sorted it moved the entry away from the
+            // page shrinking into it.
+            while (BackGesture.under) {
+                androidx.compose.runtime.snapshotFlow { BackGesture.under }.first { !it }
+                // Long enough for a gesture carried through to have left the page.
+                kotlinx.coroutines.delay(COUNT_OPENED_AFTER_MS)
+            }
+            if (!pageOnScreen) return@launch
             container.playlistOrder.record(playlist.uri)
             container.widgetPlaylists.record(playlist.uri, playlist.name, playlist.artworkUrl, container.activeBackend.id)
             dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
@@ -7494,11 +7614,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A show's episodes, newest first, up to [SHOW_EPISODES_LIMIT].
+     * A show's episodes, newest first, to the end as a playlist is read.
      *
-     * Not to the end, as a playlist is read: a daily show has thousands, and a
-     * page of the last few hundred is what anybody scrolls. Null when the first
-     * page would not come back.
+     * Page by page, each shown as it comes, so the newest are there at once
+     * and the rest fill in below. Stopping at the last few hundred left a
+     * show's first years out of it (#349); [SHOW_EPISODES_LIMIT] is only a
+     * bound for a show with no end. Null when the first page would not come
+     * back.
      */
     private suspend fun readShow(
         uri: String,
@@ -7625,8 +7747,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val NEW_EPISODES = 30
         const val NEW_EPISODES_FRESH_MS = 10 * 60 * 1000L
 
-        /** How many of a show's episodes a page reads; see [readShow]. */
-        const val SHOW_EPISODES_LIMIT = 300
+        /** The most of a show's episodes a page reads; see [readShow]. */
+        const val SHOW_EPISODES_LIMIT = 5000
 
         /** How long a home row gets before it stops being worth scrolling. */
         const val FEED_ROW = 12
@@ -7714,7 +7836,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** How many track lists to keep resolved; see contextCache. */
         const val CONTEXT_CACHE_SIZE = 8
 
-        const val SEARCH_DEBOUNCE_MS = 350L
+        const val SEARCH_DEBOUNCE_MS = 300L
+        const val SEARCH_CACHE_SIZE = 30
+        const val SEARCH_CACHE_MS = 5 * 60 * 1000L
 
         /** How many of each kind a page of results holds; see Gateway. */
         const val SEARCH_PAGE = 20

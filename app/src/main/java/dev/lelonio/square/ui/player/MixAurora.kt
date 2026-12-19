@@ -53,15 +53,14 @@ fun MixAurora(
     // every pane of glass on the page draw itself again, which kept the GPU
     // busy on a page where nothing else moved (63 frames a second, 17-22 ms of
     // GPU each, on a Snapdragon 7s Gen 3). See FrameRate.
-    val frozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
     val moving = animated &&
         dev.lelonio.square.ui.perf.FrameRate.auroraMoving &&
         !dev.lelonio.square.ui.perf.DeviceTier.midRange
-    LaunchedEffect(moving, frozen) {
+    LaunchedEffect(moving) {
         if (!moving) return@LaunchedEffect
         var last = 0L
         while (true) {
-            if (frozen() || dev.lelonio.square.ui.PageMorph.moving()) {
+            if (dev.lelonio.square.ui.PageMorph.moving()) {
                 last = 0L
                 kotlinx.coroutines.delay(50)
                 continue

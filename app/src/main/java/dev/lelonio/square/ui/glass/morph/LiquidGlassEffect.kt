@@ -178,6 +178,8 @@ fun BackdropEffectScope.liquidGlassMaterial(
         settings.rimShadeEnds,
     )
     shader.setFloatUniform("uLensModel", if (settings.lensModel == GlassLensModel.Paraxial) 1f else 0f)
+    // Set every time: a pooled shader keeps what the last pane left.
+    shader.setFloatUniform("uClear", if (settings.clear) 1f else 0f)
     shader.setFloatUniform("uBodyShade", settings.effectiveBodyShade.coerceIn(0f, 1f))
     val ghostSigma = settings.effectiveBlur * dpr
     shader.setFloatUniform(

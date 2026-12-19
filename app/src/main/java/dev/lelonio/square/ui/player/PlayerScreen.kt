@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -126,6 +128,7 @@ import dev.lelonio.square.ui.glass.GlassBlendGroup
 import dev.lelonio.square.ui.glass.LiquidButton
 import dev.lelonio.square.ui.library.formatDuration
 import dev.lelonio.square.ui.theme.softShadow
+import com.adamglin.phosphoricons.regular.Export
 import com.adamglin.phosphoricons.regular.MonitorPlay
 import com.adamglin.phosphoricons.fill.UserSound
 import com.adamglin.phosphoricons.regular.UserSound
@@ -229,6 +232,9 @@ private const val STAGE_FADE_MS = 180
 
 /** And the whole of a change between the cover and a Canvas; see the use of it. */
 private const val CLIP_FADE_MS = 460
+
+/** From where the player's opening counts as done. */
+private const val ARRIVED = 0.995f
 
 /**
  * The song, on one line across the top while its lyrics are read alone: the
@@ -558,6 +564,8 @@ fun PlayerScreen(
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
     }
     var clipAllowed by remember { mutableStateOf(false) }
+    // Let go again once shut: the player can stay made while it is (see
+    // NowPlayingSheet), and the clip must not play on where nobody sees it.
     val shut by remember {
         androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
     }
@@ -565,8 +573,8 @@ fun PlayerScreen(
         if (shut) {
             clipAllowed = false
         } else if (opened) {
-            // Brief settle before inflating ExoPlayer/TextureView so the landing
-            // frame doesn't stall on decoder/surface setup.
+            // A moment after landing, so the last frame of the opening does
+            // not wait on the decoder and its surface being set up.
             kotlinx.coroutines.delay(140)
             clipAllowed = true
         }
@@ -586,17 +594,11 @@ fun PlayerScreen(
     // brown over a screen lit blue. This layer changes only as the light
     // fades, not with every frame of the video.
     val lightBackdrop = rememberLayerBackdrop()
-    val travellingState = remember {
-        derivedStateOf {
-            val p = PlayerMorph.progress()
-            p > PILL_UNTIL && p < 0.985f
-        }
-    }
-    val playerTravelling: () -> Boolean = remember(travellingState) { { travellingState.value } }
-    LaunchedEffect(state.artworkUrl, coverHeroUrl, coverSquareUrl) {
-        canvasBackdrop.invalidateRecording()
-        lightBackdrop.invalidateRecording()
-    }
+    // Pictures of both for the panes while the player travels; see FreezeBackdrop.
+    // Not the Canvas's: the cover is in it, and flies in on the way. The panes
+    // darken as it comes over them; a picture of it, at rest or empty, showed
+    // them lighter the whole way and then jumping to their colour at the end.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(lightBackdrop, key = state.artworkUrl, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "light")
     val groundBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop)
     val glassBackdrop = rememberCombinedBackdrop(backdrop, lightBackdrop, canvasBackdrop)
 
@@ -609,6 +611,7 @@ fun PlayerScreen(
     // there: where it differed from the clip, the previous and play discs and
     // the tabs came out a flat milky fill beside a next disc and a title that
     // happened to sit over matching colours, and read as another glass.
+    var lowerTop by remember { mutableFloatStateOf(0f) }
     // The top of the video and quality row, in the window: where a Canvas
     // starts to be shaded.
     var blurTop by remember { mutableFloatStateOf(Float.NaN) }
@@ -671,6 +674,24 @@ fun PlayerScreen(
     // now, and reading a slider over a moving clip is no easier than reading a
     // lyric over one.
     val panelOpen = panel != PlayerPanel.NONE
+
+    // Clear glass in a panel, and over a cover that stands still; see
+    // PlayerGlass.
+    val stillCover = !showingClip && !coverMoving
+    val wantsClear = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.clearPlayer
+    // On the way open or shut a moving cover stands still too, so the glass is
+    // clear over it until the player has arrived.
+    val travelling by remember {
+        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() < ARRIVED }
+    }
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.glass.PlayerGlass.steady =
+            wantsClear && (panelOpen || stillCover)
+        dev.lelonio.square.ui.glass.PlayerGlass.clear =
+            wantsClear &&
+                (panelOpen || stillCover || travelling)
+        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
+    }
 
     // On its side: the stage and the controls side by side; see stageBlock.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -788,7 +809,7 @@ fun PlayerScreen(
     ) {
         // Recorded for the glass above, so light drawn here is light the
         // buttons and the panels refract; see lightBackdrop.
-        Box(Modifier.fillMaxSize().layerBackdrop(lightBackdrop, frozen = playerTravelling)) {
+        Box(Modifier.fillMaxSize().layerBackdrop(lightBackdrop)) {
             // On its side, the room is the sleeve itself, blurred and dimmed:
             // the picture behind the player upright is often another one — the
             // record's extended artwork — and beside the sleeve it read as two
@@ -855,7 +876,7 @@ fun PlayerScreen(
                     scaleY = shrink
                     alpha = 1f - travel * 0.5f
                 }
-                .layerBackdrop(canvasBackdrop, frozen = playerTravelling),
+                .layerBackdrop(canvasBackdrop),
         ) {
             // The stand-in for a Canvas, for the tracks that have none, and
             // only when it has been asked for. Inside the recorded layer, so
@@ -1013,6 +1034,10 @@ fun PlayerScreen(
                 if (coverHeroUrl == null && coverSquareUrl == null &&
                     state.artworkUrl == null
                 ) {
+                    // The stand-in for a screen with no artwork behind it, and
+                    // nothing else: with a picture, the cover blurred past its
+                    // edges fills the screen, and an empty layer of its own was
+                    // still made for this on every frame.
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1181,9 +1206,7 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .onGloballyPositioned {
-                            if (!playerTravelling()) shadeTop = it.positionInWindow().y
-                        }
+                        .onGloballyPositioned { shadeTop = it.positionInWindow().y }
                         .graphicsLayer { alpha = PlayerMorph.ground() }
                         .drawBehind {
                             val shown = footShade
@@ -1242,14 +1265,10 @@ fun PlayerScreen(
                 Column(
                     Modifier
                         .fillMaxSize()
-                        // See PlayerMorph.controls. Skip drawing entirely while
-                        // invisible (progress <= 0.25) so HWUI doesn't flush all
-                        // 18 player glass Offscreen layers on the first frames.
-                        .drawWithContent {
-                            if (PlayerMorph.controls() > 0f) drawContent()
-                        }
+                        // See PlayerMorph.controls.
                         .graphicsLayer {
                             alpha = PlayerMorph.controls()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                         }
                         // Watched, never consumed: the touch still does
                         // whatever it was for, and the controls come back
@@ -1305,9 +1324,6 @@ fun PlayerScreen(
                     if (!sideways) topBar(
                         Modifier
                             .retreat { chrome }
-                            .drawWithContent {
-                                if (PlayerMorph.topBar() > 0f) drawContent()
-                            }
                             .graphicsLayer { alpha = PlayerMorph.topBar() },
                     )
 
@@ -1629,6 +1645,7 @@ fun PlayerScreen(
                                 }
 
                                 Stage.LYRICS -> LyricsStage(
+                                    artworkUrl = state.artworkUrl,
                                     lyrics = lyrics,
                                     loading = lyricsLoading,
                                     query = lyricsQuery,
@@ -1778,7 +1795,7 @@ fun PlayerScreen(
                                 // Where a Canvas goes out of focus; at rest
                                 // only, as the title's place is measured.
                                 .onGloballyPositioned {
-                                    if (chrome == 1f && (!blurKnown || !playerTravelling())) {
+                                    if (chrome == 1f) {
                                         blurTop = it.positionInWindow().y
                                         if (!blurKnown) blurKnown = true
                                     }
@@ -1905,6 +1922,11 @@ fun PlayerScreen(
                             Modifier
                                 .retreat { chrome }
                                 .fillMaxWidth()
+                                // Measured at rest only. Folding away moves
+                                // the pill, and the transport, which reads
+                                // this to choose its backdrop, changed colour
+                                // as the lyrics opened out.
+                                .onGloballyPositioned { if (chrome == 1f) lowerTop = it.boundsInWindow().top }
                                 .sharedPill(sharedScope, animatedScope),
                         ) {
                             GlassSurface(
@@ -1932,8 +1954,36 @@ fun PlayerScreen(
                                 // The two discs in one blend group, as the
                                 // transport's are: dragged, one swells as a
                                 // drop and melts into the other.
-                                GlassBlendGroup(backdrop = lowerBackdrop) {
+                                dev.lelonio.square.ui.glass.OnPane { GlassBlendGroup(backdrop = lowerBackdrop) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                // The song's link, built from its own id so it goes without
+                                // a network too. A file of the phone's has none to give.
+                                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                                val shareLink = state.mediaId?.let { songLink(it) }
+                                if (shareLink != null) {
+                                    RoundGlassButton(
+                                        backdrop = lowerBackdrop,
+                                        size = 40.dp,
+                                        onClick = {
+                                            shareContext.startActivity(
+                                                android.content.Intent.createChooser(
+                                                    android.content.Intent(android.content.Intent.ACTION_SEND)
+                                                        .setType("text/plain")
+                                                        .putExtra(android.content.Intent.EXTRA_TEXT, shareLink),
+                                                    null,
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            PhosphorIcons.Regular.Export,
+                                            contentDescription = stringResource(R.string.share_song),
+                                            tint = panelTint(false),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    if (onRadio != null) Spacer(Modifier.size(8.dp))
+                                }
                                 // A station built from this track, the way the
                                 // official client's own radio button does it.
                                 if (onRadio != null) {
@@ -2015,7 +2065,7 @@ fun PlayerScreen(
                                 }
                                 }
                                 }
-                                }
+                                } }
                             }
                         }
 
@@ -2031,11 +2081,16 @@ fun PlayerScreen(
                             val shownPosition = remember(positionMs) {
                                 derivedStateOf { scrubMs ?: positionMs.value }
                             }
+                            // Where the chorus comes back, to jump to; see Chorus.
+                            val chorus = remember(lyrics) {
+                                dev.lelonio.square.backend.lyrics.Chorus.starts(lyrics)
+                            }
                             GlassProgressBar(
                                 positionMs = positionMs,
                                 durationMs = state.durationMs,
                                 onSeek = onSeek,
                                 onScrub = { scrubMs = it },
+                                marks = chorus,
                                 accentColor = GlassInk,
                                 trackColor = GlassInk.copy(alpha = 0.28f),
                                 // The cover's own layer, which carries its
@@ -2493,8 +2548,10 @@ private fun TopBar(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassButton(backdrop, onClick = onCollapse) {
-            Icon(PhosphorIcons.Regular.CaretDown, contentDescription = stringResource(R.string.close))
+        dev.lelonio.square.ui.glass.KeepGlass {
+            GlassButton(backdrop, onClick = onCollapse) {
+                Icon(PhosphorIcons.Regular.CaretDown, contentDescription = stringResource(R.string.close))
+            }
         }
         // Names whatever the middle of the screen is currently showing, so the
         // switch below has a label without carrying one.
@@ -2574,7 +2631,7 @@ private fun TopBar(
         }
         if (connectAvailable) {
             val jam by dev.lelonio.square.data.Jam.session.collectAsStateWithLifecycle()
-            GlassButton(backdrop, onClick = onOpenDevices) {
+            dev.lelonio.square.ui.glass.KeepGlass { GlassButton(backdrop, onClick = onOpenDevices) {
                 // In a Jam, who is in it, in place of the icon: two pictures
                 // overlapping fit the disc, centred, as Spotify's own pill has
                 // them.
@@ -2596,9 +2653,20 @@ private fun TopBar(
                         else -> panelTint(panel == PlayerPanel.DEVICES)
                     },
                 )
-            }
+            } }
         }
 
+    }
+}
+
+/** The web address of a song or episode by its id, or null where it has none. */
+private fun songLink(mediaId: String): String? {
+    val id = mediaId.substringAfterLast(':')
+    return when {
+        mediaId.startsWith("spotify:track:") -> "https://open.spotify.com/track/$id"
+        mediaId.startsWith("spotify:episode:") -> "https://open.spotify.com/episode/$id"
+        mediaId.startsWith("ytmusic:") -> "https://music.youtube.com/watch?v=$id"
+        else -> null
     }
 }
 
@@ -3180,14 +3248,34 @@ private fun LyricsStage(
      * depth effect for a lyric glanced at between the controls.
      */
     alone: Boolean = false,
+    /** For the picture a held line is sent as; see LyricCard. */
+    artworkUrl: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val accent = MaterialTheme.colorScheme.primary
+    val shareLine: (String) -> Unit = { text ->
+        val q = query
+        shareScope.launch {
+            runCatching {
+                LyricCard.share(
+                    context = context,
+                    line = text,
+                    title = q?.title.orEmpty(),
+                    artist = q?.artist.orEmpty(),
+                    artworkUrl = artworkUrl,
+                    accent = accent.toArgb(),
+                )
+            }
+        }
+    }
     val preferences = remember(context) {
         (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
     }
     val style by preferences.lyricsStyle.collectAsStateWithLifecycle()
     val syncMode by preferences.lyricsSyncMode.collectAsStateWithLifecycle()
     val multiActiveLines by preferences.lyricsMultiActive.collectAsStateWithLifecycle()
+    val lyricsInNotification by preferences.lyricsInNotification.collectAsStateWithLifecycle()
     val inactiveBlur by preferences.lyricsInactiveBlur.collectAsStateWithLifecycle()
     val glowIntensity by preferences.lyricsGlowIntensity.collectAsStateWithLifecycle()
     val glowRadius by preferences.lyricsGlowRadius.collectAsStateWithLifecycle()
@@ -3315,6 +3403,8 @@ private fun LyricsStage(
                 onSyncMode = preferences::setLyricsSyncMode,
                 multiActiveLines = multiActiveLines,
                 onMultiActiveLines = preferences::setLyricsMultiActive,
+                inNotification = lyricsInNotification,
+                onInNotification = preferences::setLyricsInNotification,
                 visualSettings = visualSettings,
                 onVisualSettings = { s ->
                     preferences.setLyricsVisuals(
@@ -3374,6 +3464,7 @@ private fun LyricsStage(
                             syncMode = syncMode,
                             multiActiveLines = multiActiveLines,
                             backdrop = backdrop,
+                            onShareLine = shareLine,
                             onSeek = seekHeard,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -3463,7 +3554,7 @@ private fun LyricsStage(
         // Not over the official SDK, whose audio never passes through the effect.
         val sdkPlayback by dev.lelonio.square.playback.websdk.WebSdkRecovery.inUse
             .collectAsStateWithLifecycle()
-        if (!sdkPlayback && !optionsOpen) KaraokeDial(
+        if (!sdkPlayback && !optionsOpen) dev.lelonio.square.ui.glass.FullGlass { KaraokeDial(
             amount = karaoke,
             onChange = dev.lelonio.square.playback.AudioEffects::setKaraoke,
             backdrop = backdrop,
@@ -3474,13 +3565,13 @@ private fun LyricsStage(
                 // the middle of the panel.
                 .align(Alignment.BottomEnd)
                 .padding(end = 6.dp, bottom = 6.dp),
-        )
+        ) }
 
         // The karaoke turned round, beside it: the singing alone. The same
         // dial, so the two read as a pair; turning one up turns the other off.
         val acapella by dev.lelonio.square.playback.AudioEffects.acapella
             .collectAsStateWithLifecycle()
-        if (!sdkPlayback && !optionsOpen) KaraokeDial(
+        if (!sdkPlayback && !optionsOpen) dev.lelonio.square.ui.glass.FullGlass { KaraokeDial(
             amount = acapella,
             onChange = dev.lelonio.square.playback.AudioEffects::setAcapella,
             backdrop = backdrop,
@@ -3491,7 +3582,7 @@ private fun LyricsStage(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 56.dp, bottom = 6.dp),
-        )
+        ) }
 
         // While the voice model is on its way, said so above the two dials:
         // until it is here they change nothing.

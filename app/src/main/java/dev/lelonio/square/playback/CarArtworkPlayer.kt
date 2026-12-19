@@ -59,7 +59,48 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
         }
     }
 
-    override fun getMediaMetadata(): MediaMetadata = out(super.getMediaMetadata())
+    override fun getMediaMetadata(): MediaMetadata = lined(out(super.getMediaMetadata()))
+
+    // ------------------------------------------------------- the line sung
+
+    /** The line being sung, shown where the artist is; see LyricLineTicker. */
+    @Volatile private var line: String? = null
+    private var linedFrom: MediaMetadata? = null
+    private var linedWith: String? = null
+    private var linedTo: MediaMetadata? = null
+
+    /**
+     * [metadata] with the line being sung in place of the artist, who is kept
+     * in its extras for the app's own screens (see [artistOf]). The system's
+     * media controls, the lock screen and the car show title and artist and
+     * nothing else, so that is where a line can go.
+     */
+    private fun lined(metadata: MediaMetadata): MediaMetadata {
+        val now = line ?: return metadata
+        synchronized(this) {
+            if (linedFrom === metadata && linedWith == now) return linedTo!!
+            val extras = android.os.Bundle(metadata.extras ?: android.os.Bundle.EMPTY)
+            extras.putString(EXTRA_ARTIST, metadata.artist?.toString())
+            val made = metadata.buildUpon().setArtist(now).setExtras(extras).build()
+            linedFrom = metadata
+            linedWith = now
+            linedTo = made
+            return made
+        }
+    }
+
+    /** Shows [text] in place of the artist, or the artist again for null. Main thread. */
+    fun showLine(text: String?) {
+        if (text == line) return
+        line = text
+        val metadata = super.getMediaMetadata()
+        val events = Player.Events(
+            androidx.media3.common.FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build(),
+        )
+        val heard = synchronized(listeners) { listeners.values.toList() }
+        heard.forEach { it.onMediaMetadataChanged(metadata) }
+        heard.forEach { it.onEvents(this, events) }
+    }
 
     override fun getCurrentMediaItem(): MediaItem? = out(super.getCurrentMediaItem())
 
@@ -80,7 +121,7 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     private inner class CarListener(private val inner: Player.Listener) : Player.Listener {
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
-            inner.onMediaMetadataChanged(out(mediaMetadata))
+            inner.onMediaMetadataChanged(lined(out(mediaMetadata)))
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
             inner.onMediaItemTransition(out(mediaItem), reason)
@@ -209,6 +250,13 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
         const val TIMELINES = 4
     }
 }
+
+/** Where [CarArtworkPlayer] keeps the artist while a line of the song stands in for them. */
+const val EXTRA_ARTIST = "dev.lelonio.square.ARTIST"
+
+/** The artist of [metadata], the real one while a sung line stands in their place. */
+fun artistOf(metadata: MediaMetadata): String =
+    metadata.extras?.getString(EXTRA_ARTIST) ?: metadata.artist?.toString().orEmpty()
 
 /** The player behind the session's, for code that needs to know which one it is. */
 @get:androidx.annotation.OptIn(UnstableApi::class)

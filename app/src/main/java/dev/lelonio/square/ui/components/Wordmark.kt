@@ -182,7 +182,7 @@ fun AppGlyph(size: Dp, modifier: Modifier = Modifier, tint: Color = Ink) {
 }
 
 /** S Q U A R E, as polylines on the grid described in [SquareWordmark]. */
-private val GLYPHS: List<List<List<Pair<Float, Float>>>> = listOf(
+internal val GLYPHS: List<List<List<Pair<Float, Float>>>> = listOf(
     // S
     listOf(listOf(6f to 0f, 0f to 0f, 0f to 5f, 6f to 5f, 6f to 10f, 0f to 10f)),
     // Q: a closed box with the tail dropped out of the bottom right.

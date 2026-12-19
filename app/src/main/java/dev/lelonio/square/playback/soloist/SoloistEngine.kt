@@ -432,7 +432,8 @@ object SoloistEngine {
 
     /**
      * The stream quality, as Soloist's prefs number it: 5 is lossless, 4 very
-     * high, 3 high, 2 normal. Read by Soloist when it starts.
+     * high, 3 high, 2 normal. Soloist takes it from Spotify's playback settings
+     * for its device (see PlaybackSettings), which Square keeps to this.
      */
     fun quality(context: Context): Int = prefs(context).getInt("quality", 5)
 
@@ -556,10 +557,34 @@ object SoloistEngine {
         return maxOf(skipFade, crossfade).coerceAtMost(12_000).toLong().coerceAtLeast(1_000) + 500
     }
 
+    /**
+     * The quality chosen in Square, written where Soloist reads it: told at
+     * once, it takes it from its next song. Not yet running, it is written
+     * once Soloist has said which device it is; see [syncQuality].
+     */
     fun setQuality(context: Context, level: Int) {
         prefs(context).edit().putInt("quality", level).apply()
-        restarting = true
-        restart(context)
+        val device = deviceId ?: return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            PlaybackSettings.setQuality(device, level)
+        }
+    }
+
+    /**
+     * Spotify's playback settings for [device] brought to the quality chosen
+     * in Square. A device just started is not known to them for a few
+     * seconds, and asked about then is "not found": asked again until it is.
+     */
+    private fun syncQuality(device: String) {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repeat(6) { attempt ->
+                kotlinx.coroutines.delay(if (attempt == 0) 3_000L else 10_000L)
+                if (deviceId != device) return@launch
+                val now = PlaybackSettings.quality(device) ?: return@repeat
+                val wanted = quality(app)
+                if (now == wanted || PlaybackSettings.setQuality(device, wanted)) return@launch
+            }
+        }
     }
 
     /**
@@ -780,6 +805,7 @@ object SoloistEngine {
         if ("getAudioTransition: crossfade" in line) ownCrossfade = true
         if ("getAudioTransition: gapless" in line) ownCrossfade = false
         deviceLine.find(line)?.let {
+            if (deviceId != it.groupValues[1]) syncQuality(it.groupValues[1])
             deviceId = it.groupValues[1]
             dev.lelonio.square.data.RemoteConnect.registerSdkDevice(it.groupValues[1])
         }

@@ -1,5 +1,19 @@
 package dev.lelonio.square.ui.library
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.zIndex
 import dev.lelonio.square.ui.PageCard
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.ui.text.withLink
@@ -107,6 +121,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import dev.lelonio.square.ui.player.GlassSurface
 import dev.lelonio.square.ui.components.MENU_WIDTH
 import androidx.compose.ui.unit.IntOffset
@@ -505,7 +520,8 @@ fun PlaylistScreen(
             // Wait for PageMorph to land before animating pageColor (which is read
             // in composition), so a late tint arrival doesn't recompose the whole
             // screen 60 times mid-zoom.
-            if (dev.lelonio.square.ui.PageMorph.moving()) {
+            // Only a mid-range phone holds the colour back; see HeroBackdrop.
+            if (dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.PageMorph.moving()) {
                 androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
                     .first { !it }
             }
@@ -548,9 +564,6 @@ fun PlaylistScreen(
     // of an unrelated track while the page around them was tinted from this
     // cover.
     val pageBackdrop = rememberLayerBackdrop()
-    val pageBackdropFrozen: () -> Boolean = remember(pageFade) {
-        { dev.lelonio.square.ui.PageMorph.moving() || pageFade.isRunning }
-    }
 
     /** The rows, for the one piece of glass that opens over them. */
     val listBackdrop = rememberLayerBackdrop()
@@ -561,6 +574,25 @@ fun PlaylistScreen(
 
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // On a page growing out of its cover the header is made first and the rows
+    // a few to a frame after it: all of it at once was one long frame just as
+    // the page set off. A mid-range phone makes it in one go, as before.
+    var rowBudget by remember(state.uri) {
+        val staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                dev.lelonio.square.ui.PageMorph.growing()
+            }
+        mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
+    }
+    LaunchedEffect(state.uri) {
+        if (rowBudget == Int.MAX_VALUE) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        while (rowBudget < STAGED_ROWS) {
+            androidx.compose.runtime.withFrameNanos { }
+            rowBudget += ROWS_PER_FRAME
+        }
+        rowBudget = Int.MAX_VALUE
+    }
     // Dragged by the handle, in the list's own order only: moved among sorted
     // or searched rows, a track would land somewhere the list does not say.
     val reorderable = reordering && onMoveTrack != null && asContext && !mixed && !isArtist
@@ -594,7 +626,8 @@ fun PlaylistScreen(
     }
 
     val topPadding = contentPadding.calculateTopPadding()
-    val collapsedHeight = topPadding + COLLAPSED_BAR_HEIGHT
+    // Under the buttons the same room as between them and the status bar.
+    val collapsedHeight = topPadding + BAR_BUTTONS + BAR_BUTTON_INSET
     val heroHeight = HERO_HEIGHT
 
     // The header is not in the list. It sits above it and shrinks as the list is
@@ -607,6 +640,10 @@ fun PlaylistScreen(
     // tracks.
     val collapseRange = with(density) { (heroHeight - collapsedHeight).toPx() }
     var collapsed by remember(state.uri) { mutableFloatStateOf(0f) }
+    // How much further than shut it goes: by what of its title and buttons
+    // would otherwise be left standing in the bar. The rows come with it, so
+    // everything keeps the finger's pace, and a short list gets them out too.
+    val past = remember(collapseRange) { mutableFloatStateOf(0f) }
     LaunchedEffect(state.uri) {
         listState.scrollToItem(0)
     }
@@ -626,11 +663,43 @@ fun PlaylistScreen(
     // How much of a drag the header itself uses up, closing on the way up and
     // opening on the way down. Written once and used twice: by the list's
     // nested scroll, and by a drag that starts on the picture.
+    // How far the page is pulled down past its top; see stretchBy.
+    var stretch by remember(state.uri) { mutableFloatStateOf(0f) }
+    val stretchLimit = with(density) { STRETCH_LIMIT.toPx() }
+    // Pulled far enough and let go, the page stays open with the cover large,
+    // over most of the screen: the songs and the buttons at the top away, the title and
+    // what plays it at the foot. 0 the page, 1 the cover.
+    var full by remember(state.uri) { mutableFloatStateOf(0f) }
+    var fullOn by remember(state.uri) { mutableStateOf(false) }
+    // The finger, which is what decides: a fling neither pulls nor closes.
+    var touching by remember(state.uri) { mutableStateOf(false) }
+    var releases by remember(state.uri) { mutableIntStateOf(0) }
+    // What is left of a gesture that has already opened or shut the cover.
+    var spent by remember(state.uri) { mutableStateOf(false) }
+    var pulled by remember(state.uri) { mutableStateOf(false) }
+    var fromTop by remember(state.uri) { mutableStateOf(false) }
+    val fullTravel = with(density) { FULL_TRAVEL.toPx() }
+    val mayFill by androidx.compose.runtime.rememberUpdatedState(!isArtist && !reordering && !searching)
+    val stretchBy: (Float) -> Unit = { pull ->
+        // Stiffer the further it is out.
+        val give = 0.5f * (1f - stretch / stretchLimit)
+        if (touching) stretch = (stretch + pull * give).coerceIn(0f, stretchLimit)
+    }
     val takeForHeader: (Float) -> Float = { delta ->
-        if (delta < 0f) {
-            val take = (-delta).coerceAtMost(collapseRange - collapsed)
+        if (fullOn || spent) {
+            // Dragged up, the cover gives the page back under the finger.
+            if (fullOn && touching) {
+                full = (full + delta / fullTravel).coerceIn(0f, 1f)
+                pulled = true
+            }
+            delta
+        } else if (delta < 0f) {
+            // A page pulled down goes back before the header starts to close.
+            val back = (-delta).coerceAtMost(stretch)
+            stretch -= back
+            val take = (-delta - back).coerceAtMost(collapseRange + past.floatValue - collapsed)
             collapsed += take
-            -take
+            -(back + take)
         } else {
             val give = delta.coerceAtMost(collapsed)
             collapsed -= give
@@ -638,7 +707,7 @@ fun PlaylistScreen(
         }
     }
 
-    val headerScroll = remember(collapseRange) {
+    val headerScroll = remember(state.uri, collapseRange) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y >= 0f) return Offset.Zero
@@ -651,7 +720,14 @@ fun PlaylistScreen(
                 source: NestedScrollSource,
             ): Offset {
                 if (available.y <= 0f) return Offset.Zero
-                return Offset(0f, takeForHeader(available.y))
+                val opened = takeForHeader(available.y)
+                // Only under a finger: a fling arriving at the top stops there.
+                val over = available.y - opened
+                if (over > 0f && source == NestedScrollSource.UserInput) {
+                    stretchBy(over)
+                    return Offset(0f, available.y)
+                }
+                return Offset(0f, opened)
             }
         }
     }
@@ -667,11 +743,191 @@ fun PlaylistScreen(
     val headerDrag = rememberScrollableState { delta ->
         val used = takeForHeader(delta)
         val rest = delta - used
-        if (rest != 0f) used + listState.dispatchRawDelta(-rest).let { -it } else used
+        if (rest == 0f) return@rememberScrollableState used
+        val moved = used + listState.dispatchRawDelta(-rest).let { -it }
+        val over = delta - moved
+        if (over > 0f) {
+            stretchBy(over)
+            delta
+        } else {
+            moved
+        }
+    }
+
+    // Let go, a pulled page goes back at once, or on to the cover.
+    val onTouch: () -> Unit = {
+        touching = true
+        spent = false
+        pulled = false
+        fromTop = !fullOn && collapsed == 0f &&
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+    }
+    val onRelease: () -> Unit = {
+        if (fullOn) {
+            if (pulled) fullOn = full > FULL_KEEP
+            spent = true
+        } else if (fromTop && mayFill && stretch >= stretchLimit * FULL_AT) {
+            fullOn = true
+            spent = true
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
+        touching = false
+        releases++
+    }
+    androidx.activity.compose.BackHandler(enabled = fullOn) {
+        fullOn = false
+        releases++
+    }
+    LaunchedEffect(state.uri) {
+        // A finger back down stops either where it is, and takes over.
+        androidx.compose.runtime.snapshotFlow { releases to touching }
+            .collectLatest { (_, down) ->
+                if (down) return@collectLatest
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        androidx.compose.animation.core.animate(
+                            full,
+                            if (fullOn) 1f else 0f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.9f,
+                                stiffness = 300f,
+                            ),
+                        ) { value, _ -> full = value.coerceIn(0f, 1f) }
+                    }
+                    launch {
+                        androidx.compose.animation.core.animate(
+                            stretch,
+                            0f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.85f,
+                                stiffness = 300f,
+                            ),
+                        ) { value, _ -> stretch = value.coerceAtLeast(0f) }
+                    }
+                }
+            }
+    }
+
+    // The songs as they are drawn, for the top bar to show them blurred.
+    val rowsLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val barBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // And the cover, which the bar shows on its way up and out from under it.
+    val coverLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // The list's first item and a row of it, to tell how far it has gone.
+    val sizes = remember(state.uri) { intArrayOf(0, 0) }
+    // How tall the picture is, worked out further down.
+    val artTall = remember(state.uri) { intArrayOf(0) }
+    val barBlur = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.barBlur &&
+        android.os.Build.VERSION.SDK_INT >= 31
+    val headLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val head = remember(state.uri, headLayer) { HeadKept(headLayer, collapseRange, past) }
+    val barFootPx = with(density) { collapsedHeight.toPx() }
+    head.beyond = { (collapsed - collapseRange).coerceAtLeast(0f) }
+    // The bar comes as the big title has gone wholly in under its line. A page
+    // without one, an artist's, by how far its head has closed.
+    val barShown = remember(head, barFootPx) {
+        androidx.compose.runtime.derivedStateOf {
+            val at = if (head.titleFoot > 0f) {
+                (head.column.y + head.titleFoot - barFootPx).coerceAtMost(collapseRange)
+            } else {
+                collapseRange * BAR_ARRIVES
+            }
+            collapsed > 0f && collapsed >= at
+        }
+    }
+    val barGround = androidx.compose.runtime.rememberUpdatedState(pageColor)
+    // The buttons at the top are glass over the page, not over the bar: shaded
+    // with it, or they stood lit on it.
+    val barDim = animateFloatAsState(
+        if (barShown.value) 1f else 0f,
+        tween(BAR_FLIGHT_MS),
+        label = "barDim",
+    )
+    val buttonShade: () -> Float = remember(barDim) { { barDim.value * BAR_BUTTON_SHADE } }
+    val barBackground = Modifier.drawBehind {
+        drawRect(barGround.value)
+        if (barBlur) {
+            val small = androidx.compose.ui.unit.IntSize(
+                (size.width / BAR_BLUR_SCALE).toInt().coerceAtLeast(1),
+                (size.height / BAR_BLUR_SCALE).toInt().coerceAtLeast(1),
+            )
+            // Where the list starts on the screen, the bar's own top being 0.
+            val top = collapseRange - collapsed + stretch - collapseFraction() * ROWS_TUCK.toPx()
+            // Read out here: inside the record the scope cannot be asked for
+            // its density, see keepContent.
+            val plain = androidx.compose.ui.unit.Density(this.density, this.fontScale)
+            val heroTall = heroHeight.toPx()
+            barBlurLayer.record(size = small) {
+                val before = drawContext.density
+                drawContext.density = plain
+                // Where the cover has got to: the header carried it up as far
+                // as it closed, and it goes on up with the rows.
+                val index = listState.firstVisibleItemIndex
+                val offset = listState.firstVisibleItemScrollOffset
+                val seen = listState.layoutInfo.visibleItemsInfo
+                if (index == 0) seen.firstOrNull()?.let { sizes[0] = it.size }
+                seen.lastOrNull { it.index > 0 }?.let { sizes[1] = it.size }
+                val rowsGone = if (index == 0) offset else sizes[0] + (index - 1) * sizes[1] + offset
+                val coverTop = -(collapsed + rowsGone) * (1f - PARALLAX) + stretch
+                scale(1f / BAR_BLUR_SCALE, pivot = Offset.Zero) {
+                    if (coverTop > -heroTall) {
+                        translate(top = coverTop) { drawLayer(coverLayer) }
+                    }
+                    if (head.titleFoot > 0f) {
+                        translate(left = head.column.x, top = head.column.y - collapsed - rowsGone + stretch) {
+                            drawLayer(headLayer)
+                        }
+                    }
+                    translate(top = top) { drawLayer(rowsLayer) }
+                }
+                drawContext.density = before
+            }
+            val radius = BAR_BLUR.toPx() / BAR_BLUR_SCALE
+            // Only what passes under is dimmed. The page itself keeps its
+            // colour, so the bar is as dark as what is in it, as on iOS.
+            barBlurLayer.alpha = BAR_CONTENT
+            barBlurLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                radius,
+                radius,
+                androidx.compose.ui.graphics.TileMode.Clamp,
+            )
+            // A layer does not keep to its own size: unclipped, the rows ran
+            // on blurred past the line.
+            clipRect { scale(BAR_BLUR_SCALE, pivot = Offset.Zero) { drawLayer(barBlurLayer) } }
+        }
+        // And a shade over the whole, a little more under the status bar.
+        drawRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = BAR_DIM_TOP), Color.Black.copy(alpha = BAR_DIM_FOOT)),
+            ),
+        )
+        // One pixel of the screen, whatever its density.
+        drawRect(
+            BarLine,
+            topLeft = Offset(0f, size.height - 1f),
+            size = androidx.compose.ui.geometry.Size(size.width, 1f),
+        )
     }
 
     val heroPx = with(density) { heroHeight.roundToPx() }
     val collapsedPx = with(density) { collapsedHeight.roundToPx() }
+
+    // How far the header's words and buttons go down with the cover large.
+    var pageTall by remember { mutableIntStateOf(0) }
+    val footPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+    // They stand in the middle of what is left between the large cover's foot
+    // and the bars, however tall the title and description make them. Too
+    // tall for it, they start at the cover and reach a little into the room
+    // kept for the bars, and only past that go up over the cover.
+    val intoBars = with(density) { FULL_INTO_BARS.toPx() }
+    val drop: () -> Float = {
+        val cover = pageTall * FULL_COVER
+        val bars = pageTall - footPx
+        val spare = bars - cover - head.height
+        val top = minOf(cover + (spare / 2f).coerceAtLeast(0f), bars + intoBars - head.height)
+        full * (top - head.column.y).coerceAtLeast(0f)
+    }
+    val buttonLift = with(density) { (topPadding + BAR_BUTTONS + BAR_BUTTON_INSET * 3).toPx() }
 
     // Where the page colour starts giving way, as a fraction of the screen: just
     // past the bottom of the header, whatever height this page's header is.
@@ -698,6 +954,7 @@ fun PlaylistScreen(
     val artHeight = shownAspect
         ?.let { (screenWidth / it).coerceIn(200.dp, heroHeight) }
         ?: heroHeight
+    artTall[0] = with(density) { artHeight.roundToPx() }
 
     /** Where the picture's own bottom edge falls, as a fraction of the screen. */
     val heroFraction = (artHeight / screenHeight).coerceIn(0.3f, 0.95f)
@@ -723,7 +980,22 @@ fun PlaylistScreen(
         ),
         typography = MaterialTheme.typography,
     ) {
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { pageTall = it.height }
+            // Only watched, never taken: every gesture still goes where it did.
+            .pointerInput(state.uri) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    onTouch()
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                    onRelease()
+                }
+            },
+    ) {
         // The page, without the things that sample it.
         //
         // The layer must hold nothing that draws from it: recording the whole
@@ -752,7 +1024,7 @@ fun PlaylistScreen(
                 // the layer, the colour was never in it, and every pane of
                 // glass below the picture read nothing and came out black (the
                 // sort button) or grey (its menu).
-                .layerBackdrop(pageBackdrop, frozen = pageBackdropFrozen)
+                .layerBackdrop(pageBackdrop)
                 .background(pageColor),
         ) {
             // Every page is its own picture, filling the top of the screen:
@@ -776,21 +1048,36 @@ fun PlaylistScreen(
                 heroPx = heroPx,
                 collapsedPx = collapsedPx,
                 collapse = collapseFraction,
+                stretch = { stretch },
+                full = { full },
+                fullScale = {
+                    (pageTall * FULL_COVER / artTall[0].coerceAtLeast(1)).coerceAtLeast(1f)
+                },
+                record = coverLayer,
+                artPx = with(density) { artHeight.roundToPx() },
                 imageAspect = shownAspect,
                 pending = state.heroPending,
             )
         }
 
-        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+        // Above the list, which is laid before the header and drawn after it.
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalTopBar provides TopBar(barBackground, barShown, head),
+            dev.lelonio.square.ui.glass.LocalButtonShade provides buttonShade,
+        ) {
         Box(
             // A drag that starts on the cover scrolls the page; see headerDrag.
             // Not reversed: the lambda already speaks the gesture's own
             // language — a finger going down is a positive delta, and it opens
             // the header and scrolls the rows back up.
-            Modifier.scrollable(
-                state = headerDrag,
-                orientation = Orientation.Vertical,
-            ),
+            Modifier
+                .zIndex(1f)
+                .graphicsLayer { translationY = stretch + drop() }
+                .scrollable(
+                    state = headerDrag,
+                    orientation = Orientation.Vertical,
+                ),
         ) {
         if (isArtist) {
             ArtistHeader(
@@ -871,7 +1158,18 @@ fun PlaylistScreen(
             },
             searching = searching,
             heroHeight = heroHeight,
+            full = { full },
+            facts = if (state.kind != MainViewModel.DetailKind.SHOW && state.tracks.isNotEmpty()) {
+                stringResource(
+                    R.string.songs_and_length,
+                    state.tracks.size,
+                    formatTotal(state.tracks.sumOf { it.durationMs }),
+                )
+            } else {
+                ""
+            },
         )
+        }
         }
         }
 
@@ -886,23 +1184,60 @@ fun PlaylistScreen(
             }
         }
 
+        // Over the unseen list while the cover has the screen: a drag anywhere
+        // gives the page back, and no song is there to be hit.
+        if (fullOn) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(0.5f)
+                    .scrollable(state = headerDrag, orientation = Orientation.Vertical)
+                    .pointerInput(Unit) { detectTapGestures {} },
+            )
+        }
+
         LazyColumn(
             state = listState,
-            // Recorded only when the sort menu or reorder button needs it.
+            // Recorded so the sort menu has something to blur. It opens over
+            // the rows, and the page layer holds only the cover and the page
+            // colour — over a flat fill, glass has nothing to bend and comes
+            // out as a grey card. Safe to record: the menu is drawn outside the
+            // list, so nothing in this layer samples it.
+            // Frozen during scroll so the layer is not re-recorded every frame,
+            // taking frame time down from 47ms to 1.9ms.
             modifier = Modifier
-                .nestedScroll(listBackdropFreeze.connection)
-                .then(
-                    if (sortOpen || reorderable || listBackdropRecording) {
-                        Modifier.layerBackdrop(
-                            listBackdrop,
-                            frozen = { listBackdropFreeze.frozen() || listState.isScrollInProgress || pageBackdropFrozen() },
-                        )
+                // Placed from the header's foot less the bar, and padded by the
+                // bar: at rest the first row is under the header, and closed
+                // the list reaches the top of the screen.
+                .layout { measurable, constraints ->
+                    val top = (collapseRange - collapsed + stretch - collapseFraction() * ROWS_TUCK.toPx())
+                        .roundToInt()
+                    val rows = measurable.measure(
+                        constraints.copy(
+                            minHeight = 0,
+                            maxHeight = (constraints.maxHeight - top).coerceAtLeast(0),
+                        ),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) { rows.place(0, top) }
+                }
+                .graphicsLayer {
+                    translationY = drop()
+                    alpha = (1f - full / 0.6f).coerceIn(0f, 1f)
+                }
+                .drawWithContent {
+                    if (barShown.value) {
+                        keepContent(rowsLayer)
                     } else {
-                        Modifier
-                    },
-                )
+                        drawContent()
+                    }
+                }
+                .nestedScroll(listBackdropFreeze.connection)
+                .layerBackdrop(listBackdrop, frozen = { listBackdropFreeze.frozen() || listState.isScrollInProgress })
                 .nestedScroll(headerScroll),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                top = collapsedHeight,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
         ) {
             // Behind the "i". On the reference this is a screen of its own;
             // unfolding it under the photograph says the same thing without
@@ -976,7 +1311,7 @@ fun PlaylistScreen(
                 }
             }
 
-            if (state.tracks.isNotEmpty()) {
+            if (state.tracks.isNotEmpty() && rowBudget > 0) {
                 item(contentType = "sectionTitle") {
                     SectionHeader(
                         title = stringResource(
@@ -1035,7 +1370,7 @@ fun PlaylistScreen(
             when {
                 // The songs' outline while they come, rather than a spinner
                 // and then the whole list in one frame.
-                state.loading -> items(TRACK_OUTLINES, key = { "track-outline-$it" }, contentType = { "skeleton" }) {
+                state.loading -> items(minOf(TRACK_OUTLINES, rowBudget), key = { "track-outline-$it" }, contentType = { "skeleton" }) {
                     dev.lelonio.square.ui.browse.SkeletonTrackRow(
                         Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(160)),
                     )
@@ -1099,8 +1434,8 @@ fun PlaylistScreen(
                     items = when {
                         reorderable -> dragRows
                         isArtist && !topSongsOpen && query.isBlank() ->
-                            visible.take(TOP_SONGS).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                        else -> visible.mapIndexed { index, track -> "$index ${track.uri}" to track }
+                            visible.take(minOf(TOP_SONGS, rowBudget)).mapIndexed { index, track -> "$index ${track.uri}" to track }
+                        else -> visible.take(rowBudget).mapIndexed { index, track -> "$index ${track.uri}" to track }
                     },
                     key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
@@ -1111,8 +1446,45 @@ fun PlaylistScreen(
                     val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
                     // Faded in as the list arrives; nothing moves after that,
                     // but for the rows a drag passes, which the drag moves.
+                    val ruled = index < visible.lastIndex
+                    val rule = MaterialTheme.colorScheme.onSurface.copy(alpha = RULE_ALPHA * (1f - lift))
+                    val ruleFrom = 18.dp + 12.dp + (if (state.kind == MainViewModel.DetailKind.ALBUM) 30.dp else COVER_ART) + 14.dp
+                    // A mix's transition under this song, joined to the covers
+                    // above and below it.
+                    val tagged = mixed && query.isBlank() && ruled
+                    val tagTall = remember { intArrayOf(0) }
+                    val link = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)
                     Column(
                         (if (reorderable) Modifier else Modifier.animateItem(fadeInSpec = tween(260), placementSpec = null, fadeOutSpec = null))
+                            // Under all the row holds, a mix's transition too.
+                            .drawWithContent {
+                                drawContent()
+                                if (tagged && tagTall[0] > 0) {
+                                    // Down from the cover above to the pill,
+                                    // and on to the cover in the next item.
+                                    val x = MIX_LINK_X.toPx()
+                                    val line = 1.5.dp.toPx()
+                                    val gap = 2.dp.toPx()
+                                    val cover = ROW_COVER_GAP.toPx()
+                                    val pill = MIX_PILL_PAD.toPx()
+                                    val top = size.height - tagTall[0]
+                                    drawLine(link, Offset(x, top - cover + gap), Offset(x, top + pill - gap), line, androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawLine(link, Offset(x, size.height - pill + gap), Offset(x, size.height + cover - gap), line, androidx.compose.ui.graphics.StrokeCap.Round)
+                                }
+                                if (ruled) {
+                                    val from = ruleFrom.toPx()
+                                    drawRect(
+                                        rule,
+                                        // Half way between the two songs: under
+                                        // the row, or level with the pill.
+                                        topLeft = Offset(
+                                            from,
+                                            size.height - 1f - if (tagged) tagTall[0] / 2 else 0,
+                                        ),
+                                        size = androidx.compose.ui.geometry.Size(size.width - from - 30.dp.toPx(), 1f),
+                                    )
+                                }
+                            }
                             .padding(horizontal = (6 * lift).dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * lift)),
@@ -1177,20 +1549,19 @@ fun PlaylistScreen(
                             dragHandle = handle,
                         )
                     }
-                    }
                     // Between this song and the next, what Spotify's Mix does
                     // there: the transition saved with the playlist, or its
-                    // automatic one where none was. An item of its own, so it
-                    // sits under the row rather than over it, and is not part
-                    // of the row's swipe.
-                    if (mixed && query.isBlank() && index < visible.lastIndex) {
+                    // automatic one where none was. Under the row rather than
+                    // over it, and not part of the row's swipe.
+                    if (tagged) {
                         // By the pair, not the row number: the page's list
                         // and the playlist the mix was read from need not
                         // number their rows the same.
                         val next = visible[index + 1].uri
                         val transition = state.mix?.transitions
                             ?.firstOrNull { it.from == track.uri && it.to == next }
-                        TransitionTag(transition)
+                        TransitionTag(transition, Modifier.onSizeChanged { tagTall[0] = it.height })
+                    }
                     }
                     }
                     if (reorderable) {
@@ -1217,253 +1588,255 @@ fun PlaylistScreen(
                 }
             }
 
-            // How much of it there is, at the end rather than under the title.
-            // That is where the reference puts it, and it is the right place: it
-            // is what you read after the list, not before it.
-            if (!isArtist && state.kind != MainViewModel.DetailKind.SHOW &&
-                state.tracks.isNotEmpty() && query.isBlank()
-            ) {
-                item(contentType = "totals") {
-                    Text(
-                        stringResource(
-                            R.string.songs_and_length,
-                            state.tracks.size,
-                            formatTotal(state.tracks.sumOf { it.durationMs }),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                    )
-                }
-            }
-
-            // What could go in next, under a playlist of the account's own, as
-            // Spotify offers it: after the songs, once they are all in.
-            if (state.mine == true && query.isBlank() && !state.loadingMore &&
-                (suggestions.isNotEmpty() || suggestionsLoading)
-            ) {
-                item(contentType = "suggestionsHeader") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 12.dp, top = 28.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.suggested_songs),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                stringResource(R.string.suggested_songs_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (suggestionsLoading) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(end = 12.dp)
-                                    .size(18.dp),
-                            )
-                        } else {
-                            Text(
-                                stringResource(R.string.refresh_suggestions),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onRefreshSuggestions)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-                itemsIndexed(suggestions, key = { _, track -> "suggested:" + track.uri }, contentType = { _, _ -> "suggestion" }) { index, track ->
-                    // A song like any other: a tap plays it, a swipe queues it
-                    // and a long press opens its menu. Only the button adds it
-                    // here; a tap that added it, as this once did, gave no way
-                    // to hear a suggestion before taking it.
-                    SwipeToQueue(onQueue = { onEnqueue(track) }) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onPlay(suggestions, index, false) },
-                                onLongClick = { onTrackMenu(track) },
-                            )
-                            .padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(
-                            url = track.artworkUrl,
-                            title = track.name,
-                            modifier = Modifier.size(46.dp),
-                            corner = 8.dp,
-                            decodeSize = 46.dp,
+            if (rowBudget == Int.MAX_VALUE) {
+                // How much of it there is, at the end rather than under the title.
+                // That is where the reference puts it, and it is the right place: it
+                // is what you read after the list, not before it.
+                if (!isArtist && state.kind != MainViewModel.DetailKind.SHOW &&
+                    state.tracks.isNotEmpty() && query.isBlank()
+                ) {
+                    item(contentType = "totals") {
+                        Text(
+                            stringResource(
+                                R.string.songs_and_length,
+                                state.tracks.size,
+                                formatTotal(state.tracks.sumOf { it.durationMs }),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
                         )
-                        Column(
+                    }
+                }
+
+                // What could go in next, under a playlist of the account's own, as
+                // Spotify offers it: after the songs, once they are all in.
+                if (state.mine == true && query.isBlank() && !state.loadingMore &&
+                    (suggestions.isNotEmpty() || suggestionsLoading)
+                ) {
+                    item(contentType = "suggestionsHeader") {
+                        Row(
                             Modifier
-                                .weight(1f)
-                                .padding(start = 14.dp),
+                                .fillMaxWidth()
+                                .padding(start = 24.dp, end = 12.dp, top = 28.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                track.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(onClick = { onAddSuggestion(track) }) {
-                            Icon(
-                                PhosphorIcons.Bold.Plus,
-                                contentDescription = stringResource(R.string.add_to_this_playlist),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    }
-                }
-            }
-
-            // Lists like this one, once every song is in: under a list still
-            // filling in, the row would land between its songs.
-            if (!isArtist && state.relatedPlaylists.isNotEmpty() && query.isBlank() &&
-                !state.loadingMore
-            ) {
-                item(contentType = "relatedPlaylists") {
-                    AlbumStrip(
-                        albums = state.relatedPlaylists,
-                        title = stringResource(R.string.related_playlists),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            // Everything the artist is in, under the songs they are known for.
-            //
-            // The tracks come first because that is what an artist page is
-            // opened for: a shelf of covers above them made the reader scroll
-            // past the artist to reach the artist. Albums, then singles, then
-            // the records that are somebody else's, then what Spotify built
-            // around them — the order is how much of the artist is in each.
-            // The source's own rows, in its order and under its headings.
-            if (query.isBlank()) {
-                state.shelves.forEachIndexed { index, shelf ->
-                    item(key = "shelf $index ${shelf.title}", contentType = "shelf") {
-                        val more = shelf.moreUri?.let { uri ->
-                            {
-                                // Named for whose it is, under their picture:
-                                // "Video" alone, on a blank page, said nothing.
-                                onOpenItem(
-                                    dev.lelonio.square.data.SearchItem(
-                                        uri = uri,
-                                        title = "${state.name} · ${shelf.title}",
-                                        subtitle = state.name,
-                                        artworkUrl = state.artworkUrl
-                                            ?: shelf.tracks.firstOrNull()?.artworkUrl
-                                            ?: shelf.items.firstOrNull()?.artworkUrl,
-                                    ),
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.suggested_songs),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    stringResource(R.string.suggested_songs_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (suggestionsLoading) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(18.dp),
+                                )
+                            } else {
+                                Text(
+                                    stringResource(R.string.refresh_suggestions),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(onClick = onRefreshSuggestions)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                 )
                             }
                         }
-                        if (shelf.tracks.isNotEmpty()) {
-                            VideoStrip(
-                                shelf = shelf,
-                                onPlay = { at -> onPlay(shelf.tracks, at, false) },
-                                onMore = more,
+                    }
+                    itemsIndexed(suggestions, key = { _, track -> "suggested:" + track.uri }, contentType = { _, _ -> "suggestion" }) { index, track ->
+                        // A song like any other: a tap plays it, a swipe queues it
+                        // and a long press opens its menu. Only the button adds it
+                        // here; a tap that added it, as this once did, gave no way
+                        // to hear a suggestion before taking it.
+                        SwipeToQueue(onQueue = { onEnqueue(track) }) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { onPlay(suggestions, index, false) },
+                                    onLongClick = { onTrackMenu(track) },
+                                )
+                                .padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(
+                                url = track.artworkUrl,
+                                title = track.name,
+                                modifier = Modifier.size(46.dp),
+                                corner = 8.dp,
+                                decodeSize = 46.dp,
                             )
-                        } else {
-                            AlbumStrip(
-                                albums = shelf.items,
-                                title = shelf.title,
-                                onOpen = onOpenItem,
-                                onMore = more,
-                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(start = 14.dp),
+                            ) {
+                                Text(
+                                    track.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onAddSuggestion(track) }) {
+                                Icon(
+                                    PhosphorIcons.Bold.Plus,
+                                    contentDescription = stringResource(R.string.add_to_this_playlist),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         }
                     }
                 }
-            }
 
-            if (state.albums.isNotEmpty() && query.isBlank()) {
-                item(contentType = "albums") {
-                    AlbumStrip(
-                        albums = state.albums,
-                        title = stringResource(R.string.albums),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.singles.isNotEmpty() && query.isBlank()) {
-                item(contentType = "singles") {
-                    AlbumStrip(
-                        albums = state.singles,
-                        title = stringResource(R.string.singles_and_eps),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.appearsOn.isNotEmpty() && query.isBlank()) {
-                item(contentType = "appearsOn") {
-                    AlbumStrip(
-                        albums = state.appearsOn,
-                        title = stringResource(R.string.appears_on),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            if (state.artistPlaylists.isNotEmpty() && query.isBlank()) {
-                item(contentType = "artistPlaylists") {
-                    AlbumStrip(
-                        albums = state.artistPlaylists,
-                        title = stringResource(R.string.artist_playlists),
-                        onOpen = onOpenItem,
-                    )
-                }
-            }
-
-            // A long playlist arrives a batch at a time and this is the tail of
-            // it still coming. Deliberately quiet: the list above is already
-            // readable and playable, and a spinner in the middle of the screen
-            // would say otherwise.
-            if (state.loadingMore) {
-                item(contentType = "more") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 18.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Lists like this one, once every song is in: under a list still
+                // filling in, the row would land between its songs.
+                if (!isArtist && state.relatedPlaylists.isNotEmpty() && query.isBlank() &&
+                    !state.loadingMore
+                ) {
+                    item(contentType = "relatedPlaylists") {
+                        AlbumStrip(
+                            albums = state.relatedPlaylists,
+                            title = stringResource(R.string.related_playlists),
+                            onOpen = onOpenItem,
                         )
-                        Text(
-                            stringResource(R.string.more_tracks_coming),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 10.dp),
+                    }
+                }
+
+                // Everything the artist is in, under the songs they are known for.
+                //
+                // The tracks come first because that is what an artist page is
+                // opened for: a shelf of covers above them made the reader scroll
+                // past the artist to reach the artist. Albums, then singles, then
+                // the records that are somebody else's, then what Spotify built
+                // around them — the order is how much of the artist is in each.
+                // The source's own rows, in its order and under its headings.
+                if (query.isBlank()) {
+                    state.shelves.forEachIndexed { index, shelf ->
+                        item(key = "shelf $index ${shelf.title}", contentType = "shelf") {
+                            val more = shelf.moreUri?.let { uri ->
+                                {
+                                    // Named for whose it is, under their picture:
+                                    // "Video" alone, on a blank page, said nothing.
+                                    onOpenItem(
+                                        dev.lelonio.square.data.SearchItem(
+                                            uri = uri,
+                                            title = "${state.name} · ${shelf.title}",
+                                            subtitle = state.name,
+                                            artworkUrl = state.artworkUrl
+                                                ?: shelf.tracks.firstOrNull()?.artworkUrl
+                                                ?: shelf.items.firstOrNull()?.artworkUrl,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (shelf.tracks.isNotEmpty()) {
+                                VideoStrip(
+                                    shelf = shelf,
+                                    onPlay = { at -> onPlay(shelf.tracks, at, false) },
+                                    onMore = more,
+                                )
+                            } else {
+                                AlbumStrip(
+                                    albums = shelf.items,
+                                    title = shelf.title,
+                                    onOpen = onOpenItem,
+                                    onMore = more,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.albums.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "albums") {
+                        AlbumStrip(
+                            albums = state.albums,
+                            title = stringResource(R.string.albums),
+                            onOpen = onOpenItem,
                         )
+                    }
+                }
+
+                if (state.singles.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "singles") {
+                        AlbumStrip(
+                            albums = state.singles,
+                            title = stringResource(R.string.singles_and_eps),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                if (state.appearsOn.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "appearsOn") {
+                        AlbumStrip(
+                            albums = state.appearsOn,
+                            title = stringResource(R.string.appears_on),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                if (state.artistPlaylists.isNotEmpty() && query.isBlank()) {
+                    item(contentType = "artistPlaylists") {
+                        AlbumStrip(
+                            albums = state.artistPlaylists,
+                            title = stringResource(R.string.artist_playlists),
+                            onOpen = onOpenItem,
+                        )
+                    }
+                }
+
+                // A long playlist arrives a batch at a time and this is the tail of
+                // it still coming. Deliberately quiet: the list above is already
+                // readable and playable, and a spinner in the middle of the screen
+                // would say otherwise.
+                if (state.loadingMore) {
+                    item(contentType = "more") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                stringResource(R.string.more_tracks_coming),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1488,12 +1861,21 @@ fun PlaylistScreen(
         LazyScrollBar(
             state = listState,
             startAfter = "track",
+            // From where the rows start: under the header, or under the bar.
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(
-                    top = contentPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding(),
-                ),
+                .align(Alignment.TopEnd)
+                .graphicsLayer { alpha = 1f - full }
+                .layout { measurable, constraints ->
+                    val top = (collapsedPx + collapseRange - collapsed + stretch).roundToInt()
+                    val thumb = measurable.measure(
+                        constraints.copy(
+                            minHeight = 0,
+                            maxHeight = (constraints.maxHeight - top).coerceAtLeast(0),
+                        ),
+                    )
+                    layout(thumb.width, constraints.maxHeight) { thumb.place(0, top) }
+                }
+                .padding(bottom = contentPadding.calculateBottomPadding()),
         )
 
         // The chrome over the picture, outside the page's own ink.
@@ -1508,6 +1890,7 @@ fun PlaylistScreen(
         // phone like the rest of the chrome: a white pane with dark icons.
         androidx.compose.runtime.CompositionLocalProvider(
             dev.lelonio.square.ui.theme.LocalInkOverride provides null,
+            dev.lelonio.square.ui.glass.LocalButtonShade provides buttonShade,
         ) {
 
         // Share and everything else, in one capsule opposite the back button.
@@ -1583,6 +1966,7 @@ fun PlaylistScreen(
             modifier = Modifier
                 .padding(top = contentPadding.calculateTopPadding() + 8.dp, end = 14.dp)
                 .align(Alignment.TopEnd)
+                .offset { IntOffset(0, -(full * buttonLift).roundToInt()) }
                 // Gone by the time the field is a third open, and faded before
                 // that. Out of the layout rather than merely invisible: an
                 // invisible group still takes every touch aimed at the field.
@@ -1664,6 +2048,7 @@ fun PlaylistScreen(
             modifier = Modifier
                 .padding(top = contentPadding.calculateTopPadding() + 8.dp, start = 14.dp)
                 .align(Alignment.TopStart)
+                .offset { IntOffset(0, -(full * buttonLift).roundToInt()) }
                 .size(42.dp),
             contentHeight = 42.dp,
             contentPadding = 0.dp,
@@ -1681,7 +2066,11 @@ fun PlaylistScreen(
         // In the page rather than in a popup of its own: the sort button is up
         // by the header, well clear of the bars that would otherwise be drawn
         // over this, so it can be real glass instead of a dark card.
-        GlassChoiceMenu(
+        // Made the first time it is asked for rather than with the page: shut, it
+        // was still part of the page's first frame.
+        var sortAsked by remember { mutableStateOf(false) }
+        if (sortOpen) sortAsked = true
+        if (sortAsked) GlassChoiceMenu(
             visible = sortOpen,
             anchor = sortAnchor,
             trigger = sortTrigger,
@@ -1816,10 +2205,16 @@ private fun DetailHeader(
     heroHeight: Dp = HERO_HEIGHT,
     /** The page plays as a Spotify Mix; the Play button wears its ring. */
     mixOn: Boolean = false,
+    /** 0 on the page, 1 with the cover large, where more is written under it. */
+    full: () -> Float = { 0f },
+    /** How many songs and how long; empty where there is nothing to say. */
+    facts: String = "",
 ) {
+    val bar = LocalTopBar.current
     val density = LocalDensity.current
     val heroPx = with(density) { heroHeight.roundToPx() }
     val collapsedPx = with(density) { collapsedHeight.roundToPx() }
+    val large by remember { androidx.compose.runtime.derivedStateOf { full() > 0.5f } }
 
     Box(
         Modifier
@@ -1834,16 +2229,25 @@ private fun DetailHeader(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 20.dp)
+                .padding(bottom = HEADER_FOOT)
                 // Gone by the time the header is half closed: below that there
                 // is no room for a cover and a two-line title, and watching them
                 // be squeezed is worse than watching them leave.
-                .graphicsLayer {
-                    alpha = (1f - collapse() * 2f).coerceIn(0f, 1f)
-                    // Faded per drawing rather than through a buffer: a
-                    // buffer is cut to this column, and a round button grown
-                    // under a finger was cut flat along the bottom (#179).
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                // Not faded: it goes up with the page and under the bar, which
+                // shows it blurred like everything else passing there.
+                .onGloballyPositioned {
+                    bar.head.column = it.positionInParent()
+                    bar.head.height = it.size.height
+                    bar.head.past?.floatValue =
+                        (it.positionInParent().y + it.size.height - bar.head.range).coerceAtLeast(0f)
+                }
+                // Past shut the header stays its height, so these go on by
+                // themselves. Inside the measuring above, which is to see them
+                // where they stand.
+                .graphicsLayer { translationY = -bar.head.beyond() }
+                .drawWithContent {
+                    val layer = bar.head.layer
+                    if (layer != null) keepContent(layer) else drawContent()
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1860,7 +2264,11 @@ private fun DetailHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(top = 16.dp)
+                    .gapAbove(16.dp, 2.dp, full)
+                    // Where the letters end, for the bar to come by.
+                    .onGloballyPositioned {
+                        bar.head.titleFoot = it.positionInParent().y + it.size.height
+                    }
                     .pageTitle(
                         MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         ink,
@@ -1928,14 +2336,14 @@ private fun DetailHeader(
             )
 
             Text(
-                text = when {
+                text = listOf(when {
                     isDaylist -> stringResource(R.string.daylist_schedule)
                     isDailyMix -> stringResource(R.string.daily_mix_schedule)
                     isWeekly -> stringResource(R.string.weekly_schedule)
                     ago.isNotEmpty() -> stringResource(R.string.updated_ago, ago)
                     year.isNotEmpty() -> stringResource(kind.label) + " · " + year
                     else -> stringResource(kind.label)
-                },
+                }, if (large) facts else "").filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = ink.copy(alpha = 0.66f),
@@ -1946,7 +2354,7 @@ private fun DetailHeader(
             // which is exactly how the reference lays out a list: a round
             // control either side of one wide button that says what it does.
             Row(
-                Modifier.padding(top = 18.dp),
+                Modifier.gapAbove(18.dp, 12.dp, full),
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2053,7 +2461,8 @@ private fun DetailHeader(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .padding(top = 14.dp, start = 8.dp, end = 8.dp)
+                            .gapAbove(14.dp, 8.dp, full)
+                            .padding(start = 8.dp, end = 8.dp)
                             .graphicsLayer { alpha = arrived.value },
                     )
                 }
@@ -2075,6 +2484,14 @@ private fun DetailHeader(
         )
     }
 }
+
+/** Room above, [page] on the page and [large] with the cover large. */
+private fun Modifier.gapAbove(page: Dp, large: Dp, full: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val gap = androidx.compose.ui.unit.lerp(page, large, full().coerceIn(0f, 1f)).roundToPx()
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height + gap) { placeable.place(0, gap) }
+    }
 
 /**
  * Grows a control out of its own right-hand edge.
@@ -2126,16 +2543,42 @@ private fun CollapsedBar(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bar = LocalTopBar.current
+    val shown = bar.shown.value
+    // In its own time, not the finger's: it comes and goes whole.
+    val arrived by animateFloatAsState(
+        if (shown) 1f else 0f,
+        // Going, it takes its time.
+        tween(
+            if (shown) BAR_FLIGHT_MS else BAR_LEAVE_MS,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "barTitle",
+    )
+    val range = with(LocalDensity.current) { (HERO_HEIGHT - collapsedHeight).toPx() }
     Row(
         modifier
             .fillMaxWidth()
             .height(collapsedHeight)
-            .padding(top = topPadding)
+            // Where it ends up, from the start: the header it sits in is still
+            // closing when it arrives.
+            .graphicsLayer {
+                translationY = -kotlin.math.round(range * (1f - collapse()))
+                alpha = arrived
+            }
+            .then(bar.background)
+            // Play and its neighbours are under it by now, and not to be hit.
+            .then(if (shown) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
+            // The title on the buttons' line, not in the middle of the bar.
+            .padding(top = topPadding + 8.dp, bottom = collapsedHeight - topPadding - BAR_BUTTONS)
             // Wide enough on both sides to clear the glass controls, which stay
             // where they are for the whole of the page rather than handing over
             // to a bar of their own; see below.
             .padding(horizontal = 68.dp)
-            .graphicsLayer { alpha = (collapse() * 2f - 1f).coerceIn(0f, 1f) },
+            .graphicsLayer { translationY = (1f - arrived) * BAR_TITLE_RISE.toPx()
+                val grown = BAR_TITLE_FROM + (1f - BAR_TITLE_FROM) * arrived
+                scaleX = grown
+                scaleY = grown },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The name, and nothing else.
@@ -2181,6 +2624,15 @@ private fun HeroArt(
     heroPx: Int,
     collapsedPx: Int,
     collapse: () -> Float,
+    /** How far the page is pulled past its top, in pixels. */
+    stretch: () -> Float,
+    /** 0 on the page, 1 with the cover large, and how much larger that is. */
+    full: () -> Float,
+    fullScale: () -> Float,
+    /** Where the picture is kept as drawn, for the top bar; see there. */
+    record: androidx.compose.ui.graphics.layer.GraphicsLayer,
+    /** How tall the picture itself is within the header. */
+    artPx: Int,
     /** The picture's own proportions, where the catalogue gave them. */
     imageAspect: Float? = null,
     pending: Boolean = false,
@@ -2188,6 +2640,13 @@ private fun HeroArt(
     // The picture and its fade are the same everywhere the app shows a cover
     // large — here and in the player; see HeroBackdrop. What belongs to this
     // screen alone is the collapse, so that is all that is left here.
+    // Large, the cover stays clear nearly to its foot. In a few steps: the
+    // fade is made again for each.
+    val large by remember {
+        androidx.compose.runtime.derivedStateOf { (full() * FADE_STEPS).roundToInt() / FADE_STEPS.toFloat() }
+    }
+    val softFrom = if (imageAspect != null) 0.58f else 0.44f
+    val softTo = if (imageAspect != null) 1f else 0.96f
     dev.lelonio.square.ui.components.HeroBackdrop(
         artworkUrl = artworkUrl,
         title = name,
@@ -2211,7 +2670,7 @@ private fun HeroArt(
         // number has the photograph half gone by its middle. What is wanted is
         // a picture that reads as a picture and gives way in its last stretch —
         // which is what the player does, and the reference with it.
-        softenFrom = if (imageAspect != null) 0.58f else 0.44f,
+        softenFrom = androidx.compose.ui.util.lerp(softFrom, FULL_SOFTEN_FROM, large),
         // Finished before the edge, not on it: a picture that is one percent
         // still there where it stops has a border, and that border is the line.
         // A long tail. The reference still has the curtain faintly behind its
@@ -2220,10 +2679,43 @@ private fun HeroArt(
         // giving way. Past the picture's own foot the fade has nothing left to
         // thin, so the length has to come from starting it earlier and taking
         // it all the way to the edge.
-        softenTo = if (imageAspect != null) 1f else 0.96f,
+        softenTo = androidx.compose.ui.util.lerp(softTo, 1f, large),
         modifier = Modifier.pageHero()
             .fillMaxWidth()
-            .heroCollapse(heroPx, collapsedPx, collapse),
+            // Grown from the top by as much as the page is pulled.
+            .graphicsLayer {
+                val grown = (1f + stretch() / heroPx) *
+                    androidx.compose.ui.util.lerp(1f, fullScale(), full())
+                scaleX = grown
+                scaleY = grown
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+            }
+            .heroCollapse(heroPx, collapsedPx, collapse)
+            // The picture follows the list at half its pace, the whole way up.
+            .graphicsLayer {
+                translationY = (heroPx - collapsedPx) * collapse() * PARALLAX
+            }
+            // And gives way to the page where it is seen to end: at its own
+            // foot, or where the header cuts it off once it has lagged past.
+            .drawWithContent {
+                drawContent()
+                val drift = (heroPx - collapsedPx) * collapse() * PARALLAX
+                val end = minOf(artPx.toFloat(), heroPx - drift)
+                val fade = FOOT_FADE.toPx()
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(pageColor.copy(alpha = 0f), pageColor),
+                        startY = end - fade,
+                        endY = end,
+                    ),
+                    topLeft = Offset(0f, end - fade),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height - end + fade),
+                )
+            }
+            // Innermost, so it is the picture itself, unmoved and uncut.
+            .drawWithContent {
+                keepContent(record)
+            },
     )
 }
 
@@ -3084,6 +3576,116 @@ private const val TRACK_OUTLINES = 8
 /** What the hero shrinks to: a bar, under the status bar's own inset. */
 private val COLLAPSED_BAR_HEIGHT = 56.dp
 
+/** The round buttons at the top and their inset from the status bar. */
+private val BAR_BUTTON_INSET = 8.dp
+private val BAR_BUTTONS = BAR_BUTTON_INSET + 42.dp
+
+/**
+ * Draws the content by way of [layer], which keeps it to be drawn again.
+ *
+ * With a density of its own inside: these records sit within others (the
+ * page's backdrop, the list's), where Compose's scope ends up asking itself
+ * for its density until the stack runs out. The glass does the same; see
+ * recordLayer.
+ */
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.keepContent(
+    layer: androidx.compose.ui.graphics.layer.GraphicsLayer,
+) {
+    val plain = androidx.compose.ui.unit.Density(this.density, this.fontScale)
+    layer.record {
+        val before = drawContext.density
+        drawContext.density = plain
+        try {
+            this@keepContent.drawContent()
+        } finally {
+            drawContext.density = before
+        }
+    }
+    drawLayer(layer)
+}
+
+/** What the top bar is drawn on, and whether it is to be there. */
+private class TopBar(
+    val background: Modifier,
+    val shown: androidx.compose.runtime.State<Boolean>,
+    val head: HeadKept,
+)
+
+/** The header's title and buttons as drawn, and where they stand in it. */
+private class HeadKept(
+    val layer: androidx.compose.ui.graphics.layer.GraphicsLayer?,
+    /** How far the header closes to be shut. */
+    val range: Float = 0f,
+    /** And how much further it has to go for these to be out. */
+    val past: androidx.compose.runtime.MutableFloatState? = null,
+) {
+    var column by mutableStateOf(Offset.Zero)
+
+    /** The foot of the big title within them; below 0 where there is none. */
+    var titleFoot by mutableFloatStateOf(-1f)
+    var height by mutableIntStateOf(0)
+
+    /** How far past shut the header is now. */
+    var beyond: () -> Float = { 0f }
+
+}
+
+private val LocalTopBar = androidx.compose.runtime.compositionLocalOf {
+    TopBar(Modifier, androidx.compose.runtime.mutableStateOf(false), HeadKept(null))
+}
+
+/** How far the header has closed when the bar and its title come. */
+private const val BAR_ARRIVES = 0.6f
+
+/** How much a glass button in the bar is shaded. */
+private const val BAR_BUTTON_SHADE = 0.32f
+
+
+/** How much nearer the bar the first row comes as the header shuts. */
+private val ROWS_TUCK = 16.dp
+private const val BAR_FLIGHT_MS = 280
+private const val BAR_LEAVE_MS = 450
+/** The title comes up a short way, growing to its size as it does. */
+private val BAR_TITLE_RISE = 10.dp
+private const val BAR_TITLE_FROM = 0.9f
+
+/** The bar's blur: the same whatever the glass is set to. */
+private val BAR_BLUR = 4.dp
+private const val BAR_BLUR_SCALE = 2f
+private const val BAR_DIM_TOP = 0.16f
+private const val BAR_DIM_FOOT = 0.06f
+
+/** How strong what passes under the bar still shows. */
+private const val BAR_CONTENT = 0.45f
+private val BarLine = Color(0x80C7C7CC)
+
+/** The line between two songs. */
+private const val RULE_ALPHA = 0.14f
+
+/** How much of the list's pace the cover keeps behind, and how far it stretches. */
+private const val PARALLAX = 0.45f
+private val STRETCH_LIMIT = 150.dp
+
+/**
+ * How much of that a pull needs for the cover to stay, how far a drag takes it
+ * back, and how much of it must be left for it to stay after one.
+ */
+private const val FULL_AT = 0.45f
+private val FULL_TRAVEL = 300.dp
+private const val FULL_KEEP = 0.85f
+
+/** How much of the screen's height the large cover takes, and where it softens. */
+private const val FULL_COVER = 0.6f
+private const val FULL_SOFTEN_FROM = 0.8f
+private val HEADER_FOOT = 20.dp
+private val FULL_INTO_BARS = 12.dp
+private const val FADE_STEPS = 10
+private val FOOT_FADE = 56.dp
+
+/** How many rows a growing page is given to a frame, and how many before the rest. */
+private const val ROWS_PER_FRAME = 2
+private const val STAGED_ROWS = 10
+
 /**
  * Tall enough for a record and everything written under it.
  *
@@ -3278,7 +3880,7 @@ private fun TrackRow(
                 },
             )
             .graphicsLayer { alpha = dim }
-            .padding(horizontal = 12.dp, vertical = if (numbered) 7.dp else 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (numbered) 5.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The record, not the row number. A list of covers is scanned by
@@ -3563,11 +4165,21 @@ private fun camelotColor(camelot: String): Color {
  * "Auto" where Spotify's own automatic transition applies.
  */
 @Composable
-private fun TransitionTag(transition: dev.lelonio.square.playback.Mixes.Transition?) {
+private fun TransitionTag(
+    transition: dev.lelonio.square.playback.Mixes.Transition?,
+    modifier: Modifier = Modifier,
+) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier
-            .padding(start = ROW_TEXT_INDENT, top = 0.dp, bottom = 4.dp)
+        modifier
+            // Under the covers' middle, between one and the next; a long
+            // label stays on the screen.
+            .layout { measurable, constraints ->
+                val pill = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val left = (MIX_LINK_X.roundToPx() - pill.width / 2).coerceAtLeast(6.dp.roundToPx())
+                layout(constraints.maxWidth, pill.height) { pill.place(left, 0) }
+            }
+            .padding(vertical = MIX_PILL_PAD)
             .clip(ContinuousCapsule)
             .background(ink.copy(alpha = 0.10f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -3595,8 +4207,12 @@ private fun TransitionTag(transition: dev.lelonio.square.playback.Mixes.Transiti
 
 
 
-/** Where a transition sits under its row: in line with the row's text. */
-private val ROW_TEXT_INDENT = 90.dp
+/** The middle of a row's cover: its margin, its padding and half the cover. */
+private val MIX_LINK_X = 53.dp
+
+/** Above and below a transition's pill, and between a cover and its row's edge. */
+private val MIX_PILL_PAD = 2.dp
+private val ROW_COVER_GAP = 8.dp
 
 /**
  * The Play button of a page playing as a mix: the same glass as the round

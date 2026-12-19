@@ -275,16 +275,43 @@ class MainActivity : ComponentActivity() {
         // A Jam link shared to Square ("Share" → Square): the way in that needs
         // no setting changed for Square to open Spotify's links.
         if (intent.action == android.content.Intent.ACTION_SEND) {
-            dev.lelonio.square.data.Jam.tokenIn(intent.getStringExtra(android.content.Intent.EXTRA_TEXT))?.let(::joinJam)
+            val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            dev.lelonio.square.data.Jam.tokenIn(text)?.let(::joinJam)
+            dev.lelonio.square.data.SpotifyCreate.blendTokenIn(text)?.let(::joinBlend)
             return
         }
         if (intent.action != android.content.Intent.ACTION_VIEW) return
+        // A Blend invitation: accepted, which makes the Blend.
+        dev.lelonio.square.data.SpotifyCreate.blendTokenIn(intent.dataString)?.let {
+            joinBlend(it)
+            return
+        }
+        // A playlist shared to add to: this account made a contributor, then
+        // the playlist opened as any shared one.
+        dev.lelonio.square.data.SpotifyCreate.contributorInviteIn(intent.data)?.let { (playlist, token) ->
+            lifecycleScope.launch {
+                val joined = dev.lelonio.square.data.SpotifyCreate.claimContributor(playlist, token)
+                say(if (joined) dev.lelonio.square.R.string.contributor_joined else dev.lelonio.square.R.string.contributor_join_failed)
+            }
+        }
         val uri = dev.lelonio.square.data.SpotifyLink.parse(intent.data) ?: return
         dev.lelonio.square.data.Jam.tokenIn(uri)?.let {
             joinJam(it)
             return
         }
         link = LinkRequest(uri, (link?.n ?: 0) + 1)
+    }
+
+    /** Into the Blend an invitation names, saying how it went. */
+    private fun joinBlend(token: String) {
+        lifecycleScope.launch {
+            val joined = dev.lelonio.square.data.SpotifyCreate.joinBlend(token)
+            say(if (joined) dev.lelonio.square.R.string.blend_joined else dev.lelonio.square.R.string.blend_join_failed)
+        }
+    }
+
+    private fun say(text: Int) {
+        android.widget.Toast.makeText(this, getString(text), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Into the Jam a link names, saying how it went. */

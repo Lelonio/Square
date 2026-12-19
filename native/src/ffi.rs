@@ -1057,6 +1057,23 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSpc
     guard_string(&mut env, "Spclient", || crate::remote::raw(&method?, &path?, body?))
 }
 
+/// An spclient request with a binary body, both ways in base64.
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSpclientBytes(
+    mut env: JNIEnv,
+    _class: JClass,
+    method: JString,
+    path: JString,
+    body: JString,
+    headers: JString,
+) -> jstring {
+    let method = read_string(&mut env, &method);
+    let path = read_string(&mut env, &path);
+    let body = read_string(&mut env, &body);
+    let headers = read_string(&mut env, &headers);
+    guard_string(&mut env, "SpclientBytes", || crate::remote::raw_bytes(&method?, &path?, &body?, &headers?))
+}
+
 /// Every Connect device the account can see, this one included.
 #[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeRemoteDevices(

@@ -1,0 +1,16 @@
+# Spotify features Square waits for, one extended regular expression per line
+# (grep -E, case ignored), each looked for in a new build's binary. A line
+# found that was not in the last build means the feature may have reached
+# Soloist. The build the lines were written against is noted above each.
+#
+# Local files import ("Bring your own music", announced 2026-12-17). Soloist
+# 2.0.0 has only an eligibility check and a restriction for it:
+# byom_eligibility_extension.proto, BYOM_ELIGIBILITY, byom_restriction,
+# enable_byom_playback_restriction, prefetch_byom_eligibility.
+byom_(upload|import|file|track|storage|stream|resolve|manifest)
+byom[a-z_]*(url|uri)
+(import|upload)ed[-_ ]?(local[-_ ]?)?(file|track|audio)
+local[-_]?files?[-_]?(import|upload|cloud|sync_v2|stream)
+spotify:(byom|import|upload|personal|usertrack)
+hm://(byom|local-?files|import)
+/(byom|local-?files|user-?audio)/v[0-9]

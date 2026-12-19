@@ -25,13 +25,14 @@ import dev.lelonio.square.ui.MainViewModel
 import dev.lelonio.square.ui.glass.LiquidButton
 
 /**
- * One-time setup for the Web API.
+ * An application of one's own for the Web API: optional.
  *
- * This screen exists because of a hard constraint rather than a preference:
- * playback must authenticate as librespot's shared client id — no other id is
- * accepted by the access point — and that same id has no Web API quota left,
- * since every librespot-based client on earth spends it. Search therefore needs
- * an application the user owns.
+ * Square reads and changes everything through Spotify's own services with the
+ * session signing in opens; the Web API is where it turns when one of those
+ * fails. That API meters requests per application, and librespot's shared id,
+ * the one the session is, has no quota left, since every librespot-based client
+ * spends it. So the fallback needs an application the user owns, and this is
+ * where it is connected, for whoever wants it.
  */
 @Composable
 internal fun WebApiSetup(
@@ -42,13 +43,20 @@ internal fun WebApiSetup(
 ) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Text(stringResource(R.string.turn_on_search), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.web_api_optional), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Text(
-            stringResource(R.string.web_api_explainer),
+            stringResource(R.string.web_api_fallback_explainer),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),
         )
+        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+        TextButton(
+            onClick = { runCatching { uriHandler.openUri(dev.lelonio.square.ui.onboarding.DASHBOARD_URL) } },
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Text(stringResource(R.string.onboarding_open_dashboard))
+        }
 
         Text(
             stringResource(R.string.redirect_uri_note),

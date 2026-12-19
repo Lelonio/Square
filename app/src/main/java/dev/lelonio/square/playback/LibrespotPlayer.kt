@@ -2143,17 +2143,28 @@ class LibrespotPlayer(
                                 android.os.Bundle().apply {
                                     putBoolean(dev.lelonio.square.data.SmartShuffle.MODE, queue.smartShuffle)
                                     putBoolean(dev.lelonio.square.data.SmartShuffle.RECOMMENDED, track.recommended)
-                                    queue.contextLabel.takeIf { it.isNotEmpty() }?.let {
-                                        putString(EXTRA_CONTEXT_LABEL, it)
-                                    }
-                                    queue.contextUri?.let {
-                                        putString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI, it)
+                                    // Not on a song queued by hand: named after
+                                    // the playlist playing around it, it read as
+                                    // being in that playlist, and was handed to
+                                    // Soloist as part of it.
+                                    if (track.queued) {
+                                        putBoolean(dev.lelonio.square.ui.EXTRA_PLAY_NEXT, true)
+                                    } else {
+                                        queue.contextLabel.takeIf { it.isNotEmpty() }?.let {
+                                            putString(EXTRA_CONTEXT_LABEL, it)
+                                        }
+                                        queue.contextUri?.let {
+                                            putString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI, it)
+                                        }
                                     }
                                     // Kept through a handover to Soloist, so a
                                     // playlist in its own order goes on as that
                                     // playlist there, not as a list of this app's
                                     // that no other device can be moved to.
-                                    putBoolean(dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED, queue.contextIsOrdered)
+                                    putBoolean(
+                                        dev.lelonio.square.ui.EXTRA_CONTEXT_ORDERED,
+                                        queue.contextIsOrdered && !track.queued,
+                                    )
                                     track.artistUri?.let {
                                         putString(dev.lelonio.square.ui.EXTRA_ARTIST_URI, it)
                                     }

@@ -176,6 +176,9 @@ object SoloistRuntime {
             "audio.play_bitrate_non_metered_enumeration" to "$level",
             "audio.play_bitrate_non_metered_migrated" to "true",
             "audio.normalize_v2" to "$normalise",
+            // Spotify's own transitions for a mixed playlist (beats matched,
+            // its effects). Soloist 2.0 reads it from here and has it off.
+            "audio.automix" to "true",
         )
         users.listFiles().orEmpty().map { File(it, "prefs") }.filter { it.isFile }.forEach { prefs ->
             val kept = prefs.readLines().filter { it.isNotBlank() && it.substringBefore('=') !in wanted.keys }

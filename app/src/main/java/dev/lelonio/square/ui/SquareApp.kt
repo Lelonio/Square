@@ -209,7 +209,27 @@ import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.MusicNotes
 
 /** A name being asked for: null playlist means one that does not exist yet. */
-private data class NamingRequest(val playlist: CatalogPlaylist?)
+private data class NamingRequest(
+    val playlist: CatalogPlaylist?,
+    /** For a new one: which of Spotify's kinds; see CreateKind. */
+    val kind: dev.lelonio.square.ui.library.CreateKind = dev.lelonio.square.ui.library.CreateKind.PLAYLIST,
+)
+
+/** Hands [text] to the share sheet. */
+private fun shareText(context: android.content.Context, text: String) {
+    context.startActivity(
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, text),
+            null,
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
+
+private fun toast(context: android.content.Context, text: Int) {
+    android.widget.Toast.makeText(context, context.getString(text), android.widget.Toast.LENGTH_SHORT).show()
+}
 
 /** A track menu waiting to be drawn: what it is about, and where it points. */
 private data class TrackMenuRequest(
@@ -1036,9 +1056,8 @@ fun SquareApp(
     // under the title and the transport bent a colour that was not on screen,
     // and sat on the ambient without ever picking anything up from it.
     val playerBackdrop = rememberLayerBackdrop()
-    LaunchedEffect(ambientArt) {
-        playerBackdrop.invalidateRecording()
-    }
+    // A picture of it for the player's panes while the player travels.
+    dev.lelonio.square.ui.perf.FreezeBackdrop(playerBackdrop, key = ambientArt, progress = { dev.lelonio.square.ui.player.PlayerMorph.progress() }, name = "player")
 
     // Everything the modals cover: the screens, the bars *and* the player. The
     // sheets used to sample `pageBackdrop`, which stops at the navigation host,
@@ -1109,22 +1128,6 @@ fun SquareApp(
     // How far the player is open, 0 to 1. A value rather than a destination:
     // see NowPlayingSheet for why the player stopped being a route.
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
-    val playerTravellingState = remember(expand) {
-        derivedStateOf {
-            expand.value > dev.lelonio.square.ui.player.PILL_UNTIL && expand.value < 0.985f
-        }
-    }
-    val playerTravelling: () -> Boolean = remember(playerTravellingState) {
-        { playerTravellingState.value }
-    }
-    // Stays true all the way to 1f so pageBackdrop and the bottom bar never
-    // unfreeze and re-render at 0.985f right before barsVisible drops at 0.999f.
-    val playerCoveringState = remember(expand) {
-        derivedStateOf { expand.value > dev.lelonio.square.ui.player.PILL_UNTIL }
-    }
-    val playerCovering: () -> Boolean = remember(playerCoveringState) {
-        { playerCoveringState.value }
-    }
     // The player between shut and open is the heaviest thing on screen: on a
     // mid-range phone the screen is held at 60 Hz for it; see FrameRate.
     LaunchedEffect(expand) {
@@ -1579,11 +1582,8 @@ fun SquareApp(
         // on the route and on the open page, because the detail screen swaps its
         // contents without the route changing at all.
         val navFreeze = remember { dev.lelonio.square.ui.glass.NavTransitionFreeze() }
-        val pageMoving = remember(scrollActivity, navFreeze, playerCovering) {
-            { scrollActivity.scrolling || navFreeze.frozen() || playerCovering() || PageMorph.moving() }
-        }
-        val appMorphMoving: () -> Boolean = remember(playerCovering) {
-            { playerCovering() || PageMorph.moving() }
+        val pageMoving = remember(scrollActivity, navFreeze) {
+            { scrollActivity.scrolling || navFreeze.frozen() }
         }
 
         // Who is listening, for the headings of the main tabs; see TabHeader.
@@ -1611,7 +1611,6 @@ fun SquareApp(
             dev.lelonio.square.ui.components.LocalTabAccount provides tabAccount,
             dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides glassConfig,
             dev.lelonio.square.ui.glass.LocalGlassFrozen provides pageMoving,
-            dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides appMorphMoving,
             dev.lelonio.square.ui.components.LocalGlassSheetHost provides sheetHost,
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -1629,6 +1628,9 @@ fun SquareApp(
                 // page as well as the route: the detail screen changes what it
                 // is showing without the route changing at all.
                 LaunchedEffect(route, playlist.uri) { navFreeze.mark() }
+                LaunchedEffect(route) {
+                    if (route != null && route != Routes.PLAYLIST) viewModel.detailLeft()
+                }
 
                 // Which tab the bar shows as the current one.
                 //
@@ -1808,23 +1810,30 @@ fun SquareApp(
                 val barsVisible by remember {
                     derivedStateOf { expand.value < 0.999f }
                 }
-                val pageBackdropFrozen: () -> Boolean = remember(playerCovering) {
-                    { playerCovering() || PageMorph.moving() }
-                }
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(
-                            if (barsVisible) {
-                                Modifier.layerBackdrop(
-                                    pageBackdrop,
-                                    frozen = pageBackdropFrozen,
-                                    replayFrozen = playerCovering,
-                                )
+                        // Kept as one picture while the player opens or shuts
+                        // over it, on a phone whose GPU cannot draw the page
+                        // afresh under the player on every frame: nothing on it
+                        // moves meanwhile, and a buffer of its own is drawn
+                        // again only when something in it does. See FrameRate.
+                        .graphicsLayer {
+                            compositingStrategy = if (
+                                dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                expand.value > 0.001f && expand.value < 0.999f
+                            ) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                             } else {
-                                Modifier
-                            },
-                        ),
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        }
+                        .then(
+                            if (barsVisible) Modifier.layerBackdrop(pageBackdrop)
+                            else Modifier,
+                        )
+                        ,
                 ) {
                     Box(
                         Modifier
@@ -2253,6 +2262,26 @@ fun SquareApp(
                                 onReorderPinnedDone = { viewModel.setReorderingPinned(false) },
                                 canEdit = viewModel.canEditPlaylists,
                                 onCreatePlaylist = { naming = NamingRequest(null) },
+                                createKinds = backend == dev.lelonio.square.backend.BackendId.SPOTIFY,
+                                onCreate = { kind ->
+                                    when (kind) {
+                                        dev.lelonio.square.ui.library.CreateKind.BLEND -> scope.launch {
+                                            val invite = dev.lelonio.square.data.SpotifyCreate.blendInvite()
+                                            if (invite == null) toast(context, R.string.create_link_failed)
+                                            else shareText(context, context.getString(R.string.blend_share_text) + "\n" + invite)
+                                        }
+                                        dev.lelonio.square.ui.library.CreateKind.JAM -> scope.launch {
+                                            if (dev.lelonio.square.playback.soloist.SoloistEngine.deviceId == null) {
+                                                toast(context, R.string.jam_needs_soloist)
+                                            } else if (dev.lelonio.square.data.Jam.start()) {
+                                                dev.lelonio.square.data.Jam.session.value?.let { shareText(context, it.link) }
+                                            } else {
+                                                toast(context, R.string.create_link_failed)
+                                            }
+                                        }
+                                        else -> naming = NamingRequest(null, kind)
+                                    }
+                                },
                                 onPlaylistMenu = {
                                     // Whose it is, from the library's own index;
                                     // unknown is still offered, as before.
@@ -2355,9 +2384,14 @@ fun SquareApp(
                             // depth says which side that is.
                             val pageDepth by viewModel.pageDepth
                                 .collectAsStateWithLifecycle()
+                            // A page on its way out keeps what it was showing:
+                            // another may be opened before it has gone, and it
+                            // turned into that one as it shrank.
+                            val kept = remember { arrayOf(playlist to pageDepth) }
+                            if (currentEntry?.id == navEntry.id) kept[0] = playlist to pageDepth
                             with(PageMorph) { Page(key = navEntry.id) {
                             androidx.compose.animation.AnimatedContent(
-                                targetState = playlist to pageDepth,
+                                targetState = kept[0],
                                 contentKey = { (page, depth) -> page.uri to depth },
                                 transitionSpec = {
                                     val deeper = targetState.second > initialState.second
@@ -2617,17 +2651,17 @@ fun SquareApp(
                     // each of its panes recorded the page again for every frame
                     // of that, to be seen at a fraction of its strength.
                     val barFrozen = dev.lelonio.square.ui.glass.LocalGlassFrozen.current
-                    val barHeld: () -> Boolean = remember(barFrozen, playerCovering) {
-                        // And while a page grows under it, for the same reason.
-                        { playerCovering() || PageMorph.moving() || barFrozen() }
+                    val playerTravelling: () -> Boolean = remember(expand) {
+                        { expand.value > 0.001f && expand.value < 0.999f }
                     }
-                    val barHeldWhileMoving: () -> Boolean = remember(playerCovering) {
-                        { playerCovering() || PageMorph.moving() }
+                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
+                        // And while a page grows under it, for the same reason.
+                        { playerTravelling() || PageMorph.moving() || barFrozen() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
                         dev.lelonio.square.ui.glass.LocalGlassFrozen provides barHeld,
-                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides barHeldWhileMoving,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides playerTravelling,
                     ) {
                     // One pane of glass, given to both the bar and the pill
                     // above it — which is how the reference does it: the tab bar
@@ -3426,15 +3460,7 @@ fun SquareApp(
                               Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop).background(Color(0xFF402020)))
                               return@NowPlayingSheet
                           }
-                          Box(
-                              Modifier
-                                  .fillMaxSize()
-                                  .layerBackdrop(
-                                      playerBackdrop,
-                                      frozen = playerTravelling,
-                                      replayFrozen = playerTravelling,
-                                  ),
-                          ) {
+                          Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
                             // The player's own room, out of the record it is
                             // playing: see AmbientArtworkBackground. The tone
                             // is the catalogue's where it gave one and the
@@ -3516,6 +3542,7 @@ fun SquareApp(
                               // own and, through the config, to the ones the
                               // glass recipe fills. A colour set by hand in the
                               // settings still wins, as it does everywhere.
+                              dev.lelonio.square.ui.glass.LocalInPlayer provides true,
                               dev.lelonio.square.ui.player.LocalPlayerFilm provides
                                   playerFilm.copy(alpha = 0.5f),
                               dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides
@@ -4098,10 +4125,14 @@ fun SquareApp(
                     )
                 }
 
-                naming?.takeIf { it.playlist == null }?.let {
+                naming?.takeIf { it.playlist == null }?.let { request ->
                     val creating by viewModel.creatingPlaylist.collectAsStateWithLifecycle()
                     dev.lelonio.square.ui.components.CreatePlaylistDialog(
-                        title = stringResource(R.string.new_playlist),
+                        title = when (request.kind) {
+                            dev.lelonio.square.ui.library.CreateKind.COLLABORATIVE -> stringResource(R.string.create_collaborative)
+                            dev.lelonio.square.ui.library.CreateKind.MIXED -> stringResource(R.string.create_mixed)
+                            else -> stringResource(R.string.new_playlist)
+                        },
                         confirmLabel = stringResource(R.string.create),
                         describes = viewModel.describesPlaylists,
                         busy = creating.busy,
@@ -4109,6 +4140,19 @@ fun SquareApp(
                         onCreate = { name, description, public, cover ->
                             viewModel.createPlaylist(name, description, public, cover) { created ->
                                 naming = null
+                                when (request.kind) {
+                                    dev.lelonio.square.ui.library.CreateKind.COLLABORATIVE -> scope.launch {
+                                        val link = dev.lelonio.square.data.SpotifyCreate.contributorLink(created.uri)
+                                        if (link == null) toast(context, R.string.create_link_failed)
+                                        else shareText(context, context.getString(R.string.collaborative_share_text, created.name) + "\n" + link)
+                                    }
+                                    dev.lelonio.square.ui.library.CreateKind.MIXED -> scope.launch {
+                                        if (!dev.lelonio.square.data.SpotifyCreate.setMixed(created.uri, true)) {
+                                            toast(context, R.string.create_mix_failed)
+                                        }
+                                    }
+                                    else -> Unit
+                                }
                                 navController.openPlaylist(viewModel, created)
                             }
                         },
@@ -4475,10 +4519,7 @@ fun SquareApp(
                 ) {
                     OnboardingScreen(
                         state = state,
-                        webApi = webApi,
                         onLogIn = viewModel::logIn,
-                        onClientIdChange = viewModel::onWebApiClientIdChange,
-                        onConnectWebApi = { viewModel.connectWebApi() },
                         language = language,
                         onLanguage = setLanguage,
                         onFinish = {
@@ -4750,7 +4791,7 @@ private fun Player.cycleRepeatMode() {
  * user's. The trouble with that is who it leaves behind: an app no store can
  * reach, whose owner never opens the settings, stays on the version it was
  * installed with forever, security fixes and all. So it runs on its own now,
- * with the cost kept small: at most one request every six hours, and one
+ * with the cost kept small: at most one request an hour, and one
  * dialog per release, ever.
  *
  * Everything that can go wrong is silence. The check is not something the user
@@ -4797,6 +4838,12 @@ private fun UpdatePrompt(
             // one shape of this that would be a nuisance.
             prefs.setLastUpdateCheck(now)
             runCatching { updater.check() }
+            // A check that failed found nothing out, so it does not hold the
+            // next one off for the whole interval: one that failed on a train
+            // used to leave a release unannounced for hours (#229).
+            if (updater.state.value is Updater.State.Failed) {
+                prefs.setLastUpdateCheck(now - UPDATE_CHECK_INTERVAL_MS + UPDATE_RETRY_MS)
+            }
         }
     }
 
@@ -4807,7 +4854,13 @@ private fun UpdatePrompt(
     (state as? Updater.State.Available)?.let { found ->
         // Already offered, and turned down. The version is remembered rather
         // than a flag, so the next release is news again.
-        if (found.version != prefs.skippedUpdate()) offered = found
+        if (found.version != prefs.skippedUpdate()) {
+            // A newer release than the one put away is news again in this
+            // session too, not only after the app is next started: a music
+            // app stays open for days, and the sheet stayed hidden (#229).
+            if (offered?.version != found.version) dismissed = false
+            offered = found
+        }
     }
     val available = offered ?: return
 
@@ -4874,8 +4927,18 @@ private fun UpdatePrompt(
     )
 }
 
-/** At most one check every six hours, however often the app is opened. */
-private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+/**
+ * At most one check an hour, however often the app is opened.
+ *
+ * Six hours used to be the gap, and releases come out more often than that:
+ * one published soon after a check went unannounced until the app had been
+ * opened past the gap, so it was found in the settings first (#229). One an
+ * hour is still well inside GitHub's sixty unauthenticated requests an hour.
+ */
+private const val UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000L
+
+/** How soon a check that failed is tried again. */
+private const val UPDATE_RETRY_MS = 15 * 60 * 1000L
 
 private fun savedPlaybackSeed(context: android.content.Context): PlaybackState? {
     val saved = dev.lelonio.square.data.PlaybackStore(context).load() ?: return null

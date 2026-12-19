@@ -30,18 +30,16 @@ import dev.lelonio.square.ui.glass.backdrop.internal.recordLayer
  */
 fun Modifier.layerBackdrop(
     backdrop: LayerBackdrop,
-    frozen: () -> Boolean = { false },
-    replayFrozen: () -> Boolean = { false },
-): Modifier = this then LayerBackdropElement(backdrop, frozen, replayFrozen)
+    frozen: () -> Boolean = { false }
+): Modifier = this then LayerBackdropElement(backdrop, frozen)
 
 private class LayerBackdropElement(
     val backdrop: LayerBackdrop,
-    val frozen: () -> Boolean,
-    val replayFrozen: () -> Boolean,
+    val frozen: () -> Boolean
 ) : ModifierNodeElement<LayerBackdropNode>() {
 
     override fun create(): LayerBackdropNode {
-        return LayerBackdropNode(backdrop, frozen, replayFrozen)
+        return LayerBackdropNode(backdrop, frozen)
     }
 
     override fun update(node: LayerBackdropNode) {
@@ -50,7 +48,6 @@ private class LayerBackdropElement(
             node.backdrop = backdrop
         }
         node.frozen = frozen
-        node.replayFrozen = replayFrozen
         node.invalidateDraw()
     }
 
@@ -65,23 +62,18 @@ private class LayerBackdropElement(
 
         if (backdrop != other.backdrop) return false
         if (frozen != other.frozen) return false
-        if (replayFrozen != other.replayFrozen) return false
 
         return true
     }
 
     override fun hashCode(): Int {
-        var result = backdrop.hashCode()
-        result = 31 * result + frozen.hashCode()
-        result = 31 * result + replayFrozen.hashCode()
-        return result
+        return 31 * backdrop.hashCode() + frozen.hashCode()
     }
 }
 
 private class LayerBackdropNode(
     var backdrop: LayerBackdrop,
-    var frozen: () -> Boolean,
-    var replayFrozen: () -> Boolean,
+    var frozen: () -> Boolean
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     override fun ContentDrawScope.draw() {
@@ -111,11 +103,7 @@ private class LayerBackdropNode(
         // cannot, so it re-issues the whole subtree every frame. Skipping the version
         // bump is what keeps the glass surfaces on their existing captures.
         if (frozen() && backdrop.hasRecording) {
-            if (replayFrozen()) {
-                drawLayer(backdrop.graphicsLayer)
-            } else {
-                backdrop.onDraw(this@draw)
-            }
+            backdrop.onDraw(this@draw)
             return
         }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }

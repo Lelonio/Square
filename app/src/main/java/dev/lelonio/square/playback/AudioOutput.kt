@@ -777,7 +777,14 @@ class AudioOutput {
     /** Nothing the listener set changes the sound: no curve, no karaoke, no stretch, no room. */
     private fun effectsNeutral(): Boolean =
         AudioEffects.vocalAmount() == 0f && AudioEffects.eightD.value == 0f && speed == 1f && pitch == 1f &&
-            !equalizer.isActive && reverbAmount == 0f
+            !equalizer.isActive && reverbAmount == 0f &&
+            // Not while the separator still holds music after the karaoke or
+            // the a cappella is turned off: only [write] plays it out and lets
+            // the separator go. Lossless straight away, Soloist's music skipped
+            // the seconds held, and the separator, never let go, went on
+            // counting them in the delay, so the lyrics ran that far behind
+            // the song from then on (#339).
+            stems == null
 
     /**
      * Interleaved little-endian 32-bit float, as Soloist decodes lossless

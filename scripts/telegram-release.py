@@ -1,5 +1,6 @@
 """Send a published Square release to its announcement channel and forum topic."""
 import json
+import time
 import os
 import re
 from pathlib import Path
@@ -151,14 +152,20 @@ def telegram(token, method, fields, file=None):
         content_type = f"multipart/form-data; boundary={boundary}"
     req = request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data,
                           headers={"Content-Type": content_type})
-    try:
-        with request.urlopen(req, timeout=120) as response:
-            result = json.load(response)
-    except error.HTTPError as exc:
-        # Never print request URLs: they contain the bot credential.
-        raise RuntimeError(f"Telegram {method} failed (HTTP {exc.code}). Check bot permissions and destination settings.") from None
-    except error.URLError:
-        raise RuntimeError(f"Telegram {method} could not connect.") from None
+    # An APK is tens of megabytes: two minutes were not always enough to send
+    # one, and a connection that drops is tried again before giving up.
+    for attempt in range(3):
+        try:
+            with request.urlopen(req, timeout=600) as response:
+                result = json.load(response)
+            break
+        except error.HTTPError as exc:
+            # Never print request URLs: they contain the bot credential.
+            raise RuntimeError(f"Telegram {method} failed (HTTP {exc.code}). Check bot permissions and destination settings.") from None
+        except (error.URLError, TimeoutError):
+            if attempt == 2:
+                raise RuntimeError(f"Telegram {method} could not connect.") from None
+            time.sleep(15 * (attempt + 1))
     if not result.get("ok"):
         raise RuntimeError(f"Telegram {method} was not accepted.")
     return result["result"]
@@ -183,6 +190,12 @@ def main():
         if not beta_thread:
             raise ValueError("Set the TELEGRAM_BETA_THREAD_ID repository variable to announce a beta")
         destinations = [{"chat_id": group, "message_thread_id": int(beta_thread)}]
+    # A run that stopped halfway, finished where it had not reached.
+    only = {c.strip() for c in os.environ.get("TELEGRAM_ONLY", "").split(",") if c.strip()}
+    if only:
+        destinations = [d for d in destinations if str(d["chat_id"]) in only]
+        if not destinations:
+            raise ValueError("TELEGRAM_ONLY names none of the destinations")
     if os.environ.get("DRY_RUN", "false").lower() == "true":
         print(json.dumps({"destinations": destinations, "notes": notes,
                           "apks": [a["name"] for a, _ in assets]}, indent=2, ensure_ascii=False))
@@ -211,8 +224,11 @@ def main():
             if path.stat().st_size != asset["size"]:
                 raise ValueError(f"Incomplete download: {asset['name']}")
             files.append((path, label))
+        # Where the notes went already, on a run that stopped halfway: those
+        # destinations get the APKs alone.
+        noted = {c.strip() for c in os.environ.get("TELEGRAM_NOTES_SENT", "").split(",") if c.strip()}
         for destination in destinations:
-            for message in notes:
+            for message in ([] if str(destination["chat_id"]) in noted else notes):
                 sent = telegram(token, "sendMessage", {**destination, **message,
                          "link_preview_options": {"is_disabled": True}})
                 print(f"Notes message ID for {destination['chat_id']}: {sent['message_id']}")

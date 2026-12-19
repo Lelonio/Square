@@ -119,7 +119,9 @@ fun GlassPullDownButton(
                 onOpen()
             },
             backdrop = backdrop,
-            ownGlass = trigger != null,
+            // Its own only while its menu is out, which hides it: closed, it
+            // is one of the group's, and melts into the controls beside it.
+            ownGlass = trigger?.morph != null,
             modifier = sizeModifier
                 .then(if (trigger != null) Modifier.glassMenuTrigger(trigger) else Modifier)
                 .onGloballyPositioned { latestBounds[0] = it.boundsInRoot().toIntRect() }
@@ -167,6 +169,10 @@ fun GlassMenuItem(
     selected: Boolean = false,
     enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+    /** A line under the title saying what the choice does. */
+    subtitle: String? = null,
+    /** The icon larger, in a disc of its own, for a menu of things to make. */
+    iconInDisc: Boolean = false,
 ) {
     val morph = LocalChoiceRowMorph.current
     Box(
@@ -186,7 +192,22 @@ fun GlassMenuItem(
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
+            if (icon != null && iconInDisc) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .background(GlassInk.copy(alpha = 0.12f), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = GlassInk.copy(alpha = if (enabled) 1f else 0.5f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+            } else if (icon != null) {
                 Icon(
                     icon,
                     contentDescription = null,
@@ -204,6 +225,16 @@ fun GlassMenuItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        color = GlassInk.copy(alpha = 0.6f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             when {
                 trailing != null -> trailing()

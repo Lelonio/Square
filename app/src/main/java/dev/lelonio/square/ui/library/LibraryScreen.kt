@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,6 +159,13 @@ fun LibraryScreen(
     /** False when the source cannot be written to; see MusicBackend. */
     canEdit: Boolean = false,
     onCreatePlaylist: () -> Unit = {},
+    /**
+     * Whether the plus opens Spotify's "Create" choices (a playlist, one to
+     * make with others, a mixed one, a Blend, a Jam) rather than making a
+     * playlist straight away.
+     */
+    createKinds: Boolean = false,
+    onCreate: (CreateKind) -> Unit = {},
     /** Long press: rename and delete live in a sheet, like a track's actions. */
     onPlaylistMenu: (CatalogPlaylist) -> Unit = {},
     /** The artists the account follows; empty leaves the shelf out entirely. */
@@ -245,8 +253,25 @@ fun LibraryScreen(
                 order = it
                 view.order = it.key
             }
+            // Made again as a page shrinks away over it, the library fills in a
+            // few entries to a frame: all of them at once was one long frame
+            // just as the page set off back. The one it is shrinking into is
+            // there from the first. A mid-range phone makes it in one go.
+            val stagger = remember {
+                androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                    Stagger(
+                        staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                            dev.lelonio.square.ui.PageMorph.shrinking(),
+                        first = dev.lelonio.square.ui.PageMorph.returningTo,
+                    )
+                }
+            }
+            androidx.compose.runtime.LaunchedEffect(stagger) { stagger.run() }
             var sortAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
             val sortTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
+            var createOpen by remember { mutableStateOf(false) }
+            var createAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+            val createTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
 
             val artistItems = remember(artists) {
                 artists.map { artist ->
@@ -400,6 +425,21 @@ fun LibraryScreen(
                         sort = { sortButton(Modifier.padding(end = 20.dp)) },
                         canEdit = canEdit,
                         onCreatePlaylist = onCreatePlaylist,
+                        create = if (createKinds) ({
+                            // Spotify's "Create" menu, out of the plus as the
+                            // sort's grows out of its disc.
+                            dev.lelonio.square.ui.components.GlassPullDownButton(
+                                icon = PhosphorIcons.Regular.Plus,
+                                semanticLabel = stringResource(R.string.create),
+                                onOpen = { createOpen = true },
+                                onAnchor = { createAnchor = it },
+                                backdrop = backdrop,
+                                trigger = createTrigger,
+                                ink = Ink,
+                                buttonSize = 42.dp,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }) else null,
                         onOpenRecap = if (listeningEvents != null) ({ recapOpen = true }) else null,
                     )
                 }
@@ -481,16 +521,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                GridTile(
-                                    playlist,
-                                    pinned = playlist.uri in pinned,
-                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                    onLongClick = if (canEdit) {
-                                        { onPlaylistMenu(playlist) }
-                                    } else {
-                                        null
-                                    },
-                                )
+                                Staged(
+                                    stagger,
+                                    first = stagger.first != null && playlist.artworkUrl == stagger.first,
+                                    bare = { BareGridTile(playlist, playlist.uri in pinned) },
+                                ) {
+                                    GridTile(
+                                        playlist,
+                                        pinned = playlist.uri in pinned,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = if (canEdit) {
+                                            { onPlaylistMenu(playlist) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -554,16 +600,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                ListRow(
-                                    playlist,
-                                    pinned = playlist.uri in pinned,
-                                    onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
-                                    onLongClick = if (canEdit) {
-                                        { onPlaylistMenu(playlist) }
-                                    } else {
-                                        null
-                                    },
-                                )
+                                Staged(
+                                    stagger,
+                                    first = stagger.first != null && playlist.artworkUrl == stagger.first,
+                                    bare = { BareListRow(playlist, playlist.uri in pinned) },
+                                ) {
+                                    ListRow(
+                                        playlist,
+                                        pinned = playlist.uri in pinned,
+                                        onClick = { open(playlist, artists, onOpenPlaylist, onOpenArtist) },
+                                        onLongClick = if (canEdit) {
+                                            { onPlaylistMenu(playlist) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -575,7 +627,10 @@ fun LibraryScreen(
             // The same one the track sort on a playlist page opens, for the
             // same reason — a menu that arrives from another design system is
             // the one surface on screen that says so.
-            GlassChoiceMenu(
+            // Made the first time it is asked for, as a page's is.
+            var sortAsked by remember { mutableStateOf(false) }
+            if (sortOpen) sortAsked = true
+            if (sortAsked) GlassChoiceMenu(
                 visible = sortOpen,
                 anchor = sortAnchor,
                 backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
@@ -607,6 +662,30 @@ fun LibraryScreen(
                         view.descending = descending
                     },
                 )
+            }
+
+            var createAsked by remember { mutableStateOf(false) }
+            if (createOpen) createAsked = true
+            if (createAsked) GlassChoiceMenu(
+                visible = createOpen,
+                anchor = createAnchor,
+                backdrop = rememberCombinedBackdrop(backdrop, listBackdrop),
+                onDismiss = { createOpen = false },
+                trigger = createTrigger,
+                width = 300.dp,
+            ) {
+                CreateKind.entries.forEach { kind ->
+                    dev.lelonio.square.ui.components.GlassMenuItem(
+                        stringResource(kind.label),
+                        icon = kind.icon,
+                        subtitle = stringResource(kind.note),
+                        iconInDisc = true,
+                        onClick = {
+                            createOpen = false
+                            onCreate(kind)
+                        },
+                    )
+                }
             }
 
             // Done with the pins' handles, above the bars at the bottom.
@@ -674,6 +753,8 @@ private fun Header(
     sort: @Composable () -> Unit,
     canEdit: Boolean,
     onCreatePlaylist: () -> Unit,
+    /** In place of the plain plus: the button that opens Spotify's "Create" choices. */
+    create: (@Composable () -> Unit)? = null,
     onOpenRecap: (() -> Unit)? = null,
 ) {
     Column(
@@ -732,7 +813,9 @@ private fun Header(
                     // Only where a playlist can actually be made: on a source with no
                     // account signed in, a plus that always failed would be worse than
                     // no plus at all.
-                    if (canEdit) {
+                    if (canEdit && create != null) {
+                        create()
+                    } else if (canEdit) {
                         LiquidButton(
                             onClick = onCreatePlaylist,
                             backdrop = backdrop,
@@ -952,6 +1035,81 @@ private fun ListRow(
     }
 }
 
+/** Which entries are made yet, on a library coming back from a page. */
+private class Stagger(staged: Boolean, /** The picture being shrunk into. */ val first: String?) {
+    var ready by mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
+        private set
+    private var next = 0
+
+    /** An entry's place in the queue; past it, there is nothing to wait for. */
+    fun turn(): Int = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+        if (ready == Int.MAX_VALUE) -1 else next++
+    }
+
+    suspend fun run() {
+        if (ready == Int.MAX_VALUE) return
+        while (ready < STAGED_ENTRIES) {
+            androidx.compose.runtime.withFrameNanos { }
+            ready += ENTRIES_PER_FRAME
+        }
+        ready = Int.MAX_VALUE
+    }
+}
+
+private const val ENTRIES_PER_FRAME = 2
+private const val STAGED_ENTRIES = 12
+
+/** [content] once its turn has come, and [bare] in its place until then. */
+@Composable
+private fun Staged(
+    stagger: Stagger,
+    first: Boolean,
+    bare: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val turn = remember { stagger.turn() }
+    val due by remember(first) {
+        androidx.compose.runtime.derivedStateOf { first || turn < stagger.ready }
+    }
+    if (due) content() else bare()
+}
+
+/** A tile without its cover: the same size, so nothing moves when it comes. */
+@Composable
+private fun BareGridTile(playlist: CatalogPlaylist, pinned: Boolean) {
+    Column {
+        Spacer(Modifier.fillMaxWidth().aspectRatio(1f))
+        Row(
+            Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (pinned) PinMark(Modifier.padding(end = 6.dp))
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A row without its cover; see [BareGridTile]. */
+@Composable
+private fun BareListRow(playlist: CatalogPlaylist, pinned: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(52.dp))
+        Text(
+            playlist.name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp).weight(1f),
+        )
+        if (pinned) PinMark()
+    }
+}
+
 /** The quiet mark on a pinned row. Small: the position is the message. */
 @Composable
 private fun PinMark(modifier: Modifier = Modifier) {
@@ -1137,3 +1295,16 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.bring(ke
 
 /** Far enough for any library, and an end where the item is not in it. */
 private const val MAX_STEPS = 120
+
+/** What Spotify's "Create" menu makes, in its order. */
+enum class CreateKind(
+    val label: Int,
+    val note: Int,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+) {
+    PLAYLIST(R.string.create_playlist, R.string.create_playlist_note, dev.lelonio.square.ui.icons.CreateIcons.Playlist),
+    COLLABORATIVE(R.string.create_collaborative, R.string.create_collaborative_note, dev.lelonio.square.ui.icons.CreateIcons.Collaborative),
+    MIXED(R.string.create_mixed, R.string.create_mixed_note, dev.lelonio.square.ui.icons.CreateIcons.Mixed),
+    BLEND(R.string.create_blend, R.string.create_blend_note, dev.lelonio.square.ui.icons.CreateIcons.Blend),
+    JAM(R.string.create_jam, R.string.create_jam_note, dev.lelonio.square.ui.icons.CreateIcons.Jam),
+}

@@ -20,6 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -37,6 +40,13 @@ private val THUMB_HELD = 36.dp
 
 /** The height the bar takes in the column, the touch target's. */
 private val BAR_ROOM = 28.dp
+
+/** How near a chorus mark a finger has to be to be taken to it. */
+private val SNAP_REACH = 18.dp
+
+/** The chorus marks: how far under the bar's middle, and how big. */
+private val MARK_BELOW = 9.dp
+private val MARK_RADIUS = 1.8.dp
 
 /** How long the thumb waits at a seek's target for playback to reach it. */
 private const val SETTLE_MS = 2_000L
@@ -77,7 +87,42 @@ fun GlassProgressBar(
      * otherwise say where the song is rather than where it is being taken.
      */
     onScrub: (Long?) -> Unit = {},
+    /**
+     * Places in the song worth landing on, in milliseconds: where its chorus
+     * starts (see Chorus). Drawn as dots under the bar, and a drag let go
+     * close to one lands on it.
+     */
+    marks: List<Long> = emptyList(),
 ) {
+    val fractions = remember(marks, durationMs) {
+        if (durationMs <= 0) emptyList()
+        else marks.map { it.toFloat() / durationMs }.filter { it in 0f..1f }
+    }
+    // A finger within SNAP_REACH of a mark is taken to it: a tap on a dot
+    // lands on it, and a drag is pulled onto one as it passes, with a tick.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var barWidth by remember { mutableStateOf(0) }
+    var heldOn by remember { mutableStateOf<Float?>(null) }
+    val snap: (Float) -> Float = { at ->
+        val reach = if (barWidth > 0) with(density) { SNAP_REACH.toPx() } / barWidth else 0f
+        val near = fractions.minByOrNull { abs(it - at) }?.takeIf { abs(it - at) < reach }
+        if (near != null && near != heldOn) {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+        }
+        heldOn = near
+        near ?: at
+    }
+    val dots = Modifier.onSizeChanged { barWidth = it.width }.drawBehind {
+        if (fractions.isEmpty()) return@drawBehind
+        val y = size.height / 2f + MARK_BELOW.toPx()
+        val radius = MARK_RADIUS.toPx()
+        // Where the thumb stands for that value: the slider's track is the
+        // whole width.
+        for (f in fractions) {
+            drawCircle(trackColor.copy(alpha = 0.9f), radius, Offset(size.width * f, y))
+        }
+    }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     var width by remember { mutableStateOf(1f) }
     val latestOnScrub by rememberUpdatedState(onScrub)
@@ -109,10 +154,11 @@ fun GlassProgressBar(
             value = { scrubbing ?: progressOf(positionMs.value, durationMs) },
             onValueChange = {
                 settling = null
-                scrubbing = it
+                scrubbing = snap(it)
             },
             onValueChangeFinished = {
                 val target = scrubbing
+                heldOn = null
                 if (target != null && durationMs > 0) {
                     onSeek((target * durationMs).toLong())
                     settling = target
@@ -133,7 +179,7 @@ fun GlassProgressBar(
             // edge was cut off and it came out flattened underneath; but
             // taking the old bar's 28dp in the column, so nothing around it
             // moves.
-            modifier = modifier.layout { measurable, constraints ->
+            modifier = modifier.then(dots).layout { measurable, constraints ->
                 val tall = THUMB_HELD.roundToPx()
                 val placeable = measurable.measure(
                     constraints.copy(minHeight = tall, maxHeight = tall),
@@ -151,6 +197,7 @@ fun GlassProgressBar(
 
     Box(
         modifier
+            .then(dots)
             .fillMaxWidth()
             // The touch target is taller than the bar. A 6dp-high capsule is
             // accurate to look at and almost impossible to grab.
@@ -170,7 +217,7 @@ fun GlassProgressBar(
                         scrubbing = (offset.x / size.width).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
-                        scrubbing?.let { onSeek((it * durationMs).toLong()) }
+                        scrubbing?.let { onSeek((snap(it) * durationMs).toLong()) }
                         scrubbing = null
                     },
                     onDragCancel = { scrubbing = null },

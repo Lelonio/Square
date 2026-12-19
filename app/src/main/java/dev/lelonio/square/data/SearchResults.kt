@@ -8,7 +8,19 @@ data class SearchItem(
     val artworkUrl: String?,
 )
 
+/** One of the best matches of all: a song or episode to play, or a page to open. */
+data class SearchHit(
+    val track: CatalogTrack? = null,
+    val item: SearchItem? = null,
+    /** An artist's picture is drawn round. */
+    val round: Boolean = false,
+) {
+    val uri: String get() = track?.uri ?: item?.uri.orEmpty()
+}
+
 data class SearchResults(
+    /** The best matches across every kind, in Spotify's own order. */
+    val top: List<SearchHit> = emptyList(),
     val tracks: List<CatalogTrack> = emptyList(),
     val artists: List<SearchItem> = emptyList(),
     val albums: List<SearchItem> = emptyList(),
@@ -47,6 +59,8 @@ data class SearchResults(
         val heldAlbums = albums.mapTo(mutableSetOf()) { it.uri }
         val heldLists = playlists.mapTo(mutableSetOf()) { it.uri }
         return SearchResults(
+            // The best matches belong to the first page only.
+            top = top,
             tracks = tracks + page.tracks.filter { it.uri !in heldTracks },
             artists = artists + page.artists.filter { it.uri !in heldArtists },
             albums = albums + page.albums.filter { it.uri !in heldAlbums },

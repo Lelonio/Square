@@ -332,6 +332,43 @@ pub fn raw(method: &str, path: &str, body: String) -> engine::EngineResult<Strin
         .map_err(|e| format!("request failed: {e}"))
 }
 
+/// Any spclient request with a binary body, both ways in base64, and extra
+/// headers as "Name: value" lines.
+pub fn raw_bytes(method: &str, path: &str, body_b64: &str, headers: &str) -> engine::EngineResult<String> {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let handle = engine::runtime_handle()?;
+    let session = engine::with_session(|session| session.clone())?;
+    let method = http::Method::from_bytes(method.as_bytes()).map_err(|e| format!("bad method: {e}"))?;
+    let path = path.to_string();
+    let body = if body_b64.is_empty() { None } else { Some(b64.decode(body_b64.trim()).map_err(|e| format!("bad body: {e}"))?) };
+    let mut map = http::HeaderMap::new();
+    for line in headers.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            let name = http::HeaderName::from_bytes(k.trim().as_bytes()).map_err(|e| format!("bad header: {e}"))?;
+            let value = http::HeaderValue::from_str(v.trim()).map_err(|e| format!("bad header: {e}"))?;
+            map.insert(name, value);
+        }
+    }
+    let headers = if map.is_empty() { None } else { Some(map) };
+    // Spotify's gRPC services take the path exactly as given: the metrics
+    // and salt added to every other request make it "not found".
+    let options = if path.starts_with("/playback-settings/") {
+        librespot_core::spclient::RequestOptions::plain()
+    } else {
+        Default::default()
+    };
+    handle
+        .block_on(async move {
+            session
+                .spclient()
+                .request_with_options(&method, &path, headers, body.as_deref(), &options)
+                .await
+        })
+        .map(|bytes| b64.encode(&bytes))
+        .map_err(|e| format!("request failed: {e}"))
+}
+
 /// Sets another device's volume, which is a different endpoint from the rest.
 pub fn set_volume(device_id: &str, volume: u16) -> engine::EngineResult<()> {
     if device_id.is_empty() {

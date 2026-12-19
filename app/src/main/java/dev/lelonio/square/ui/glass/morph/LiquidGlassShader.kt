@@ -158,6 +158,7 @@ uniform float uTouchIntensity;
 uniform float3 uRimConfig;
 uniform float uLensModel;
 uniform float uBodyShade;
+uniform float uClear;
 // x: frostOpacity (0 = no frost), y: frostClamp, z: ghost blur sigma in
 // physical px, w: blurWeight. Under a frost the backdrop this pass reads
 // holds the frost's cloud on odd rows inside the shapes and the sharp
@@ -606,6 +607,57 @@ half4 main(float2 fragCoord) {
         hairline *= 1.0 - step(0.999, normalizedHeight);
         float2 outward = normalXY / max(length(normalXY), 1e-4) * (2.5 * dprScale);
         displacement = mix(displacement, outward, hairline);
+    }
+
+    // Clear glass: nothing is read from behind. Its film, light and line are
+    // laid over whatever is there, with the same figures as below.
+    if (uClear > 0.5) {
+        float4 film = uGlassColor;
+        float3 over = film.rgb * film.a;
+        float cover = film.a;
+
+        float2 n2 = normalXY / max(length(normalXY), 1e-4);
+        float scale = clamp(40.0 * dprScale / max(uThickness, 1.0), 1.0, 4.0);
+        float edge = uThickness < 0.01 ? 0.0
+            : 1.0 - sstep(0.0, mix(0.8, 0.5, 1.0 / scale), normalizedHeight);
+        float lit = max(0.0, dot(n2, uLightDirection));
+        float back = max(0.0, dot(n2, -uLightDirection));
+        float influence = lit + back * 0.8;
+        float raw = (influence * sqrt(influence) * uLightIntensity * 3.0
+            + uAmbientStrength * 0.5) * edge * scale * 0.8;
+        float glint = raw / (1.0 + raw);
+
+        if (uTouchIntensity > 0.001) {
+            float2 toFrag = fragCoord - uTouchPosition;
+            float dist = length(toFrag);
+            float radius = max(70.0 * max(1.0, uEdgeConfig.z * 3.0), uSize.y * 1.5);
+            float near = sstep(radius, 0.0, dist);
+            if (near > 0.001 && dist > 1.0) {
+                float d = max(0.0, dot(n2, toFrag / dist));
+                float d2 = d * d;
+                float t = d2 * d2 * d2 * near * uTouchIntensity * uLightIntensity * 2.5;
+                glint += t / (1.0 + t) * edge * (1.0 - glint);
+            }
+        }
+
+        float window = 0.75 * max(0.1, uEdgeConfig.z);
+        float ring = (1.0 - sstep(uEdgeConfig.x - window, uEdgeConfig.x + window, rimDist))
+            * step(0.001, uEdgeConfig.x);
+        float white = glint + (1.0 - normalZ) * edge * 0.12 * uEdgeConfig.y + ring * 0.45;
+
+        if (uRimConfig.y > 0.001 && rimDist < 30.0 * dprScale) {
+            float lobe = lit * lit * lit + 0.85 * back * back * back;
+            float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
+            white += uRimConfig.y * lobe * (0.175 * exp(-inset / 1.5) + 0.035 * exp(-inset / 8.0))
+                * (1.0 - hairline);
+        }
+        white = clamp(white, 0.0, 1.0);
+        over = over * (1.0 - white) + float3(white);
+        cover = cover * (1.0 - white) + white;
+
+        float matte = geometryData.a;
+        float total = matte * cover + shadowAlpha * (1.0 - matte * cover);
+        return half4(half3(over * matte * uOpacity), half(total * uOpacity));
     }
 
     if (uPinchStrength > 0.001) {

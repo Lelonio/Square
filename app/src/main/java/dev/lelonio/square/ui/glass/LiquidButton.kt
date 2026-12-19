@@ -134,10 +134,15 @@ fun LiquidButton(
     // component and wrong in an app where the bottom bar is the reference: next
     // to it these buttons read as a thinner, harder glass.
     val configured = LocalGlassEffectConfig.current
+    val shade = LocalButtonShade.current
     val config = if (flat) configured.copy(style = GlassStyle.TRANSPARENT) else configured
     // The shared film is drawn first; these are only what this particular
     // control adds to it, then the ambient lift.
     val drawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+        // Read while drawing, so it can come and go without the button being
+        // made again or its glass recorded again.
+        val shaded = shade()
+        if (shaded > 0f) drawRect(Color.Black.copy(alpha = shaded))
         if (tint.isSpecified) {
             drawRect(tint, blendMode = BlendMode.Hue)
             drawRect(tint.copy(alpha = 0.75f))
@@ -173,7 +178,8 @@ fun LiquidButton(
     // Upstream's LiquidGlassBlendGroup: inside one, the group draws this
     // button's glass together with its neighbours', so they melt into one
     // another as they meet, and the button draws only what sits on it.
-    val group = if (flat || ownGlass) null else LocalGlassBlendGroup.current
+    val apart = keepsOwnGlass()
+    val group = if (flat || ownGlass || apart) null else LocalGlassBlendGroup.current
     val member = remember(press, isInteractive) { GlassGroupMember(if (isInteractive) press else null) }
     if (group != null) {
         androidx.compose.runtime.DisposableEffect(group, member) {
@@ -214,11 +220,11 @@ fun LiquidButton(
                 if (grouped) {
                     Modifier
                         .onGloballyPositioned {
+                            member.coordinates = it
                             member.cornerRadiusPx = shape.topStart.toPx(
                                 androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
                                 density,
                             )
-                            member.updateCoordinates(it, group.surface)
                         }
                         .graphicsLayer {
                             if (isInteractive) press.applyTo(this)
@@ -267,3 +273,6 @@ fun LiquidButton(
         content = content
     )
 }
+
+/** How dark the buttons under it are to be drawn, 0 for as they are. */
+val LocalButtonShade = androidx.compose.runtime.compositionLocalOf<() -> Float> { { 0f } }

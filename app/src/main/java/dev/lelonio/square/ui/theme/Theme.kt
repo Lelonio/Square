@@ -11,8 +11,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -69,7 +69,7 @@ fun SquareTheme(
     /** Dominant colour of the current artwork, or null before anything plays. */
     seed: Color? = null,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    /** Whether accent shifts interpolate over 600ms. Disabled on detail pages to avoid recomposing mid-morph. */
+    /** Whether the accent slides to a new one; off on detail pages, which would recompose mid-morph. */
     animate: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -137,7 +137,7 @@ fun SquareTheme(
     // for the system's own theme and disappear against ours.
     val view = LocalView.current
     if (!view.isInEditMode) {
-        LaunchedEffect(view, darkTheme) {
+        SideEffect {
             val window = (view.context as android.app.Activity).window
             // Dark icons over a light page and light ones over a dark page:
             // the bars sit over the artwork's own colour, which is taken in
