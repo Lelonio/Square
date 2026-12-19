@@ -1016,7 +1016,17 @@ class SoloistPlayer(
                 // before the play, from what plays now: the queue set again
                 // after it had Soloist build the context's songs anew, in the
                 // playlist's own order rather than the one asked for.
-                SoloistEngine.dropOwnLeftovers(null)
+                // Soloist not yet the account's player (just started, or
+                // another device playing): its queue, kept by the account,
+                // cannot be read, and what a list of Square's own left in it
+                // came ahead of the playlist. Spotify's app is the player
+                // already when a song is picked there; Soloist is made it
+                // first. Taken out after the play instead, the queue sent
+                // back had Soloist rebuild the context in the playlist's own
+                // order, not the one the page shows.
+                if (!SoloistEngine.dropOwnLeftovers(null) && SoloistEngine.activate()) {
+                    SoloistEngine.dropOwnLeftovers(null)
+                }
                 val sent = SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused, sorting)
                 if (sent && paused) seekWhilePaused(position)
             } else {
@@ -1515,6 +1525,14 @@ class SoloistPlayer(
         SoloistEngine.smartWanted = wantSmart
         if (!wantSmart && !state.smartShuffle) {
             handleSetShuffleModeEnabled(shuffle)
+            return
+        }
+        // A context of Spotify's: one `set_options`, as Spotify's app sends
+        // for each press of the button, and nothing played again.
+        if (!ownList && state.contextUri?.startsWith("spotify:") == true) {
+            thread {
+                if (!SoloistEngine.setShuffleMode(shuffle, wantSmart) && wantSmart) refuseSmart(source!!)
+            }
             return
         }
         if (!wantSmart) {
