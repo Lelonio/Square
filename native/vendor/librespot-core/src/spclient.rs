@@ -96,6 +96,19 @@ pub struct RequestOptions {
     base_url: Option<&'static str>,
 }
 
+// LOCAL CHANGE: a request sent as asked, with no metrics or salt in its
+// query: services reached through Spotify's gRPC transcoding (playback
+// settings) route on the exact path and answer such a URL "not found".
+impl RequestOptions {
+    pub fn plain() -> Self {
+        Self {
+            metrics: false,
+            salt: false,
+            base_url: None,
+        }
+    }
+}
+
 impl Default for RequestOptions {
     fn default() -> Self {
         Self {

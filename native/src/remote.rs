@@ -351,8 +351,20 @@ pub fn raw_bytes(method: &str, path: &str, body_b64: &str, headers: &str) -> eng
         }
     }
     let headers = if map.is_empty() { None } else { Some(map) };
+    // Spotify's gRPC services take the path exactly as given: the metrics
+    // and salt added to every other request make it "not found".
+    let options = if path.starts_with("/playback-settings/") {
+        librespot_core::spclient::RequestOptions::plain()
+    } else {
+        Default::default()
+    };
     handle
-        .block_on(async move { session.spclient().request(&method, &path, headers, body.as_deref()).await })
+        .block_on(async move {
+            session
+                .spclient()
+                .request_with_options(&method, &path, headers, body.as_deref(), &options)
+                .await
+        })
         .map(|bytes| b64.encode(&bytes))
         .map_err(|e| format!("request failed: {e}"))
 }
