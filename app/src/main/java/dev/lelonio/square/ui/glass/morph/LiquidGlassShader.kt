@@ -5,7 +5,8 @@
 //   shaders/render.glsl
 //   shaders/liquid_glass_geometry_blended.frag
 //   shaders/liquid_glass_render.frag
-//   https://github.com/sdegenaar/liquid_glass_widgets (commit 59118973)
+//   shaders/hairline.glsl
+//   https://github.com/sdegenaar/liquid_glass_widgets (commit d1b809d1)
 //
 //   Copyright 2025, Tim Lehmann for whynotmake.it
 //   Copyright 2026, Sebastian Degenaar for pixel-innovations.com (liquid_glass_widgets)
@@ -20,13 +21,16 @@
 //   render pass reads at the same pixel; here the render pass evaluates it at
 //   that pixel itself. The numbers are the same, without the texture's 8 bits
 //   per channel.
-// - sceneSDF's unrolled folds are loops: the same left folds, forwards and
-//   backwards, averaged. Upstream unrolled them for glslang on Windows only.
+// - The two-nearest union runs over the four shapes unrolled, with no cut
+//   shapes (popover arrows, cutouts), which this app does not draw.
 // - The backdrop is two pictures, sharp and blurred, combined where the blur
 //   pass would have been clipped: upstream blurs the backdrop inside the
 //   union of the shapes' paths before this shader reads it.
-// - Not carried over: the frost passes and the platform-view modes, which the
-//   settings this app uses leave off (frost 0, fallback colour off).
+// - Not carried over: the platform-view modes, the native tab-bar lens and
+//   the paraxial indicator and clear-glass branches, which nothing here
+//   draws (the indicators are spherical lenses).
+// - The frost's ghost is six taps over rows the platform has already
+//   blurred (see LiquidGlassEffect.frostRows), not upstream's 16-45.
 
 package dev.lelonio.square.ui.glass.morph
 
@@ -73,6 +77,10 @@ internal object LiquidGlassShader {
             .replace(
                 Regex("float getShapeSDF\\(float type, float2 p, float2 center, float2 size, float rTop, float rBottom\\) \\{[^}]*\\}"),
                 "float getShapeSDF(float type, float2 p, float2 center, float2 size, float rTop, float rBottom) { return sdfRRectAsym(p - center, size / 2.0, rTop, rBottom); }",
+            )
+            .replace(
+                Regex("float3 getShapeSDFGrad\\(float type, float2 p, float2 center, float2 size, float rTop, float rBottom\\) \\{[^}]*\\}"),
+                "float3 getShapeSDFGrad(float type, float2 p, float2 center, float2 size, float rTop, float rBottom) { return sdfRRectAsymGrad(p - center, size / 2.0, rTop, rBottom); }",
             )
     }
 
@@ -164,6 +172,12 @@ uniform float uClear;
 // holds the frost's cloud on odd rows inside the shapes and the sharp
 // backdrop everywhere else: see frostAt() and liquidGlassMaterial().
 uniform float4 uFrost;
+// CoreAnimation's glassFace (GlassFaceOptics): x faceBlack, y faceWhite
+// (y <= x leaves it off; y > 1 is iOS 27 dark's quadratic roll-off),
+// z faceMaxLuma, w faceFillAlpha (+ white, - black).
+uniform float4 uFace;
+// x faceChroma, y bleedStrength, z bleedSign, w lumaBracketTint.
+uniform float4 uFaceExtra;
 
 uniform float uNumShapes;
 uniform float uDpr;
@@ -272,33 +286,136 @@ float getShapeSDF(float type, float2 p, float2 center, float2 size, float rTop, 
     return 0.0;
 }
 
-// Upstream's sceneSDF, unrolled as upstream unrolls it (literal indices
-// only), up to the four shapes this app ever groups: forward and backward
-// left folds of smoothUnion, averaged.
-float sdf0(float2 p) { return getShapeSDF(uShapeData[0], p, float2(uShapeData[1], uShapeData[2]), float2(uShapeData[3], uShapeData[4]), uShapeData[5], uShapeData[6]); }
-float sdf1(float2 p) { return getShapeSDF(uShapeData[7], p, float2(uShapeData[8], uShapeData[9]), float2(uShapeData[10], uShapeData[11]), uShapeData[12], uShapeData[13]); }
-float sdf2(float2 p) { return getShapeSDF(uShapeData[14], p, float2(uShapeData[15], uShapeData[16]), float2(uShapeData[17], uShapeData[18]), uShapeData[19], uShapeData[20]); }
-float sdf3(float2 p) { return getShapeSDF(uShapeData[21], p, float2(uShapeData[22], uShapeData[23]), float2(uShapeData[24], uShapeData[25]), uShapeData[26], uShapeData[27]); }
+float2 safeSign(float2 p) {
+    return float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+}
 
+// Each shape's distance with its unit outward normal, for the union below.
+float3 sdfRRectGrad(float2 p, float2 b, float r) {
+    float shortest = min(b.x, b.y);
+    r = min(r, shortest);
+    float2 q = abs(p) - b + r;
+    float2 m = max(q, 0.0);
+    float mLen = length(m);
+    float d = min(max(q.x, q.y), 0.0) + mLen - r;
+    float2 gLocal = (mLen > 1e-4) ? (m / mLen) : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    return float3(d, safeSign(p) * gLocal);
+}
+
+float3 sdfRRectAsymGrad(float2 p, float2 b, float rTop, float rBottom) {
+    if (rTop == rBottom) return sdfRRectGrad(p, b, rTop);
+    float3 gT = sdfRRectGrad(p, b, rTop);
+    float3 gB = sdfRRectGrad(p, b, rBottom);
+    float t = sstep(-2.0, 2.0, p.y);
+    float2 g = mix(gT.yz, gB.yz, t);
+    float gLen = length(g);
+    return float3(mix(gT.x, gB.x, t), gLen > 1e-4 ? g / gLen : gT.yz);
+}
+
+float3 sdfSquircleGrad(float2 p, float2 b, float r) {
+    float boxShort = min(b.x, b.y);
+    r = min(r, boxShort);
+    float zone = min(r * 1.528, boxShort);
+    float base = 1.0 - 0.29289322 * (r / max(zone, 1e-4));
+    float n = -1.0 / log2(clamp(base, 0.5, 0.9999));
+    float2 q = abs(p) - b + zone;
+    float2 m = max(q, 0.0);
+    float M = max(m.x, m.y);
+    float corner = 0.0;
+    float2 gLocal = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    if (M > 1e-4) {
+        float2 mNorm = m / M;
+        corner = M * fastPow(fastPow(mNorm.x, n) + fastPow(mNorm.y, n), 1.0 / n);
+        float2 dg = float2(
+            mNorm.x > 1e-4 ? fastPow(mNorm.x, n - 1.0) : 0.0,
+            mNorm.y > 1e-4 ? fastPow(mNorm.y, n - 1.0) : 0.0);
+        float dgLen = length(dg);
+        if (dgLen > 1e-4) gLocal = dg / dgLen;
+    }
+    float d = min(max(q.x, q.y), 0.0) + corner - zone;
+    return float3(d, safeSign(p) * gLocal);
+}
+
+float3 sdfSquircleAsymGrad(float2 p, float2 b, float rTop, float rBottom) {
+    if (rTop == rBottom) return sdfSquircleGrad(p, b, rTop);
+    float3 gT = sdfSquircleGrad(p, b, rTop);
+    float3 gB = sdfSquircleGrad(p, b, rBottom);
+    float t = sstep(-2.0, 2.0, p.y);
+    float2 g = mix(gT.yz, gB.yz, t);
+    float gLen = length(g);
+    return float3(mix(gT.x, gB.x, t), gLen > 1e-4 ? g / gLen : gT.yz);
+}
+
+float3 sdfEllipseGrad(float2 p, float2 r) {
+    r = max(r, 1e-4);
+    float2 invR = 1.0 / r;
+    float2 invR2 = invR * invR;
+    float k1 = length(p * invR);
+    float2 pInvR2 = p * invR2;
+    float k2 = length(pInvR2);
+    float d = (k1 * (k1 - 1.0)) / max(k2, 1e-4);
+    float2 g = k2 > 1e-4 ? (pInvR2 / k2) : float2(0.0, 1.0);
+    return float3(d, g);
+}
+
+float3 getShapeSDFGrad(float type, float2 p, float2 center, float2 size, float rTop, float rBottom) {
+    if (type == 1.0) return sdfSquircleAsymGrad(p - center, size / 2.0, rTop, rBottom);
+    else if (type == 2.0) return sdfEllipseGrad(p - center, size / 2.0);
+    else if (type == 3.0) return sdfRRectAsymGrad(p - center, size / 2.0, rTop, rBottom);
+    return float3(1e9, 0.0, 1.0);
+}
+
+float sdf0(float2 p) { return getShapeSDF(uShapeData[0], p, float2(uShapeData[1], uShapeData[2]), float2(uShapeData[3], uShapeData[4]), uShapeData[5], uShapeData[6]); }
+float3 grad0(float2 p) { return getShapeSDFGrad(uShapeData[0], p, float2(uShapeData[1], uShapeData[2]), float2(uShapeData[3], uShapeData[4]), uShapeData[5], uShapeData[6]); }
+float3 grad1(float2 p) { return getShapeSDFGrad(uShapeData[7], p, float2(uShapeData[8], uShapeData[9]), float2(uShapeData[10], uShapeData[11]), uShapeData[12], uShapeData[13]); }
+float3 grad2(float2 p) { return getShapeSDFGrad(uShapeData[14], p, float2(uShapeData[15], uShapeData[16]), float2(uShapeData[17], uShapeData[18]), uShapeData[19], uShapeData[20]); }
+float3 grad3(float2 p) { return getShapeSDFGrad(uShapeData[21], p, float2(uShapeData[22], uShapeData[23]), float2(uShapeData[24], uShapeData[25]), uShapeData[26], uShapeData[27]); }
+
+// Keeps the two nearest shapes, [n1] the nearer.
+void nearest2(float3 c, inout float3 n1, inout float3 n2) {
+    if (c.x < n1.x) {
+        n2 = n1;
+        n1 = c;
+    } else if (c.x < n2.x) {
+        n2 = c;
+    }
+}
+
+// Upstream's sceneSDF since #559: the smooth union of the two nearest
+// shapes only, its blend weighted by how far their outward normals face
+// each other (CoreAnimation's CASDFLayer law, k * (1 - n1.n2) / 2), so
+// parallel edges side by side do not bulge into one another. One pass over
+// the shapes instead of a forward and a backward fold.
 float sceneSDF(float2 p, float k) {
     if (uNumShapes < 0.5) return 1e9;
-    float s0 = sdf0(p);
-    if (uNumShapes < 1.5) return s0;
-    float s1 = sdf1(p);
-    float fwd = smoothUnion(s0, s1, k);
-    float bwd = smoothUnion(s1, s0, k);
-    if (uNumShapes < 2.5) return mix(fwd, bwd, 0.5);
-    float s2 = sdf2(p);
-    fwd = smoothUnion(fwd, s2, k);
-    float b3a = smoothUnion(s2, s1, k);
-    bwd = smoothUnion(b3a, s0, k);
-    if (uNumShapes < 3.5) return mix(fwd, bwd, 0.5);
-    float s3 = sdf3(p);
-    fwd = smoothUnion(fwd, s3, k);
-    float b4a = smoothUnion(s3, s2, k);
-    float b4b = smoothUnion(b4a, s1, k);
-    bwd = smoothUnion(b4b, s0, k);
-    return mix(fwd, bwd, 0.5);
+    if (uNumShapes < 1.5) return sdf0(p);
+    float3 n1 = grad0(p);
+    float3 n2 = float3(1e9, 0.0, 1.0);
+    nearest2(grad1(p), n1, n2);
+    if (uNumShapes > 2.5) nearest2(grad2(p), n1, n2);
+    if (uNumShapes > 3.5) nearest2(grad3(p), n1, n2);
+    if (k <= 0.0) return n1.x;
+    float normalWeight = clamp(0.5 * (1.0 - dot(n1.yz, n2.yz)), 0.0, 1.0);
+    float exteriorGate = sstep(-k, 0.0, max(n1.x, n2.x));
+    return smoothUnion(n1.x, n2.x, k * mix(1.0, normalWeight, exteriorGate));
+}
+
+// CoreAnimation's refraction normal for one frosted platter: the outward
+// normal of a rounder box (5/3 of the radius), so the bend turns before the
+// straight edges meet the corners, half an ellipse's on platters 64-72 pt
+// and up (upstream's nativePlatterNormal).
+float2 nativePlatterNormal(float2 p, float2 center, float2 size, float rTop, float rBottom, float dpr) {
+    float2 pLocal = p - center;
+    float2 b = max(size * 0.5, float2(1e-4));
+    float boxShort = min(b.x, b.y);
+    float2 roundN = sdfRRectAsymGrad(pLocal, b, min(rTop * (5.0 / 3.0), boxShort), min(rBottom * (5.0 / 3.0), boxShort)).yz;
+    float ovalWeight = 0.5 * sstep(64.0, 72.0, (2.0 * boxShort) / max(dpr, 1.0));
+    if (ovalWeight > 1e-4) {
+        float2 blended = mix(roundN, sdfEllipseGrad(pLocal, b).yz, ovalWeight);
+        float bLen = length(blended);
+        return bLen > 1e-4 ? blended / bLen : roundN;
+    }
+    return roundN;
 }
 
 // The union of the shapes' own outlines, without the blend: the path the
@@ -306,9 +423,9 @@ float sceneSDF(float2 p, float k) {
 float clipSDF(float2 p) {
     float d = 1e9;
     if (uNumShapes > 0.5) d = sdf0(p);
-    if (uNumShapes > 1.5) d = min(d, sdf1(p));
-    if (uNumShapes > 2.5) d = min(d, sdf2(p));
-    if (uNumShapes > 3.5) d = min(d, sdf3(p));
+    if (uNumShapes > 1.5) d = min(d, grad1(p).x);
+    if (uNumShapes > 2.5) d = min(d, grad2(p).x);
+    if (uNumShapes > 3.5) d = min(d, grad3(p).x);
     return d;
 }
 
@@ -353,6 +470,7 @@ float3 applySaturation(float3 color, float saturation) {
 }
 
 float4 applyGlassColor(float4 liquidColor, float4 glassColor, float bodyMode) {
+    if (glassColor.a <= 0.001) return liquidColor;
     float3 directMix = mix(liquidColor.rgb, glassColor.rgb, glassColor.a);
     if (bodyMode > 0.5) {
         return float4(directMix, liquidColor.a);
@@ -365,6 +483,25 @@ float4 applyGlassColor(float4 liquidColor, float4 glassColor, float bodyMode) {
     float chromaWeight = clamp(chroma * 8.0, 0.0, 1.0);
     float3 luminosityMix = mix(liquidColor.rgb, tinted, glassColor.a);
     return float4(mix(directMix, luminosityMix, chromaWeight), liquidColor.a);
+}
+
+// CoreAnimation-inspired luma-bracketed tint: a deep tint over dark pixels,
+// a luminous pastel one over bright, so saturated colours do not clip.
+float4 applyGlassColorBracketed(float4 liquidColor, float4 glassColor) {
+    if (glassColor.a <= 0.001) return liquidColor;
+    float backdropLuminance = clamp(dot(liquidColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
+    float3 bracketed = mix(glassColor.rgb * 0.45, mix(glassColor.rgb, float3(1.0), 0.35), backdropLuminance);
+    return float4(mix(liquidColor.rgb, bracketed, glassColor.a), liquidColor.a);
+}
+
+// hairline.glsl: how much of a pixel the outline covers, as a share of the
+// part the glass covers, box-filtered so a sub-pixel line stays continuous
+// round a curve instead of breaking into dots. [inside] is the pixel
+// centre's depth inside the silhouette, [width] the line's, in pixels.
+float hairlineCoverage(float inside, float width) {
+    return inside < 0.5
+        ? clamp(width / max(inside + 0.5, 1e-3), 0.0, 1.0)
+        : clamp(width + 0.5 - inside, 0.0, 1.0);
 }
 
 // ── liquid_glass_render.frag ────────────────────────────────────────────────
@@ -471,10 +608,21 @@ float3 frostAt(float2 p, float2 q) {
     float3 ghost = acc / max(wsum, 1e-5);
 
     float k = uFrost.y;
+    float op = clamp(uFrost.x, 0.0, 1.0);
+    if (uFace.y > uFace.x && abs(k) > 0.001) {
+        // CoreAnimation's blurFill: the cloud laid over the copy at the
+        // frost's opacity, then lightened toward the cloud at 0.9 (light) or
+        // darkened at 0.75 (dark), which lifts text behind the glass into
+        // the cloud while bright and solid colours keep theirs.
+        float3 normalFill = mix(ghost, cloud, op);
+        float dirStrength = clamp(abs(k) / 0.40, 0.0, 1.0) * (k > 0.0 ? 0.90 : 0.75);
+        float3 dirTarget = k > 0.0 ? max(normalFill, cloud) : min(normalFill, cloud);
+        return mix(normalFill, dirTarget, dirStrength);
+    }
     float3 held = k > 0.0 ? max(ghost, cloud - k)
                 : k < 0.0 ? min(ghost, cloud - k)
                 : ghost;
-    return mix(held, cloud, clamp(uFrost.x, 0.0, 1.0));
+    return mix(held, cloud, op);
 }
 
 half4 main(float2 fragCoord) {
@@ -504,32 +652,54 @@ half4 main(float2 fragCoord) {
         return half4(0.0, 0.0, 0.0, half(shadowAlpha * uOpacity));
     }
 
+    // The matte's edge (upstream's uNativeEdge): 0 the classic ramp, 1 a
+    // frosted platter's, 2 a clear lens's; both native edges grow the
+    // silhouette by a physical pixel, as the native outline sits outside it.
+    float smoothing = 1.5 * max(1.0, uDpr);
+    float edgePad = 0.0;
+    if (uNativeEdge > 1.5) {
+        smoothing = max(1.5, 1.25 * uDpr);
+        edgePad = max(1.0, uDpr / 3.0);
+    } else if (uNativeEdge > 0.5) {
+        smoothing = max(1.5, 0.85 * uDpr);
+        edgePad = max(1.0, uDpr / 3.0);
+    }
+
+    float stepDist = uDpr / 3.0;
     float gdx = 0.0;
     float gdy = 0.0;
+    float gradMag = 0.0;
     float sdN = sd;
-    // Deep in the flat face — further in than the bevel and the
-    // anti-aliasing reach — the normal is straight up whatever the gradient
-    // is, and the field only grows when normalised (its gradient is at most
-    // 1), so sdN is past both thresholds either way: the four taps below
-    // change nothing there and are skipped.
-    float faceDepth = max(uThickness, 1.5 * max(1.0, uDpr)) + 1.0;
-    if (sd > -faceDepth) {
-        float stepDist = uDpr / 3.0;
+    // Deep in the flat face, further in than the bevel, the edge and the
+    // anti-aliasing reach (and, in a group, the blend's neck), the normal is
+    // straight up whatever the gradient is: the four taps are skipped.
+    float deepBound = uNumShapes < 1.5
+        ? uThickness + edgePad + smoothing
+        : max(uThickness + edgePad + smoothing, 2.25 * uBlend + 2.0 * stepDist);
+    if (sd > -deepBound) {
         float sdPX = sceneSDF(fragCoord + float2(stepDist, 0.0), uBlend);
         float sdMX = sceneSDF(fragCoord - float2(stepDist, 0.0), uBlend);
         float sdPY = sceneSDF(fragCoord + float2(0.0, stepDist), uBlend);
         float sdMY = sceneSDF(fragCoord - float2(0.0, stepDist), uBlend);
         gdx = (sdPX - sdMX) / (2.0 * stepDist);
         gdy = (sdPY - sdMY) / (2.0 * stepDist);
-        float gradMag = sqrt(gdx * gdx + gdy * gdy);
-        sdN = (gradMag > 0.1) ? sd / gradMag : sd;
+        gradMag = sqrt(gdx * gdx + gdy * gdy);
+        // In a group the blend's necks flatten the field; held at 0.85 so
+        // the distance there is not overstated.
+        float safeGrad = uNumShapes > 1.5 ? max(gradMag, 0.85) : gradMag;
+        sdN = (safeGrad > 0.1) ? sd / safeGrad : sd;
+    }
+    sdN -= edgePad;
+    // Only where there is a bevel to bend: deep in the face n_cos is 0 and
+    // the direction drops out.
+    bool platterNormal = uNumShapes < 1.5 && uNativeEdge > 0.5 && uNativeEdge < 1.5
+        && (uShapeData[0] == 1.0 || uShapeData[0] == 3.0) && sd > -deepBound;
+    float2 surfaceDir = gradMag > 1e-4 ? float2(gdx, gdy) / gradMag : float2(0.0);
+    if (platterNormal) {
+        surfaceDir = nativePlatterNormal(fragCoord, float2(uShapeData[1], uShapeData[2]),
+            float2(uShapeData[3], uShapeData[4]), uShapeData[5], uShapeData[6], uDpr);
     }
 
-    float smoothing = 1.5 * max(1.0, uDpr);
-    if (uNativeEdge > 0.5) {
-        smoothing = max(1.0, 0.5 * uDpr);
-        sdN -= max(1.0, uDpr / 3.0);
-    }
     float foregroundAlpha = sstep(smoothing * 0.5, -smoothing * 0.5, sdN);
     // The shadow is cut out where the matte is (upstream: dstOut).
     shadowAlpha *= 1.0 - foregroundAlpha;
@@ -542,44 +712,43 @@ half4 main(float2 fragCoord) {
 
     float n_cos = max(uThickness + sdN, 0.0) / uThickness;
     float n_sin = sqrt(max(0.0, 1.0 - n_cos * n_cos));
-    float3 gNormal = normalize(float3(gdx * n_cos, gdy * n_cos, n_sin));
+    float2 rawXY = platterNormal ? surfaceDir * n_cos : float2(gdx * n_cos, gdy * n_cos);
+    float3 gNormal = normalize(float3(rawXY, n_sin));
 
-    float2 storedNormal;
-    float storedHeight;
+    // What the geometry pass stores: the normal, and the linear rim
+    // progression (rim distance over thickness), without the texture.
+    float2 normalXY;
+    float rimProgress;
     if (sdN >= 0.0) {
-        storedNormal = length(gNormal.xy) > 1e-4 ? gNormal.xy : float2(0.0);
-        storedHeight = 0.0;
+        normalXY = length(gNormal.xy) > 1e-4 ? gNormal.xy : surfaceDir;
+        rimProgress = 0.0;
     } else {
-        float x = uThickness + sdN;
-        float sqrtTerm = sqrt(max(0.0, uThickness * uThickness - x * x));
-        storedHeight = mix(sqrtTerm, uThickness, (sdN < -uThickness) ? 1.0 : 0.0);
-        storedNormal = gNormal.xy;
+        normalXY = gNormal.xy;
+        rimProgress = clamp(-sdN / uThickness, 0.0, 1.0);
     }
-    // encodeGeometryData / decode, without the texture in between.
-    float4 geometryData = float4(
-        clamp(storedNormal * 0.5 + 0.5, 0.0, 1.0),
-        uThickness > 0.0 ? clamp(storedHeight / uThickness, 0.0, 1.0) : 0.0,
-        foregroundAlpha);
+    float4 geometryData = float4(0.0, 0.0, rimProgress, foregroundAlpha);
 
     // ── Render pass ──
     float2 physTexSize = uSize;
     float2 invTexSize = 1.0 / physTexSize;
     float2 screenUV = fragCoord * invTexSize;
 
-    if (geometryData.a < 0.01) {
-        return half4(0.0);
-    }
-
-    float2 normalXY = geometryData.rg * 2.0 - 1.0;
-    float normalZSq = max(0.0, 1.0 - dot(normalXY, normalXY));
-    float normalZ = sqrt(normalZSq);
+    float normalLenSq = dot(normalXY, normalXY);
+    float normalZ = sqrt(max(0.0, 1.0 - normalLenSq));
     float3 normal = float3(normalXY, normalZ);
+    float normalLen = sqrt(normalLenSq);
+    float2 rimN = normalXY / max(normalLen, 1e-4);
 
-    float height = geometryData.b * uThickness;
+    float rimDist = rimProgress * uThickness;
+    float normalizedHeight = sqrt(max(0.0, rimProgress * (2.0 - rimProgress)));
+
+    float height = normalizedHeight * uThickness;
     float baseHeight = uThickness * 8.0;
-    float2 displacement;
-    if (uLensModel > 0.5) {
-        displacement = -normalXY * length(normalXY) * baseHeight * (uRefractiveIndex - 1.0);
+    float2 displacement = float2(0.0);
+    if (normalLenSq < 1e-4) {
+        // Flat: refract() would return nothing to move.
+    } else if (uLensModel > 0.5) {
+        displacement = -normalXY * normalLen * baseHeight * (uRefractiveIndex - 1.0);
     } else {
         float3 incident = float3(0.0, 0.0, -1.0);
         float invN = 1.0 / max(uRefractiveIndex, 0.001);
@@ -590,22 +759,23 @@ half4 main(float2 fragCoord) {
     displacement *= uOpticalProps.w;
 
     float maxReach = 0.5 * min(uGeometrySize.x, uGeometrySize.y);
-    float reach = length(displacement);
-    if (reach > maxReach) {
-        displacement *= maxReach / reach;
+    float reachSq = dot(displacement, displacement);
+    if (reachSq > maxReach * maxReach) {
+        displacement *= maxReach / sqrt(reachSq);
     }
 
-    float normalizedHeight = geometryData.b;
-    float cosTerm = sqrt(max(0.0, 1.0 - normalizedHeight * normalizedHeight));
-    float rimDist = uThickness * (1.0 - cosTerm);
     float dprScale = max(0.1, uEdgeConfig.z);
 
     float2 lensDisplacement = displacement;
     float hairline = 0.0;
     if (uRimConfig.x > 0.001) {
-        hairline = 1.0 - sstep(0.75 * dprScale, 2.0 * dprScale, rimDist);
+        // A line 1.375 px wide at 3x, box-filtered (hairlineCoverage). Where
+        // the pixel centre is on or past the edge its depth comes from the
+        // matte's coverage instead.
+        float hairInside = rimDist > 0.0 ? rimDist : geometryData.a - 0.5;
+        hairline = hairlineCoverage(hairInside, 1.375 * dprScale);
         hairline *= 1.0 - step(0.999, normalizedHeight);
-        float2 outward = normalXY / max(length(normalXY), 1e-4) * (2.5 * dprScale);
+        float2 outward = rimN * (2.5 * dprScale);
         displacement = mix(displacement, outward, hairline);
     }
 
@@ -681,8 +851,12 @@ half4 main(float2 fragCoord) {
         // Frosted body: the frost below replaces the colour, and only
         // whether a backdrop was captured here is kept.
         refractColor = float4(0.0, 0.0, 0.0, backdropWithClip(screenUV * physTexSize, 1.0).a);
-    } else if (dot(normalXY, normalXY) < 1e-4) {
-        refractColor = textureBilinear(screenUV, physTexSize, invTexSize);
+    } else if (normalLenSq < 1e-4 && dot(displacement, displacement) < 1e-4) {
+        // Flat interior: the sample sits on a pixel's centre, where the
+        // bilinear sample is that one pixel. Under a pinch it is not.
+        refractColor = uPinchStrength <= 0.001
+            ? backdropAt(fragCoord)
+            : textureBilinear(screenUV, physTexSize, invTexSize);
     } else if (uChromaticAberration < 0.01) {
         float2 refractedUV = screenUV + displacement * invTexSize;
         refractColor = textureBilinear(refractedUV, physTexSize, invTexSize);
@@ -723,37 +897,93 @@ half4 main(float2 fragCoord) {
     if (uFrost.x > 0.0) {
         // The frosted, lensed body; the hairline keeps the sharp sample just
         // outside the shape that it was given above.
-        float2 fp = fragCoord + lensDisplacement;
-        float2 inward = normalXY / max(length(normalXY), 1e-4)
-                      * max(0.0, 4.0 * dprScale - rimDist);
-        float2 fq = fragCoord - inward;
-        float3 frost = frostAt(fp, fq);
-        refractColor.rgb = mix(frost, refractColor.rgb, hairline);
+        if (hairline < 0.999) {
+            float2 fp = fragCoord + lensDisplacement;
+            float2 fq = fragCoord - rimN * max(0.0, 4.0 * dprScale - rimDist);
+            float3 frost = frostAt(fp, fq);
+            refractColor.rgb = mix(frost, refractColor.rgb, hairline);
+        }
         refractColor.a = step(0.001, refractColor.a);
     }
 
-    float4 bodyGlassColor = uGlassColor;
-    bodyGlassColor.a *= 1.0 - hairline;
-    float4 finalColor = applyGlassColor(refractColor, bodyGlassColor, uBodyMode);
+    bool useFaceModel = (uFace.y > uFace.x) && (uBodyMode < 0.5);
+    float glassChroma = max(max(uGlassColor.r, uGlassColor.g), uGlassColor.b)
+                      - min(min(uGlassColor.r, uGlassColor.g), uGlassColor.b);
+    bool hasChromaticTint = (glassChroma > 0.04) && (uGlassColor.a > 0.001);
 
     float backdropLuma = dot(refractColor.rgb, LUMA_WEIGHTS);
     float adaptiveStrength = mix(1.2, 0.8, backdropLuma);
 
-    finalColor.rgb = applySaturation(
-        finalColor.rgb, mix(uSaturation * adaptiveStrength, 1.0, hairline));
-
-    finalColor.rgb = mix(finalColor.rgb,
-                         uGlassColor.rgb,
-                         uGlassColor.a * 0.12 * (adaptiveStrength - 1.0) * (1.0 - uBodyMode)
-                         * (1.0 - hairline));
+    float4 finalColor = refractColor;
+    if (useFaceModel) {
+        // CoreAnimation's glassFace: the backdrop's luminance mapped between
+        // faceBlack and faceWhite, its chroma kept by faceChroma, a fill laid
+        // over, and on large surfaces a bleed in from the rim. It stands in
+        // for the saturation, the tint and the body shade below.
+        if (hairline < 0.999) {
+            float faceL = clamp(backdropLuma, 0.0, 1.0);
+            float mappedL = uFace.x + (uFace.y - uFace.x) * faceL;
+            float3 liftedRgb = float3(mappedL) + (refractColor.rgb - float3(faceL)) * uFaceExtra.x;
+            float3 faceRgb;
+            if (uFace.y > 1.0001) {
+                // iOS 27 dark: a per-pixel quadratic roll-off in extended
+                // range, then the clamp.
+                float targetL = uFace.x + (uFace.y - uFace.x) * faceL * mix(1.0, uFace.z, faceL);
+                faceRgb = clamp(max(liftedRgb, float3(0.0)) * (targetL / max(mappedL, 0.001)), 0.0, 1.0);
+            } else {
+                faceRgb = clamp(liftedRgb, 0.0, 1.0);
+                // The SDR ceiling, before the fill (after it, every light
+                // backdrop would flatten to one grey).
+                float outL = dot(faceRgb, LUMA_WEIGHTS);
+                if (uFace.z > 0.001 && outL > uFace.z) {
+                    faceRgb *= uFace.z / max(outL, 0.001);
+                }
+            }
+            if (uFace.w > 0.001) {
+                faceRgb = mix(faceRgb, float3(1.0), uFace.w);
+            } else if (uFace.w < -0.001) {
+                faceRgb = mix(faceRgb, float3(0.0), -uFace.w);
+            }
+            if (uFaceExtra.y > 0.001 && uThickness > 0.01) {
+                float bleedBand = 1.0 - sstep(0.0, uThickness * 1.4, rimDist);
+                float bleedMix = bleedBand * bleedBand * uFaceExtra.y * 0.35;
+                float3 bleedTarget = uFaceExtra.z >= 0.0
+                    ? clamp(float3(0.9 + 0.1 * faceL) + (refractColor.rgb - float3(faceL)) * 1.2, 0.0, 1.0)
+                    : clamp(float3(0.125 + 0.375 * min(faceL, uFace.z)) + (refractColor.rgb - float3(faceL)), 0.0, 1.0);
+                faceRgb = mix(faceRgb, bleedTarget, bleedMix);
+            }
+            finalColor.rgb = mix(faceRgb, refractColor.rgb, hairline);
+        }
+        if (hasChromaticTint) {
+            float4 tint = uGlassColor;
+            tint.a *= 1.0 - hairline;
+            finalColor = applyGlassColorBracketed(finalColor, tint);
+        }
+    } else {
+        float4 bodyGlassColor = uGlassColor;
+        bodyGlassColor.a *= 1.0 - hairline;
+        if (uFaceExtra.w > 0.5 && uBodyMode < 0.5 && hasChromaticTint) {
+            finalColor = applyGlassColorBracketed(refractColor, bodyGlassColor);
+        } else {
+            finalColor = applyGlassColor(refractColor, bodyGlassColor, uBodyMode);
+        }
+        finalColor.rgb = applySaturation(
+            finalColor.rgb, mix(uSaturation * adaptiveStrength, 1.0, hairline));
+        finalColor.rgb = mix(finalColor.rgb,
+                             uGlassColor.rgb,
+                             uGlassColor.a * 0.12 * (adaptiveStrength - 1.0) * (1.0 - uBodyMode)
+                             * (1.0 - hairline));
+    }
 
     const float WHITEN_LO = 0.40;
     const float WHITEN_HI = 0.80;
-    float whitenLuma = dot(finalColor.rgb, LUMA_WEIGHTS);
-    float whitenGate = mix(1.0, sstep(WHITEN_LO, WHITEN_HI, whitenLuma), uWhitenGated);
-    finalColor.rgb = mix(finalColor.rgb, float3(1.0),
-                         clamp(uWhiten, 0.0, 1.0) * whitenGate * (1.0 - hairline));
-    if (uBodyShade > 0.0) {
+    if (uWhiten > 0.001 && hairline < 0.999) {
+        float whitenLuma = dot(finalColor.rgb, LUMA_WEIGHTS);
+        float whitenGate = mix(1.0, sstep(WHITEN_LO, WHITEN_HI, whitenLuma), uWhitenGated);
+        finalColor.rgb = mix(finalColor.rgb, float3(1.0),
+                             clamp(uWhiten, 0.0, 1.0) * whitenGate * (1.0 - hairline));
+    }
+    if (!useFaceModel && uBodyShade > 0.0) {
         float shadeLuma = dot(finalColor.rgb, LUMA_WEIGHTS);
         finalColor.rgb *= 1.0 - uBodyShade * shadeLuma * shadeLuma;
     }
@@ -763,24 +993,20 @@ half4 main(float2 fragCoord) {
     float edgeThreshold = mix(0.8, 0.5, 1.0 / thicknessScale);
     float edgeFactor = uThickness < 0.01 ? 0.0 : 1.0 - sstep(0.0, edgeThreshold, normalizedHeight);
 
-    float r_rim = clamp(1.0 - normalizedHeight, 0.0, 1.0);
-    float lensThickness = uThickness < 0.01 ? 0.0 : sqrt(max(0.0, 1.0 - r_rim * r_rim));
-    float rimThickness = 1.0 - lensThickness;
-
-    float len2D = max(length(normalXY), 1e-4);
-    float2 rimN = normalXY / len2D;
     float litness = dot(rimN, uLightDirection);
-    float dirScale = mix(1.4, 0.6, litness * 0.5 + 0.5);
 
-    float absorption = 1.0 - sqrt(rimThickness) * uEdgeConfig.w * dirScale;
-    finalColor.rgb *= max(0.0, absorption);
+    // The meniscus: skipped where it multiplies by 1 (no absorption, or the
+    // flat face).
+    if (uEdgeConfig.w > 0.001 && normalizedHeight < 0.999 && uThickness >= 0.01) {
+        float r_rim = clamp(1.0 - normalizedHeight, 0.0, 1.0);
+        float rimThickness = 1.0 - sqrt(max(0.0, 1.0 - r_rim * r_rim));
+        float dirScale = mix(1.4, 0.6, litness * 0.5 + 0.5);
+        finalColor.rgb *= max(0.0, 1.0 - sqrt(rimThickness) * uEdgeConfig.w * dirScale);
+    }
 
     if (edgeFactor > 0.01 && (uLightIntensity > 0.0 || uAmbientStrength > 0.0)) {
-        float len = max(length(normalXY), 1e-4);
-        float2 anisoN = normalXY / len;
-
-        float mainLight = max(0.0, dot(anisoN, uLightDirection));
-        float oppositeLight = max(0.0, dot(anisoN, -uLightDirection));
+        float mainLight = max(0.0, litness);
+        float oppositeLight = max(0.0, -litness);
         float totalInfluence = mainLight + oppositeLight * 0.8;
 
         float directional = totalInfluence * sqrt(totalInfluence) * uLightIntensity * 3.0;
@@ -791,22 +1017,24 @@ half4 main(float2 fragCoord) {
 
         float3 highlightColor = getHighlightColor(refractColor.rgb, 1.0);
         finalColor.rgb = mix(finalColor.rgb, highlightColor, brightness);
+    }
 
-        if (uTouchIntensity > 0.001) {
-            float2 toFragPx = fragCoord - uTouchPosition;
-            float touchDist = length(toFragPx);
-            float dpr = max(1.0, uEdgeConfig.z * 3.0);
-            float touchRadius = max(70.0 * dpr, uSize.y * 1.5);
-            float distFactor = sstep(touchRadius, 0.0, touchDist);
-            if (distFactor > 0.001 && touchDist > 1.0) {
-                float2 touchDir = toFragPx / touchDist;
-                float rimTouchDot = max(0.0, dot(anisoN, touchDir));
-                float rtd2 = rimTouchDot * rimTouchDot;
-                float tSpec = rtd2 * rtd2 * rtd2 * distFactor;
-                float tBrightnessRaw = tSpec * uTouchIntensity * uLightIntensity * 2.5;
-                float tBrightness = tBrightnessRaw / (1.0 + tBrightnessRaw);
-                finalColor.rgb = mix(finalColor.rgb, highlightColor, tBrightness * edgeFactor);
-            }
+    // The touch glint, on the rim nearest the finger: with the iOS 27 rim
+    // light too, which has no directional light of its own.
+    float effectiveTouchLight = max(uLightIntensity, uRimConfig.y * 0.35);
+    if (edgeFactor > 0.01 && uTouchIntensity > 0.001 && effectiveTouchLight > 0.001) {
+        float2 toFragPx = fragCoord - uTouchPosition;
+        float touchDist = length(toFragPx);
+        float dpr = max(1.0, uEdgeConfig.z * 3.0);
+        float touchRadius = max(70.0 * dpr, uSize.y * 1.5);
+        float distFactor = sstep(touchRadius, 0.0, touchDist);
+        if (distFactor > 0.001 && touchDist > 1.0) {
+            float rimTouchDot = max(0.0, dot(rimN, toFragPx / touchDist));
+            float rtd2 = rimTouchDot * rimTouchDot;
+            float tSpec = rtd2 * rtd2 * rtd2 * distFactor;
+            float tBrightnessRaw = tSpec * uTouchIntensity * effectiveTouchLight * 2.5;
+            float tBrightness = tBrightnessRaw / (1.0 + tBrightnessRaw);
+            finalColor.rgb = mix(finalColor.rgb, getHighlightColor(refractColor.rgb, 1.0), tBrightness * edgeFactor);
         }
     }
 
@@ -818,9 +1046,8 @@ half4 main(float2 fragCoord) {
     finalColor.rgb = clamp(finalColor.rgb + float3(fresnel), 0.0, 1.0);
 
     if (uRimConfig.y > 0.001 && rimDist < 30.0 * dprScale) {
-        float along = dot(rimN, uLightDirection);
-        float lit = max(along, 0.0);
-        float opp = max(-along, 0.0);
+        float lit = max(litness, 0.0);
+        float opp = max(-litness, 0.0);
         float lobe = lit * lit * lit + 0.85 * opp * opp * opp;
         float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
         float core = exp(-inset / 1.5);
@@ -836,17 +1063,8 @@ half4 main(float2 fragCoord) {
         // cos^2 of the angle from across the light axis, as measured on the
         // native iOS 27.2 materials (upstream #562; it was cos^3.5, which
         // lost the long top and bottom edges of a wide control on white).
-        float across = max(1.0 - dot(rimN, uLightDirection) * dot(rimN, uLightDirection), 0.0);
+        float across = max(1.0 - litness * litness, 0.0);
         float shade = uRimConfig.x * 0.314 * mix(uRimConfig.z, 1.0, across);
-        // LOCAL CHANGE: the dark material's line eases off over a bright page.
-        // Upstream keeps it at full strength, as measured on the native
-        // material, and over a light cover it read as a black border round
-        // every control; over a dark page it is as it was. The light material
-        // (no bodyShade) is left alone.
-        if (uBodyShade > 0.0) {
-            float under = clamp(dot(refractColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
-            shade *= 1.0 - sstep(0.1, 0.6, under);
-        }
         finalColor.rgb = max(finalColor.rgb - float3(shade * hairline), 0.0);
     }
 
