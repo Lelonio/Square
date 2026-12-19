@@ -5,6 +5,7 @@
     through Crowdin (see crowdin.yml).
 -->
 <resources>
+    <string name="app_name">Square</string>
     <!-- Shared -->
     <string name="back">Zurück</string>
     <string name="close">Schließen</string>
@@ -124,7 +125,6 @@
     <string name="mix_auto">Auto</string>
     <string name="mix_overlap">%1$d s</string>
     <string name="copy_link">Link kopieren</string>
-    <string name="share_song">Song teilen</string>
     <string name="remove_from_playlist">Aus der Playlist entfernen</string>
     <string name="queued">In der Warteschlange</string>
     <string name="added_to">Zu %1$s hinzugefügt</string>
@@ -235,6 +235,7 @@
     <string name="youtube_expired_title">YouTube-Music-Sitzung abgelaufen</string>
     <string name="youtube_expired_body">YouTube Music akzeptiert diese Anmeldung nicht mehr. Seiten öffnen sich trotzdem; melde dich erneut an für deine Startseite und Bibliothek.</string>
     <string name="later">Später</string>
+    <string name="connect_device_restricted">Spotify schränkt die Web-API-Kontrolle für dieses Gerät ein.</string>
     <string name="needs_your_app">Dafür braucht es deine eigene Spotify-Anwendung: richte sie unter Suchen ein.</string>
     <!-- Web API setup -->
     <string name="turn_on_search">SUCHE AKTIVIEREN</string>
@@ -331,6 +332,13 @@
     <string name="update_install">Installieren</string>
     <string name="download_get_app">YTDLnis installieren</string>
     <string name="download_with">Mit YTDLnis herunterladen</string>
+    <string name="normalisation">Lautstärkeausgleich</string>
+    <string name="normalisation_off">Aus: jeder Song so, wie er gemastert wurde</string>
+    <string name="normalisation_quiet">Leise</string>
+    <string name="normalisation_normal">Normal (Spotify)</string>
+    <string name="normalisation_loud">Laut</string>
+    <string name="normalisation_louder">Lauter</string>
+    <string name="normalisation_note">Bringt jeden Song bei beiden Wiedergabe-Engines auf dieselbe Lautstärke. Bei lauteren Stufen fängt ein Limiter die Pegelspitzen ab.</string>
     <string name="crossfade">Überblendung</string>
     <string name="crossfade_off">Aus</string>
     <string name="crossfade_seconds">%1$d Sekunden</string>
@@ -425,12 +433,13 @@
     <string name="glass_tint_strength">Stärke der Färbung</string>
     <string name="glass_dispersion">Farbaufspaltung</string>
     <string name="glass_dispersion_note">Licht, das sich an den Kanten in Farben zerlegt, wie in dickem Glas.</string>
+    <string name="glass_ios27">iOS 27 Glas</string>
+    <string name="glass_frost">Milchglas</string>
     <string name="glass_depth">Tiefe</string>
     <string name="glass_depth_note">Lässt die Fläche wie eine dickere Platte wirken. Bei kleinen Bedienelementen kostet es mehr, als man sieht.</string>
     <string name="glass_where_bar">Glas in der unteren Leiste</string>
     <string name="glass_where_mini_player">Glas in der Wiedergabeleiste</string>
     <string name="glass_where_player">Glas im Player</string>
-    <string name="glass_clear_player">Schnelleres Glas im Player</string>
     <string name="glass_reset">Zurück zum Profil</string>
     <string name="bar_folds">Leiste klappt ein</string>
     <string name="bar_folds_note">Die untere Leiste schrumpft beim Scrollen zu einer Pille. Die teuerste Animation der App: ausgeschaltet läuft es auf älteren Telefonen runder.</string>
@@ -526,6 +535,12 @@
     <string name="show_all">Alle anzeigen</string>
     <string name="show_less">Weniger anzeigen</string>
     <string name="search_library">Bibliothek durchsuchen</string>
+    <string name="autoplay">Autoplay</string>
+    <string name="autoplay_infinite_title">Endloses Autoplay</string>
+    <string name="autoplay_infinite_summary">Ähnliche Titel weiterspielen, wenn die Warteschlange endet</string>
+    <string name="trim_silence">Stille kürzen</string>
+    <string name="trim_silence_summary">Stille am Titelende beim Überblenden überspringen</string>
+    <string name="mood_mixes">Stimmungs-Mixe</string>
     <string name="skip_fade">Überblenden beim Wechseln</string>
     <string name="skip_fade_note">Der übersprungene oder ersetzte Titel blendet aus, während der gewählte aufkommt. Bei Spotify überlappen sich beide, bei YouTube Music folgt einer auf den anderen.</string>
     <string name="subscribers_count">%s Abonnenten</string>
@@ -537,6 +552,38 @@
     <string name="videos">Videos</string>
     <string name="web_playback_on">Spotify verweigert diesem Konto die Schlüssel für die Songs: Sie werden wie im Webplayer abgespielt. Spotify Connect und Downloads sind so nicht verfügbar.</string>
     <!-- Official Spotify SDK proof of concept. -->
+    <string name="web_sdk_title">Spotify Web Playback · Prototyp</string>
+    <string name="web_sdk_open">Wiedergabetest öffnen</string>
+    <string name="web_sdk_explainer">Teste den offiziellen Spotify-Player mit einem Premium-Konto. Registriere deine eigene Entwickler-App mit aktiviertem Web Playback SDK und gib dann ihre Client-ID ein.</string>
+    <string name="web_sdk_redirect">Öffne im Dashboard deine App, aktiviere Web Playback SDK und füge diese Redirect-URI hinzu:</string>
+    <string name="web_sdk_login">Bei Spotify anmelden</string>
+    <string name="web_sdk_reauthorize">Erneut autorisieren</string>
+    <string name="web_sdk_check">Kompatibilität prüfen</string>
+    <string name="web_sdk_connect">Player verbinden</string>
+    <string name="web_sdk_loading">Prüfen und verbinden…</string>
+    <string name="web_sdk_ready">Player bereit</string>
+    <string name="web_sdk_capable">DRM unterstützt. Melde dich an, um die Spotify-Wiedergabe zu testen.</string>
+    <string name="web_sdk_idle">Player gestoppt</string>
+    <string name="web_sdk_track">Spotify-Titellink oder URI</string>
+    <string name="web_sdk_stop">Test beenden</string>
+    <string name="web_sdk_background">Sobald die Wiedergabe startet, schalte den Bildschirm aus oder öffne eine andere App. Die Steuerung über die Benachrichtigung bleibt verfügbar. Dieser Prototyp unterstützt weder Überblenden noch Offline-Wiedergabe.</string>
+    <string name="web_sdk_running">Spotify-SDK-Wiedergabetest</string>
+    <string name="web_sdk_unsupported">Diese Android-WebView unterstützt das DRM nicht, das das Spotify Web Playback SDK benötigt. Ein Vordergrunddienst kann diese Browser-Einschränkung nicht beheben.</string>
+    <string name="web_sdk_premium">Spotify Premium wird benötigt.</string>
+    <string name="web_sdk_auth_error">Prüfe deine Client-ID und die registrierte URI und autorisiere dann erneut.</string>
+    <string name="web_sdk_forbidden">Spotify hat die Wiedergabe abgelehnt. Prüfe Premium, die SDK-Berechtigungen und den Zugriff auf deine Entwickler-App.</string>
+    <string name="web_sdk_rate_limit">Spotify-Anfragelimit erreicht. Warte, bevor du es erneut versuchst.</string>
+    <string name="web_sdk_invalid_track">Gib einen Spotify-Titellink oder eine spotify:track:-URI ein.</string>
+    <string name="web_sdk_focus">Eine andere App steuert gerade die Audioausgabe. Versuche es erneut.</string>
+    <string name="web_sdk_play_error">Player-Verbindung oder Wiedergabe fehlgeschlagen. Beende den Test und verbinde dich neu.</string>
+    <string name="web_sdk_failed">Player nicht verfügbar</string>
+    <string name="web_sdk_recovery_title">Spotify-Wiedergabe einschalten</string>
+    <string name="web_sdk_recovery_explainer">Spotify spielt die Songs dieses Kontos nicht im normalen Player von Square ab. Square kann stattdessen den offiziellen Web-Player von Spotify nutzen, angemeldet über deine Entwickler-App.</string>
+    <string name="web_sdk_enable">Wiedergabe aktivieren</string>
+    <string name="web_sdk_settings_title">Alternative Spotify-Wiedergabe</string>
+    <string name="web_sdk_limits">Mit diesem Player sind Überblenden, Audioeffekte, Karaoke, Klangqualität und Downloads nicht verfügbar.</string>
+    <string name="web_sdk_settings_open">Web-Player einrichten</string>
+    <string name="web_sdk_authorized">Spotify-Konto autorisiert</string>
     <string name="playlist_description">Beschreibung (optional)</string>
     <string name="choose_cover">Cover wählen</string>
     <string name="change_cover">Cover ändern</string>
@@ -570,6 +617,8 @@
     <string name="recap_tracks">Meistgespielte Songs</string>
     <string name="recap_artists">Meistgehörte Künstler</string>
     <string name="recap_partial">Gespeicherte Wiedergaben und der aktuelle Spotify-Verlauf. Frühere oder nicht synchronisierte Wiedergaben können fehlen. Minuten werden nur in Square gemessen.</string>
+    <string name="smart_shuffle">Smart Shuffle</string>
+    <string name="smart_shuffle_unavailable">Smart Shuffle ist für diese Playlist gerade nicht verfügbar.</string>
     <string name="telegram_community">Telegram-Community</string>
     <string name="login_in_progress">Anmeldung bei Spotify läuft…</string>
     <string name="login_channel">Anmeldung</string>
@@ -695,6 +744,7 @@
     <string name="lyrics_folder_forget">Ordner vergessen</string>
     <string name="lyrics_folder_note">Square zeigt eine .lrc-Datei mit demselben Namen wie der Song daneben an, etwa song.mp3 und song.lrc. Ab Android 13 muss es den Ordner deiner Musik kennen. In den Tags des Songs gespeicherte Songtexte werden auch ohne ihn gelesen.</string>
     <string name="stream_quality">Streamqualität</string>
+    <string name="stream_downloaded">Wiedergabe aus deinem Download</string>
     <string name="stream_quality_lossless">Verlustfrei</string>
     <string name="stream_quality_very_high">Sehr hoch</string>
     <string name="stream_quality_high">Hoch</string>
@@ -750,6 +800,10 @@
     <string name="jam_join_failed">Beitritt zum Jam nicht möglich</string>
     <string name="jam_scan">Jam-Code scannen</string>
     <string name="jam_of">Jam von %1$s</string>
+    <string name="wrapped_title">Dein Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Erlebe dein Jahr auf Spotify noch einmal.</string>
+    <string name="wrapped_go">Los geht\'s!</string>
+    <string name="wrapped_for_you">Deine Top-Songs</string>
     <string name="lyrics_syllable">Silbe für Silbe</string>
     <string name="lyrics_sync_mode">Synchronisierung</string>
     <string name="lyrics_sync_syllable">Silbe</string>
@@ -768,26 +822,4 @@
     <string name="lyrics_jump">Sprung</string>
     <string name="lyrics_size">Textgröße</string>
     <string name="lyrics_recenter">Zurück zum Song</string>
-    <string name="lyrics_in_notification">Zeile in der Benachrichtigung</string>
-    <string name="lyrics_in_notification_summary">Die gesungene Zeile unter dem Titel in der Benachrichtigung und auf dem Sperrbildschirm zeigen</string>
-    <string name="glass_bar_blur">Unschärfe in der Titelleiste</string>
-    <string name="glass_group_effects">Effekte</string>
-    <string name="create_playlist">Playlist</string>
-    <string name="create_collaborative">Gemeinsame Playlist</string>
-    <string name="create_mixed">Gemixte Playlist</string>
-    <string name="create_blend">Blend</string>
-    <string name="create_jam">Jam</string>
-    <string name="create_link_failed">Einladungslink konnte nicht erstellt werden</string>
-    <string name="create_mix_failed">Die Playlist wurde erstellt, aber Spotify hat sie nicht gemixt</string>
-    <string name="blend_share_text">Erstell mit mir einen Blend auf Spotify</string>
-    <string name="collaborative_share_text">Füg mit mir Songs zu %1$s hinzu</string>
-    <string name="blend_joined">Blend erstellt: Er ist in deiner Bibliothek</string>
-    <string name="blend_join_failed">Beitritt zum Blend fehlgeschlagen</string>
-    <string name="contributor_joined">Du kannst jetzt Songs zu dieser Playlist hinzufügen</string>
-    <string name="contributor_join_failed">Beitritt zur Playlist fehlgeschlagen</string>
-    <string name="create_playlist_note">Songs und Folgen deiner Wahl</string>
-    <string name="create_collaborative_note">Mit Freunden: Sie fügen auch Songs hinzu</string>
-    <string name="create_mixed_note">Songs, die ineinander übergehen wie bei einem DJ</string>
-    <string name="create_blend_note">Dein Geschmack und der eines Freundes in einer Playlist</string>
-    <string name="create_jam_note">Hört zusammen, wo immer ihr seid</string>
 </resources>
