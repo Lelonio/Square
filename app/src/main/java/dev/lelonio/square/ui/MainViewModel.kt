@@ -690,9 +690,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         feedJob = viewModelScope.launch {
             // The gateway goes through the engine, which may still be starting.
             if (container.spotifySignedIn) withTimeoutOrNull(8000L) { awaitEngine() }
-            // The catalogue's new releases are the Web API's alone; the rest
-            // of the feed is the gateway's first.
-            val releases = if (!container.webApi.isReady) emptyList() else runCatching {
+            // The catalogue's new releases: the albums on Spotify's own New
+            // releases page, which needs no key of one's own; the Web API's
+            // list where that page has none.
+            val releases = gatewayReleases().ifEmpty { if (!container.webApi.isReady) emptyList() else runCatching {
                 container.api.newReleases().albums?.items.orEmpty().mapNotNull { album ->
                     SearchItem(
                         uri = album.uri ?: return@mapNotNull null,
@@ -702,7 +703,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }.onFailure { android.util.Log.w(TAG, "new releases unavailable: ${describe(it)}") }
-                .getOrDefault(emptyList())
+                .getOrDefault(emptyList()) }
 
             val artists = container.gateway.topContent("SHORT_TERM", artists = TOP_ARTISTS, tracks = 0)
                 ?.first?.takeIf { it.isNotEmpty() }
@@ -3829,6 +3830,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * list are on "made for you", and the charts are how it knows to leave
      * them to New.
      */
+    /** The albums of Spotify's New releases page, read as the New tab reads it. */
+    private suspend fun gatewayReleases(): List<SearchItem> {
+        val page = _releasesPage.value.ifEmpty {
+            withContext(Dispatchers.IO) {
+                container.gateway.browsePage(dev.lelonio.square.data.SpotifyBrowse.Pages.NEW_RELEASES)
+                    ?.let { dev.lelonio.square.data.SpotifyBrowse.parse(it) }
+                    .orEmpty()
+            }.also { if (it.isNotEmpty() && _releasesPage.value.isEmpty()) _releasesPage.value = it }
+        }
+        return page.flatMap { it.items }
+            .filter { it.uri.startsWith("spotify:album:") }
+            .distinctBy { it.uri }
+            .map { SearchItem(uri = it.uri, title = it.name, subtitle = it.subtitle.orEmpty(), artworkUrl = it.artworkUrl) }
+    }
+
     fun loadBrowse() {
         if (browseJob?.isActive == true) return
         if (_releasesPage.value.isNotEmpty() && _madeForYouPage.value.isNotEmpty()) return

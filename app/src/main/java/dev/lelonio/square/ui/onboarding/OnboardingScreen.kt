@@ -71,31 +71,21 @@ import dev.lelonio.square.ui.theme.InkDim
 /**
  * What a new install has to be told before it can play anything.
  *
- * This exists because Square cannot be configured by tapping "sign in" once,
- * and no amount of design makes that go away: playback authenticates as
- * librespot's shared client id, whose Web API quota is spent by every
- * librespot-based client on earth, so search and everything else that reads the
- * Web API needs an application the *user* registers. That is a trip to a
- * developer dashboard, a redirect URI that must match to the character, and a
- * client id pasted back: steps nobody would guess, and each of which fails
- * silently and differently when got wrong.
- *
- * So it is a tutorial rather than a form: one instruction per screen, in the
- * order the work has to be done, with the exact strings to type made copyable
- * instead of described.
+ * Signing in is all Spotify needs: everything Square reads and changes goes
+ * through Spotify's own services, as its apps use them, with the session that
+ * signing in opens. The application of one's own on Spotify's developer
+ * dashboard this guide used to walk through, for the Web API, is now only a
+ * fallback, offered in the settings to whoever wants it. Then the player:
+ * librespot, ready as it is, or Soloist and its few steps.
  *
  * Shown once, over everything, on the first run. It can be left at any point,
- * since the app still works, badly, without a Web API application, and it stays
- * reachable from the settings afterwards. Drawn in ink on the page's ground;
- * see SetupPieces for why.
+ * and it stays reachable from the settings afterwards. Drawn in ink on the
+ * page's ground; see SetupPieces for why.
  */
 @Composable
 fun OnboardingScreen(
     state: MainViewModel.UiState,
-    webApi: MainViewModel.WebApiState,
     onLogIn: () -> Unit,
-    onClientIdChange: (String) -> Unit,
-    onConnectWebApi: () -> Unit,
     /** The chosen language tag, empty for the phone's own. */
     language: String,
     onLanguage: (String) -> Unit,
@@ -109,7 +99,7 @@ fun OnboardingScreen(
     val soloist = dev.lelonio.square.ui.settings.rememberSoloistSetup()
     // Soloist chosen: its three steps follow the choice, one page each.
     val pages = buildList {
-        add(Page.WELCOME); add(Page.LOG_IN); add(Page.DASHBOARD); add(Page.CLIENT_ID)
+        add(Page.WELCOME); add(Page.LOG_IN)
         if (engine) {
             add(Page.ENGINE)
             if (soloist.chosen) { add(Page.SOLOIST_KEY); add(Page.SOLOIST_DOWNLOAD); add(Page.SOLOIST_SIGN_IN) }
@@ -161,8 +151,6 @@ fun OnboardingScreen(
                         connecting = state is MainViewModel.UiState.Loading,
                         onLogIn = onLogIn,
                     )
-                    Page.DASHBOARD -> Dashboard(redirectUri = webApi.redirectUri)
-                    Page.CLIENT_ID -> ClientId(webApi, onClientIdChange, onConnectWebApi)
                     Page.ENGINE -> Engine(soloist)
                     Page.SOLOIST_KEY -> SoloistKeyStep(soloist)
                     Page.SOLOIST_DOWNLOAD -> SoloistDownloadStep(soloist)
@@ -175,7 +163,7 @@ fun OnboardingScreen(
 }
 
 /** The guide's pages, in order; the Soloist ones only when it is chosen. */
-internal enum class Page { WELCOME, LOG_IN, DASHBOARD, CLIENT_ID, ENGINE, SOLOIST_KEY, SOLOIST_DOWNLOAD, SOLOIST_SIGN_IN, DONE }
+internal enum class Page { WELCOME, LOG_IN, ENGINE, SOLOIST_KEY, SOLOIST_DOWNLOAD, SOLOIST_SIGN_IN, DONE }
 
 /** Whether a Soloist step is done, so the way on opens; any other page always is. */
 internal fun soloistStepDone(page: Page, soloist: dev.lelonio.square.ui.settings.SoloistSetupUi): Boolean = when (page) {
@@ -184,12 +172,6 @@ internal fun soloistStepDone(page: Page, soloist: dev.lelonio.square.ui.settings
     Page.SOLOIST_SIGN_IN -> soloist.signedIn
     else -> true
 }
-
-/** The steps that are work, as the header counts them: the first and last are not. */
-private const val WORK_STEPS = 3
-
-@Composable
-private fun stepOf(index: Int): String = stringResource(R.string.onboarding_step_of, index, WORK_STEPS)
 
 @Composable
 private fun Welcome(language: String, onLanguage: (String) -> Unit) {
@@ -209,7 +191,7 @@ private fun LogIn(
     connecting: Boolean,
     onLogIn: () -> Unit,
 ) {
-    StepHeader(stringResource(R.string.onboarding_login_title), stepOf(1), PhosphorIcons.Fill.SpotifyLogo)
+    StepHeader(stringResource(R.string.onboarding_login_title), icon = PhosphorIcons.Fill.SpotifyLogo)
     ProseText(stringResource(R.string.onboarding_login_1))
     Note(stringResource(R.string.onboarding_login_2))
 
@@ -222,128 +204,6 @@ private fun LogIn(
             onClick = onLogIn,
             busy = connecting,
         )
-    }
-}
-
-@Composable
-private fun Dashboard(redirectUri: String) {
-    val uriHandler = LocalUriHandler.current
-    val clipboard = LocalClipboardManager.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    StepHeader(stringResource(R.string.onboarding_key_title), stepOf(2), PhosphorIcons.Regular.Code)
-    ProseText(stringResource(R.string.onboarding_key_intro))
-
-    CardButton(
-        title = stringResource(R.string.onboarding_open_dashboard),
-        detail = DASHBOARD_URL.removePrefix("https://"),
-        icon = PhosphorIcons.Regular.ArrowUpRight,
-        onClick = { openOrCopy(uriHandler, clipboard, context, DASHBOARD_URL) },
-        modifier = Modifier.padding(top = 18.dp),
-    )
-
-    // The seven things to do there, as one list in one card rather than seven
-    // paragraphs down the page: it is a checklist, and it reads as one when
-    // the numbers line up and the address to copy sits in its own line.
-    Column(
-        Modifier
-            .padding(top = 12.dp)
-            .fillMaxWidth()
-            .setupCard()
-            .padding(vertical = 4.dp),
-    ) {
-        ListStep(1, stringResource(R.string.onboarding_step_login))
-        ListDivider()
-        ListStep(2, stringResource(R.string.onboarding_step_create))
-        ListDivider()
-        ListStep(3, stringResource(R.string.onboarding_step_names))
-        ListDivider()
-        ListStep(4, stringResource(R.string.onboarding_step_redirect)) {
-            Row(
-                Modifier
-                    .padding(top = 10.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Ink.copy(alpha = 0.06f))
-                    .padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    redirectUri,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                QuietButton(
-                    stringResource(R.string.copy),
-                    onClick = { clipboard.setText(AnnotatedString(redirectUri)) },
-                )
-            }
-        }
-        ListDivider()
-        ListStep(5, stringResource(R.string.onboarding_step_api))
-        ListDivider()
-        ListStep(6, stringResource(R.string.onboarding_step_terms))
-        ListDivider()
-        ListStep(7, stringResource(R.string.onboarding_step_client_id))
-    }
-    Note(stringResource(R.string.onboarding_step_secret))
-}
-
-@Composable
-private fun ClientId(
-    webApi: MainViewModel.WebApiState,
-    onClientIdChange: (String) -> Unit,
-    onConnectWebApi: () -> Unit,
-) {
-    StepHeader(stringResource(R.string.onboarding_paste_title), stepOf(3), PhosphorIcons.Regular.Key)
-    if (webApi.connected) {
-        ProseText(stringResource(R.string.onboarding_paste_done))
-        Spacer(Modifier.height(18.dp))
-        DoneRow(stringResource(R.string.onboarding_key_linked))
-    } else {
-        ProseText(stringResource(R.string.onboarding_paste_hint))
-        // The field and the button the settings show, in the guide's ink: the
-        // same value and the same action, so what is linked here is linked
-        // there. The settings' own form is drawn in the accent, and here the
-        // accent would be whatever record is playing.
-        OutlinedTextField(
-            value = webApi.clientId,
-            onValueChange = onClientIdChange,
-            label = { Text(stringResource(R.string.client_id)) },
-            singleLine = true,
-            enabled = !webApi.connecting,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Ink,
-                unfocusedTextColor = Ink,
-                focusedBorderColor = Ink,
-                unfocusedBorderColor = Ink.copy(alpha = 0.22f),
-                focusedLabelColor = Ink,
-                unfocusedLabelColor = InkDim,
-                cursorColor = Ink,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 18.dp),
-        )
-        if (webApi.error != null) {
-            Text(
-                webApi.error,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        SecondaryButton(
-            stringResource(R.string.connect),
-            onClick = onConnectWebApi,
-            busy = webApi.connecting,
-            modifier = Modifier.padding(top = 14.dp),
-        )
-        Note(stringResource(R.string.onboarding_paste_error))
     }
 }
 
@@ -621,7 +481,7 @@ private fun LanguageChips(language: String, backdrop: dev.lelonio.square.ui.glas
     }
 }
 
-private const val DASHBOARD_URL = "https://developer.spotify.com/dashboard"
+internal const val DASHBOARD_URL = "https://developer.spotify.com/dashboard"
 
 /**
  * Opens [url] in the browser, or copies it and says so when nothing will open

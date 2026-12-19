@@ -397,9 +397,7 @@ fun SettingsScreen(
                     RowDivider()
                     ActionRow(stringResource(R.string.disconnect), destructive = true, onClick = onDisconnectWebApi)
                 } else {
-                    // The full explanation, because with no application
-                    // connected search does not work at all and the reason is
-                    // not something anyone would guess.
+                    // Optional: what it is for, and how to make one.
                     WebApiSetup(webApi, backdrop, onClientIdChange, onConnectWebApi)
                 }
             }

@@ -238,35 +238,17 @@
     <string name="later">Để sau</string>
     <string name="needs_your_app">Bạn cần ứng dụng Spotify của riêng mình: hãy thiết lập trong phần Tìm kiếm.</string>
     <!-- Web API setup -->
-    <string name="turn_on_search">BẬT TÌM KIẾM</string>
-    <string name="web_api_explainer">Tính năng tìm kiếm sử dụng Web API của Spotify — dịch vụ có giới hạn số lượt yêu cầu cho mỗi ứng dụng. Hãy tạo một ứng dụng trên bảng điều khiển dành cho nhà phát triển và dán Client ID vào đây để dùng hạn ngạch riêng của bạn.</string>
     <string name="redirect_uri_note">Phải thêm đúng Redirect URI này vào ứng dụng:</string>
     <!-- Onboarding -->
     <string name="onboarding_start">Bắt đầu nghe</string>
     <string name="onboarding_welcome_1">Nhạc Spotify của bạn, cùng lời bài hát, canvas và hiệu ứng âm thanh.</string>
     <string name="onboarding_welcome_2">Cần có tài khoản Spotify Premium.</string>
-    <string name="onboarding_welcome_3">Ba bước là xong. Năm phút, một lần duy nhất.</string>
     <string name="onboarding_step_of">Bước %1$d / %2$d</string>
     <string name="onboarding_login_title">Đăng nhập Spotify</string>
     <string name="onboarding_login_1">Trình duyệt sẽ mở trang của Spotify. Sau khi bạn cấp quyền, ứng dụng sẽ tự động đưa bạn quay lại đây.</string>
     <string name="onboarding_login_2">Bạn chỉ nhập mật khẩu trên trang của chính Spotify: Square không bao giờ thấy nó.</string>
     <string name="onboarding_login_done">Đã đăng nhập</string>
-    <string name="onboarding_key_title">Tạo khóa của riêng bạn</string>
-    <string name="onboarding_key_intro">Tìm kiếm và gợi ý đi qua API của Spotify, và phải dùng bằng một khóa cá nhân. Chỉ mất một phút, miễn phí và không cần thẻ.</string>
     <string name="onboarding_open_dashboard">Mở bảng điều khiển</string>
-    <string name="onboarding_step_login">Đăng nhập bằng đúng tài khoản Spotify đó.</string>
-    <string name="onboarding_step_create">Ở góc trên bên phải, nhấn “Create app”.</string>
-    <string name="onboarding_step_names">Tên ứng dụng và Mô tả ứng dụng: điền gì cũng được, ví dụ Square. Website: để trống.</string>
-    <string name="onboarding_step_redirect">Redirect URI: dán dòng bên dưới rồi nhấn “Add”. Kiểm tra rằng nó đã hiện trong danh sách dưới ô nhập, nếu không là chưa được lưu.</string>
-    <string name="onboarding_step_api">Ở mục “Which API/SDKs are you planning to use?”, tích vào Web API.</string>
-    <string name="onboarding_step_terms">Đồng ý các điều khoản rồi nhấn “Save”.</string>
-    <string name="onboarding_step_client_id">Trên trang của ứng dụng, nhấn “Settings”: Client ID nằm ở mục “Basic Information”. Sao chép nó.</string>
-    <string name="onboarding_step_secret">Không cần Client secret: đừng sao chép và đừng nhập nó ở bất kỳ đâu.</string>
-    <string name="onboarding_paste_title">Dán Client ID</string>
-    <string name="onboarding_paste_done">Xong: tìm kiếm và gợi ý đã bật.</string>
-    <string name="onboarding_key_linked">Đã kết nối khóa</string>
-    <string name="onboarding_paste_hint">Dán Client ID vào đây rồi nhấn Kết nối. Trình duyệt mở một lần cuối để xác nhận.</string>
-    <string name="onboarding_paste_error">Nếu trình duyệt báo lỗi, hãy quay lại một bước: gần như luôn là do Redirect URI chưa được thêm vào danh sách.</string>
     <string name="onboarding_done_title">Đã hoàn tất</string>
     <string name="onboarding_done_1">Trang chủ hiển thị danh sách phát của bạn, và công cụ tìm kiếm giúp khám phá toàn bộ kho nhạc.</string>
     <string name="onboarding_done_2">Trong trình phát, vuốt để đổi bài và mở lời bài hát, hàng đợi cùng hiệu ứng từ thanh dưới ảnh bìa.</string>
@@ -826,4 +808,6 @@
     <string name="create_mixed_note">Các bài nối vào nhau như một DJ</string>
     <string name="create_blend_note">Gu của bạn và một người bạn, trong một danh sách</string>
     <string name="create_jam_note">Cùng nghe, dù ở đâu</string>
+    <string name="web_api_optional">KHÓA RIÊNG CỦA BẠN (TÙY CHỌN)</string>
+    <string name="web_api_fallback_explainer">Square hoạt động chỉ với đăng nhập Spotify của bạn. Nếu có gì không tải được, nó cũng có thể hỏi web API của Spotify, vốn giới hạn yêu cầu theo từng ứng dụng: hãy đăng ký một ứng dụng riêng trong bảng điều khiển nhà phát triển và dán client ID vào đây, giới hạn đó sẽ chỉ của riêng bạn.</string>
 </resources>

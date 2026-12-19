@@ -107,8 +107,8 @@
   to Square from any other device, and control your other devices (queue,
   skips, volume keys) from it. Moving playback between two phones running
   Square takes the song, the queue and the position along.
-- When the Web API refuses requests, likes, follows, the library, the home feed
-  and playlist editing go through Spotify's own player services instead.
+- No developer key needed: search, the library, likes, follows, the home feed
+  and playlist editing go through Spotify's own services, as its apps use them.
 - What your friends are listening to.
 - Similar playlists at the end of each playlist.
 - Song credits: performers, writers and producers.
@@ -171,11 +171,10 @@ the settings.
 
 - **YouTube Music** plays straight away. Signing in with Google, from the
   settings, is optional.
-- **Spotify** needs a Premium account and a few minutes of guided setup: you
-  sign in, then register a free app of your own in Spotify's developer
-  dashboard and paste its client ID. Search and a few other features go
-  through Spotify's Web API, which limits requests per app, so with your own
-  app the limit is yours alone. The setup walks you through every step.
+- **Spotify** needs a Premium account, and signing in is all: Square reads and
+  changes everything through Spotify's own services. A free app of your own in
+  Spotify's developer dashboard is optional, in the settings: Square then also
+  asks Spotify's Web API when one of those services fails.
 
 ## FAQ
 

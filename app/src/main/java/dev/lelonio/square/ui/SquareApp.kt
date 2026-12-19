@@ -4519,10 +4519,7 @@ fun SquareApp(
                 ) {
                     OnboardingScreen(
                         state = state,
-                        webApi = webApi,
                         onLogIn = viewModel::logIn,
-                        onClientIdChange = viewModel::onWebApiClientIdChange,
-                        onConnectWebApi = { viewModel.connectWebApi() },
                         language = language,
                         onLanguage = setLanguage,
                         onFinish = {
