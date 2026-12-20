@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,9 +89,13 @@ fun Artwork(
     val density = LocalDensity.current
 
     val shown = remember(url) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    val kind = LocalCoverKind.current
+    // An artist's circle takes part in the profile picture's change; its colour is
+    // what the bridge to it is made of.
+    val tone = if (kind == "artist") dev.lelonio.square.ui.theme.rememberArtworkColor(url).value else null
     Box(
         // Where a page opened from this cover grows from; see PageMorph.
-        modifier.clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
+        Modifier.arrives(kind, tone).then(modifier).clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
         contentAlignment = Alignment.Center,
     ) {
         if (url == DOWNLOADS_COVER) {
@@ -464,3 +470,6 @@ private fun GeneratedCover(title: String, corner: Dp) {
  * this is used.
  */
 private fun sizeHint(corner: Dp): Dp = (corner * 2.6f).coerceIn(16.dp, 96.dp)
+
+/** What a cover counts as when its page is changed from; an artist's circle has its own. */
+val LocalCoverKind = androidx.compose.runtime.compositionLocalOf { "cover" }

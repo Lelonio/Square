@@ -47,7 +47,7 @@ fun FilterChip(
     LiquidButton(
         onClick = onClick,
         backdrop = backdrop,
-        modifier = modifier,
+        modifier = Modifier.arrives("chip").then(modifier),
         interactionScale = 1.03f,
         stretch = 0.3f,
         anchor = AnchorStretchSettings(),
@@ -58,6 +58,9 @@ fun FilterChip(
         surfaceColor = if (selected) selectedColor else Color.Unspecified,
         contentHeight = CHIP_HEIGHT,
         contentPadding = 12.dp,
+        // Glass with nothing read from behind: film, light and edge are what a
+        // chip reads by, and sampling the page behind five of them is not.
+        clear = true,
     ) {
         // One child, so the button's own 8 between children does not add to
         // upstream's 6 between the icon and the label.
