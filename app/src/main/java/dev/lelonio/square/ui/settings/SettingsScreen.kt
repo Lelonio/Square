@@ -626,6 +626,16 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.Downloads && !sdkPlayback && "downloads" in openGroups) groupEnd(Group.DOWNLOADS)
 
+        // Folders whose songs stay out of the local files: voice notes, an
+        // app's sounds. On either source, as the local files are.
+        if (shown == SettingsPage.Downloads) groupHeading(Group.HIDDEN_FOLDERS, open = "hidden-folders" in openGroups) { toggleGroup("hidden-folders") }
+
+        if (shown == SettingsPage.Downloads && "hidden-folders" in openGroups) groupItem("hidden-folders", Group.HIDDEN_FOLDERS) {
+            HiddenFoldersSection()
+        }
+
+        if (shown == SettingsPage.Downloads && "hidden-folders" in openGroups) groupEnd(Group.HIDDEN_FOLDERS)
+
         if (shown == SettingsPage.Downloads) groupHeading(Group.CLEANUP, open = "cleanup" in openGroups) { toggleGroup("cleanup") }
 
         // The cleaning up, under everything it cleans: the songs first, then
@@ -2068,6 +2078,91 @@ private fun LyricsFolderSection() {
     }
 }
 
+/**
+ * Folders whose songs are kept out of the local files.
+ *
+ * Chosen with the system's folder picker and kept as paths, which is what the
+ * media index gives each song; no access to the folder is asked for or kept,
+ * since nothing in it is read. A hidden folder takes the folders under it
+ * with it. See LocalLibrary.isHidden.
+ */
+@Composable
+private fun HiddenFoldersSection() {
+    val context = LocalContext.current
+    val store = remember(context) {
+        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+    }
+    val hidden by store.hiddenFolders.collectAsStateWithLifecycle()
+    val primaryRoot = remember {
+        @Suppress("DEPRECATION")
+        android.os.Environment.getExternalStorageDirectory().path
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        val library = dev.lelonio.square.data.LocalLibrary
+        val id = runCatching { android.provider.DocumentsContract.getTreeDocumentId(tree) }.getOrNull().orEmpty()
+        val path = library.folderOfTreeId(tree.authority, id, primaryRoot)
+        if (path == null) {
+            // Downloads on Android 11 and later names a folder without its
+            // path; the same folder is there under the phone's storage.
+            val why = if (library.isDownloadsWithoutPath(tree.authority, id)) {
+                R.string.hidden_folders_from_storage
+            } else {
+                R.string.hidden_folders_unusable
+            }
+            android.widget.Toast.makeText(context, context.getString(why), android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        store.setHiddenFolders(store.hiddenFolders.value + path)
+    }
+    Section(stringResource(R.string.hidden_folders_title)) {
+        hidden.sortedBy { it.lowercase() }.forEach { path ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RowIcon(PhosphorIcons.Regular.FolderOpen)
+                // "/storage/emulated/0/Music/Rock" reads as "Music/Rock".
+                Text(
+                    path.removePrefix(primaryRoot).trimStart('/').ifEmpty { path },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clickable { store.setHiddenFolders(store.hiddenFolders.value - path) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        PhosphorIcons.Regular.Trash,
+                        contentDescription = stringResource(R.string.hidden_folders_remove),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            RowDivider()
+        }
+        ActionRow(
+            stringResource(R.string.hidden_folders_add),
+            destructive = false,
+            icon = PhosphorIcons.Regular.FolderOpen,
+        ) { runCatching { pick.launch(null) } }
+        RowDivider()
+        Text(
+            stringResource(R.string.hidden_folders_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = InkDim,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        )
+    }
+}
+
 @Composable
 private fun YouTubeQualitySection() {
     val context = LocalContext.current
@@ -2459,6 +2554,7 @@ private enum class Group(@StringRes val title: Int, @StringRes val summary: Int,
     COVERS(R.string.settings_group_covers, R.string.settings_group_covers_summary, PhosphorIcons.Regular.FilmStrip),
     SETUP(R.string.settings_group_setup, R.string.settings_group_setup_summary, PhosphorIcons.Regular.Key),
     DOWNLOADS(R.string.downloads, R.string.settings_group_downloads_summary, PhosphorIcons.Regular.DownloadSimple),
+    HIDDEN_FOLDERS(R.string.hidden_folders_title, R.string.settings_group_hidden_folders_summary, PhosphorIcons.Regular.FolderOpen),
     CLEANUP(R.string.storage_cleanup, R.string.settings_group_cleanup_summary, PhosphorIcons.Regular.Broom),
     LANGUAGE(R.string.language, R.string.settings_group_language_summary, PhosphorIcons.Regular.Translate),
     APPEARANCE(R.string.settings_group_appearance, R.string.settings_group_appearance_summary, PhosphorIcons.Regular.Palette),
