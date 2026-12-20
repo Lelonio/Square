@@ -463,6 +463,28 @@ private fun tabStep(from: String?, to: String?): Int? {
     return if (b > a) 1 else -1
 }
 
+/**
+ * A tab tapped while on a page that is no tab (a playlist, an artist): moves
+ * like a change between tabs, the page left going up and the tab's elements
+ * coming up. Null otherwise, and with the pieces off.
+ */
+private fun detailLeave(from: String?, to: String?): Int? {
+    if (!TabMotion.pieces || !TabMotion.tapped) return null
+    if (from == null || from in TAB_ORDER) return null
+    val b = TAB_ORDER.indexOf(to)
+    if (b < 0) return null
+    TabMotion.origin = TAB_X[b]
+    return 1
+}
+
+private fun tabChange(from: String?, to: String?): Int? = tabStep(from, to) ?: detailLeave(from, to)
+
+/** The page of a playlist or an artist, left by a tab: it goes up and fades. */
+private fun detailExit(): androidx.compose.animation.ExitTransition =
+    androidx.compose.animation.slideOutVertically(
+        tween(260, easing = TravelEasing),
+    ) { -it / 24 } + androidx.compose.animation.fadeOut(tween(200))
+
 /*
  * A tab change has to survive being interrupted, because the bar invites it:
  * drag the indicator back and forth and every release is another change (#171).
@@ -1934,7 +1956,7 @@ fun SquareApp(
                         // other way. Going back to Home is a pop underneath,
                         // and moves the same as any other tab change.
                         enterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
                                 .also { TabMotion.step = it ?: 0 }
                             // A page opened from a cover grows out of it, which
                             // the page does itself; see PageMorph.
@@ -1952,12 +1974,14 @@ fun SquareApp(
                             }
                         },
                         exitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
                                 .also { TabMotion.step = it ?: 0 }
                             if (targetState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.opening(targetState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER) {
+                                detailExit()
                             } else if (step != null) {
                                 tabExit()
                             } else {
@@ -1965,7 +1989,7 @@ fun SquareApp(
                             }
                         },
                         popEnterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
                                 .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
@@ -1978,12 +2002,14 @@ fun SquareApp(
                             }
                         },
                         popExitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
                                 .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER) {
+                                detailExit()
                             } else if (step != null) {
                                 tabExit(pop = true)
                             } else {
@@ -4809,7 +4835,8 @@ private fun NavHostController.switchTab(route: String) {
     if (currentDestination?.route != route) {
         // Which pieces travel has to be known before the new page is composed,
         // or its pieces are not there when the change starts.
-        TabMotion.step = tabStep(currentDestination?.route, route) ?: 0
+        TabMotion.tapped = currentDestination?.route !in TAB_ORDER
+        TabMotion.step = tabChange(currentDestination?.route, route) ?: 0
         TabMotion.leaving()
     }
     if (currentDestination?.route == route) return

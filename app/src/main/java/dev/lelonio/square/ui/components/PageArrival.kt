@@ -63,6 +63,10 @@ object TabMotion {
     @Volatile
     var pieces = false
 
+    /** Whether the change on its way was made by tapping a tab while on a page that is no tab, a playlist or an artist. */
+    @Volatile
+    var tapped = false
+
     /** +1 towards a tab on the right, -1 towards the left, 0 for anything else. */
     var step = 0
 
@@ -123,6 +127,7 @@ object TabMotion {
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val settle = Runnable {
+        tapped = false
         moving = false
     }
 }
