@@ -119,6 +119,8 @@ fun LiquidButton(
      * the button not reaching what the group drew.
      */
     ownGlass: Boolean = false,
+    /** Glass that neither blurs nor bends what is behind it; see liquidGlass. */
+    clear: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     val press = rememberGlassPressState()
@@ -178,8 +180,10 @@ fun LiquidButton(
     // Upstream's LiquidGlassBlendGroup: inside one, the group draws this
     // button's glass together with its neighbours', so they melt into one
     // another as they meet, and the button draws only what sits on it.
-    val apart = keepsOwnGlass()
-    val group = if (flat || ownGlass || apart) null else LocalGlassBlendGroup.current
+    // Drawn by a group, the glass would not fade with the button as a page comes
+    // up; for the length of the change it is drawn by the button itself.
+    val apart = keepsOwnGlass() || dev.lelonio.square.ui.components.tabChangeApart()
+    val group = if (flat || ownGlass || clear || apart) null else LocalGlassBlendGroup.current
     val member = remember(press, isInteractive) { GlassGroupMember(if (isInteractive) press else null) }
     if (group != null) {
         androidx.compose.runtime.DisposableEffect(group, member) {
@@ -257,6 +261,7 @@ fun LiquidButton(
                             null
                         },
                         onDrawTint = drawSurface,
+                        alwaysClear = clear,
                     )
                 }
             )

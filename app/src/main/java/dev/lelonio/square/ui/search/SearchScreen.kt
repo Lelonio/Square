@@ -1,5 +1,7 @@
 package dev.lelonio.square.ui.search
 
+import dev.lelonio.square.ui.components.arrives
+import dev.lelonio.square.ui.components.room
 import dev.lelonio.square.ui.PageCard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -463,9 +465,9 @@ private fun KindRow(
     onSelect: (Kind) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).room(10.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(
             Kind.entries.filter { (it != Kind.VIDEOS || hasVideos) && (it != Kind.PODCASTS || hasPodcasts) },
@@ -524,13 +526,13 @@ private fun HistoryTitle(onClear: () -> Unit) {
             stringResource(R.string.search_history).uppercase(),
             style = MaterialTheme.typography.labelLarge,
             color = InkDim,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.arrives("heading").weight(1f),
         )
         Text(
             stringResource(R.string.clear_history),
             style = MaterialTheme.typography.labelLarge,
             color = InkDim,
-            modifier = Modifier
+            modifier = Modifier.arrives("heading")
                 .pressable(onClear, shape = RoundedCornerShape(12.dp), pressedScale = 0.96f)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         )
@@ -543,7 +545,7 @@ private fun SectionTitle(text: String) {
         text.uppercase(),
         style = MaterialTheme.typography.labelLarge,
         color = InkDim,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 6.dp),
+        modifier = Modifier.arrives("heading").padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 6.dp),
     )
 }
 
@@ -568,6 +570,7 @@ private fun ResultRow(
     PageCard { card ->
         Row(
             Modifier
+                .arrives("row")
                 .fillMaxWidth()
                 .then(card)
                 .pressable(onClick, shape = RoundedCornerShape(16.dp), pressedScale = 0.98f, onLongClick = onMenu)
@@ -588,8 +591,7 @@ private fun ResultRow(
                     .padding(start = 14.dp)
                     .weight(1f),
             ) {
-                Text(
-                    title,
+                Text(modifier = Modifier.arrives("caption"), text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = if (highlighted) MaterialTheme.colorScheme.primary else Ink,
                     maxLines = 1,
@@ -602,15 +604,14 @@ private fun ResultRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = Ink,
                             maxLines = 1,
-                            modifier = Modifier
+                            modifier = Modifier.arrives("caption")
                                 .padding(end = 8.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(BadgeFilm)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
-                    Text(
-                        subtitle,
+                    Text(modifier = Modifier.arrives("caption"), text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDim,
                         maxLines = 1,
@@ -640,8 +641,7 @@ private fun Message(text: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = InkDim,
-        textAlign = TextAlign.Center,
-    )
+        textAlign = TextAlign.Center, modifier = Modifier.arrives("caption"))
 }
 
 @Composable

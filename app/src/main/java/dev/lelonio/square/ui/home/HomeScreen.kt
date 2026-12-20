@@ -1,5 +1,8 @@
 package dev.lelonio.square.ui.home
 
+import dev.lelonio.square.ui.components.arrives
+import dev.lelonio.square.ui.components.room
+import dev.lelonio.square.ui.components.Piece
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.LocalPageArea
@@ -596,7 +599,7 @@ fun HomeScreen(
                         key = { it.uri },
                         contentType = { "releases" },
                     ) { item ->
-                        FeedCard(item) { onOpenItem(item) }
+                        Piece { FeedCard(item) { onOpenItem(item) } }
                     }
                 }
 
@@ -754,7 +757,7 @@ private fun Header(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp)
+                .padding(start = 24.dp, end = 20.dp)
                 // The top padding, as a layout pass: `padding()` takes a Dp,
                 // which would have to be computed while composing.
                 .layout { measurable, constraints ->
@@ -764,7 +767,9 @@ private fun Header(
                         placeable.place(0, top)
                     }
                 },
-            verticalAlignment = Alignment.CenterVertically,
+            // Bottom, as the other tabs' headings are, so the picture stands in
+            // the same place on every tab.
+            verticalAlignment = Alignment.Bottom,
         ) {
             Column(Modifier.weight(1f)) {
                 // The account, and which service it is an account for.
@@ -781,6 +786,7 @@ private fun Header(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .arrives("overline")
                         .clickable(
                             onClickLabel = stringResource(if (service == R.string.backend_spotify) R.string.backend_youtube else R.string.backend_spotify),
                             onClick = onSwitchSource,
@@ -835,6 +841,7 @@ private fun Header(
                     nameHeight = 22.dp,
                     plate = backdrop,
                     modifier = Modifier
+                        .arrives("title")
                         .padding(top = 10.dp)
                         .graphicsLayer {
                             val scale = 1f - 0.22f * collapse()
@@ -858,28 +865,34 @@ private fun Header(
             // not deserve a tab. Absent rather than empty when nobody is
             // playing: a control that opens onto nothing is worse than no
             // control.
-            if (friends.isNotEmpty()) {
-                FriendFaces(friends, onOpenFriends)
-            }
+            Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (friends.isNotEmpty()) {
+                    FriendFaces(friends, onOpenFriends)
+                }
 
-            dev.lelonio.square.ui.components.ProfilePicture(
-                url = avatarUrl,
-                name = name,
-                size = 46.dp,
-                modifier = Modifier
-                    .padding(start = 14.dp)
-                    // Measured from the scroll rather than sized in
-                    // composition; see the note on `collapse`.
-                    .layout { measurable, _ ->
-                        val side = lerp(46.dp, 36.dp, collapse()).roundToPx()
-                        val placeable = measurable.measure(Constraints.fixed(side, side))
-                        layout(side, side) { placeable.place(0, 0) }
-                    }
-                    .clip(CircleShape)
-                    .pressable(onOpenSettings, pressedScale = 0.90f)
-                    .softShadow(CircleShape, elevation = 10.dp),
-                decodeSize = 46.dp,
-            )
+                // The gap sits outside the picture, so that what travels between
+                // tabs is the picture alone, the same size on every tab.
+                androidx.compose.foundation.layout.Box(Modifier.padding(start = 14.dp)) {
+                    dev.lelonio.square.ui.components.ProfilePicture(
+                        url = avatarUrl,
+                        name = name,
+                        size = 46.dp,
+                        modifier = Modifier
+                            .arrives("button")
+                            // Measured from the scroll rather than sized in
+                            // composition; see the note on `collapse`.
+                            .layout { measurable, _ ->
+                                val side = lerp(46.dp, 36.dp, collapse()).roundToPx()
+                                val placeable = measurable.measure(Constraints.fixed(side, side))
+                                layout(side, side) { placeable.place(0, 0) }
+                            }
+                            .clip(CircleShape)
+                            .pressable(onOpenSettings, pressedScale = 0.90f)
+                            .softShadow(CircleShape, elevation = 10.dp),
+                        decodeSize = 46.dp,
+                    )
+                }
+            }
         }
 
         // The chips carry the header's bottom margin with them; without them
@@ -896,9 +909,9 @@ private fun FilterRow(
     onSelect: (Feed) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
+        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).room(10.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(chips, key = { it.name }) { entry ->
             if (entry == Feed.WRAPPED) {
@@ -929,6 +942,7 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
     dev.lelonio.square.ui.glass.LiquidButton(
         onClick = onClick,
         backdrop = backdrop,
+        modifier = Modifier.arrives("chip"),
         interactionScale = 1.03f,
         stretch = 0.3f,
         contentHeight = 33.dp,
@@ -1160,7 +1174,7 @@ private fun ArtistCell(artist: SearchItem, modifier: Modifier = Modifier, onClic
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp),
             )
         }
     }
@@ -1193,7 +1207,7 @@ private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp),
             )
         }
     }
@@ -1227,7 +1241,7 @@ private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
                 // together push the next shelf off its own baseline.
                 maxLines = if (playlist.subtitle == null) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
             )
             playlist.subtitle?.let {
                 Text(
@@ -1236,7 +1250,7 @@ private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
                     color = InkDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                    modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
                 )
             }
         }
@@ -1266,7 +1280,7 @@ private fun TrackTile(track: CatalogTrack, onClick: () -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
         )
         Text(
             track.artist,
@@ -1274,7 +1288,7 @@ private fun TrackTile(track: CatalogTrack, onClick: () -> Unit) {
             color = InkDim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
         )
     }
 }
@@ -1376,7 +1390,7 @@ private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
             )
             Text(
                 item.subtitle,
@@ -1384,7 +1398,7 @@ private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
                 color = InkDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
             )
         }
     }
@@ -1409,7 +1423,7 @@ private fun <T> Carousel(
 
 @Composable
 private fun Heading(text: String, strapline: String? = null, top: androidx.compose.ui.unit.Dp = 30.dp) {
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = top)) {
+    Column(Modifier.arrives("heading").padding(start = 24.dp, end = 24.dp, top = top)) {
         // Above the title, smaller and quieter, the way the service writes it:
         // "MIX", "START RADIO FROM A SONG", an artist's name. It is most of
         // what tells two shelves with the same title apart.
@@ -1467,6 +1481,7 @@ private fun QuickPicks(tracks: List<CatalogTrack>, onPlay: (Int) -> Unit) {
 private fun QuickPickRow(track: CatalogTrack, onClick: () -> Unit) {
     Row(
         Modifier
+            .arrives("row")
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .pressable(onClick)
@@ -1485,15 +1500,13 @@ private fun QuickPickRow(track: CatalogTrack, onClick: () -> Unit) {
                 track.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.arrives("caption"))
             Text(
                 track.artist,
                 style = MaterialTheme.typography.bodySmall,
                 color = InkDim,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.arrives("caption"))
         }
     }
 }

@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowsOut
+import com.adamglin.phosphoricons.regular.Cursor
+import com.adamglin.phosphoricons.regular.PlayCircle
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.Check
 import com.adamglin.phosphoricons.regular.TextAa
@@ -746,32 +748,6 @@ fun SettingsScreen(
                     }
                     PlainToggle(checked = pureBlack, onChange = store::setPureBlack)
                 }
-                // Off, a record's page slides in as it used to: less to draw,
-                // for a phone that struggles with it.
-                val motion = remember(context) {
-                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
-                }
-                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
-                RowDivider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { motion.setPagesFromCover(!fromCover) }
-                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(R.string.pages_from_cover_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkDim,
-                        )
-                    }
-                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
-                }
             }
         }
 
@@ -823,6 +799,62 @@ fun SettingsScreen(
         }
 
         if (shown == SettingsPage.App && "appearance" in openGroups) groupEnd(Group.APPEARANCE)
+
+        // How pages open and tabs change, kept apart from the look of the app.
+        if (shown == SettingsPage.App) groupHeading(Group.ANIMATIONS, open = "animations" in openGroups) { toggleGroup("animations") }
+
+        if (shown == SettingsPage.App && "animations" in openGroups) groupItem("animations", Group.ANIMATIONS) {
+            Section(stringResource(R.string.settings_group_animations)) {
+                // Off, a record's page slides in as it used to: less to draw,
+                // for a phone that struggles with it.
+                val motion = remember(context) {
+                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                }
+                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setPagesFromCover(!fromCover) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.pages_from_cover_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
+                }
+                val pieces by motion.tabPieces.collectAsStateWithLifecycle()
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setTabPieces(!pieces) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.Cursor)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.tab_pieces), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.tab_pieces_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = pieces, onChange = motion::setTabPieces)
+                }
+            }
+        }
+
+        if (shown == SettingsPage.App && "animations" in openGroups) groupEnd(Group.ANIMATIONS)
 
         if (shown == SettingsPage.App) groupHeading(Group.SYSTEM, open = "system" in openGroups) { toggleGroup("system") }
 
@@ -2462,6 +2494,7 @@ private enum class Group(@StringRes val title: Int, @StringRes val summary: Int,
     CLEANUP(R.string.storage_cleanup, R.string.settings_group_cleanup_summary, PhosphorIcons.Regular.Broom),
     LANGUAGE(R.string.language, R.string.settings_group_language_summary, PhosphorIcons.Regular.Translate),
     APPEARANCE(R.string.settings_group_appearance, R.string.settings_group_appearance_summary, PhosphorIcons.Regular.Palette),
+    ANIMATIONS(R.string.settings_group_animations, R.string.settings_group_animations_summary, PhosphorIcons.Regular.PlayCircle),
     SYSTEM(R.string.page_app_system, R.string.settings_group_system_summary, PhosphorIcons.Regular.GearSix),
     ABOUT(R.string.about, R.string.settings_group_about_summary, PhosphorIcons.Regular.Info),
     HELP(R.string.help_feedback, R.string.settings_group_help_summary, PhosphorIcons.Regular.Lifebuoy),

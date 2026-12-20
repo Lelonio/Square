@@ -266,6 +266,7 @@ fun LiquidBottomTabs(
                         // panel switcher is not a different material from the bar.
                         blurRadiusDp = LocalGlassEffectConfig.current.blurRadius,
                         ownBackdrop = backdrop,
+                        easesOnTabs = true,
                         layerBlock = {
                             val progress = dampedDragAnimation.pressProgress
                             val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)

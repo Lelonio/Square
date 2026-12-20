@@ -501,7 +501,20 @@ fun Modifier.liquidGlass(
      * material runs; elsewhere the members draw their own glass.
      */
     group: (() -> GlassGroupFrame)? = null,
+    /**
+     * For the bars, which show a page that is moving under them during a tab
+     * change: for that time the page is photographed thirty times a second
+     * rather than on every frame. The material stays what it is, so there is
+     * nothing to see switching.
+     */
+    easesOnTabs: Boolean = false,
+    /**
+     * The player's clear glass, wherever this is: the film, the light and the
+     * edge of the material, with nothing behind it sampled, blurred or bent.
+     */
+    alwaysClear: Boolean = false,
 ): Modifier {
+    val eased = easesOnTabs && dev.lelonio.square.ui.components.TabMotion.moving
     // The plain film while the player or a page moves, on a mid-range phone;
     // see FrameRate.glassLite.
     @Suppress("NAME_SHADOWING")
@@ -541,8 +554,9 @@ fun Modifier.liquidGlass(
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current
-    val heldStill: () -> Boolean = remember(frozen, appFrozen) {
-        if (frozen === appFrozen) frozen else ({ frozen() || appFrozen() })
+    val heldStill: () -> Boolean = remember(frozen, appFrozen, eased) {
+        // Held while eased, and let go every EASED_FRAME_MS.
+        if (eased) ({ true }) else if (frozen === appFrozen) frozen else ({ frozen() || appFrozen() })
     }
     // Pixel-sized effect parameters operate on the backdrop layer at its recorded
     // resolution, so they are pre-multiplied by the resolution scale to keep the
@@ -687,7 +701,7 @@ fun Modifier.liquidGlass(
     // it. Below Android 13 the chain below is the app's own, as before.
     val upstream = upstreamCapable
     val lightPage = !config.darkGlass && isLightGlassPage()
-    val clear = clearGlass() && upstream
+    val clear = (alwaysClear || clearGlass()) && upstream
     val filmless = filmless()
     val upstreamSettings = (
         if (config.ios27) {
@@ -758,6 +772,7 @@ fun Modifier.liquidGlass(
         touch,
         group,
         lightPage,
+        eased,
     ) {
         if (upstream) {
             {
@@ -776,6 +791,8 @@ fun Modifier.liquidGlass(
                     val pressed = touch?.invoke()
                     liquidGlassMaterial(upstreamSettings, pressed?.position, pressed?.intensity ?: 0f)
                 }
+                // After the material, which sets a hold of its own.
+                if (eased) holdRefreshMillis = EASED_FRAME_MS
             }
         } else {
         {
@@ -785,6 +802,7 @@ fun Modifier.liquidGlass(
             if (chainBlurPx > 0f) {
                 blur(chainBlurPx)
             }
+            if (eased) holdRefreshMillis = EASED_FRAME_MS
             if (!plainBlur &&
                 applyEdgeEffects &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -930,6 +948,9 @@ fun Modifier.liquidGlass(
         loopBucket = loopBucket,
     )
 }
+
+/** How old a bar's picture of the page may get during a tab change. */
+private const val EASED_FRAME_MS = 33f
 
 /** A hue nobody asked for; see [GlassEffectConfig.tintHue]. */
 const val NO_TINT = -1f

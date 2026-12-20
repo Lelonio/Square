@@ -357,6 +357,8 @@
     <string name="settings_group_cleanup_summary">Clear saved lists and temporary files</string>
     <string name="settings_group_language_summary">The language the app speaks</string>
     <string name="settings_group_appearance_summary">Bar and font</string>
+    <string name="settings_group_animations">Animations</string>
+    <string name="settings_group_animations_summary">How pages open and tabs change</string>
     <string name="settings_group_system_summary">Permissions, battery and links</string>
     <string name="settings_group_about_summary">Licences and reports</string>
     <string name="settings_group_help_summary">Community, discussions and problems</string>
@@ -743,6 +745,8 @@
     <string name="theme_pure_black_note">In the dark theme, pages on true black: on an OLED screen those pixels are off.</string>
     <string name="pages_from_cover">Open pages from their cover</string>
     <string name="pages_from_cover_note">Off, a page slides in as before: less to draw on an older phone.</string>
+    <string name="tab_pieces">Animated tab changes</string>
+    <string name="tab_pieces_note">Each part of a page comes up after the one above it, and the old page\'s parts go up. Off, the page slides in as one.</string>
     <string name="lyrics_folder_title">Lyrics files</string>
     <string name="lyrics_folder_choose">Choose your music folder</string>
     <string name="lyrics_folder_forget">Forget the folder</string>

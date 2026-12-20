@@ -72,10 +72,11 @@ fun TabHeader(
                     color = InkDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = if (line == null) 0f else 1f },
+                    modifier = Modifier.arrives("overline").graphicsLayer { alpha = if (line == null) 0f else 1f },
                 )
                 Box(
                     Modifier
+                        .arrives("title")
                         .padding(top = 10.dp)
                         .height(44.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -85,12 +86,12 @@ fun TabHeader(
                     SquareTitle(
                         title,
                         height = TITLE_HEIGHT,
-                        modifier = Modifier.offset(y = -TITLE_HEIGHT * 0.15f),
+                        modifier = Modifier.offset(y = -TITLE_HEIGHT * 0.05f),
                     )
                 }
             }
             Row(
-                Modifier.height(44.dp),
+                Modifier.arrives("button").height(44.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (trailing != null) {
