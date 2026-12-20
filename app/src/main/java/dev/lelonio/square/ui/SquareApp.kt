@@ -1913,6 +1913,10 @@ fun SquareApp(
                     @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                     androidx.compose.animation.SharedTransitionLayout {
                     androidx.compose.runtime.CompositionLocalProvider(LocalTabShared provides this) {
+                    // Back from a tab other than the first goes to the first, and is
+                    // made like a tap on it; not while the player is over the page.
+                    val tabBack: (() -> Unit)? =
+                        if (expand.value > 0.5f) null else ({ navController.switchTab(Routes.HOME) })
                     NavHost(
                         navController,
                         startDestination = Routes.HOME,
@@ -2098,7 +2102,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.NEW) {
-                            TabPage(Routes.NEW) {
+                            TabPage(Routes.NEW, back = tabBack) {
                             // A source that lays out its own page of what is new
                             // gets that page; the one below is built out of
                             // Spotify's gateway and has nothing to show for any
@@ -2159,7 +2163,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.RADIO) {
-                            TabPage(Routes.RADIO) {
+                            TabPage(Routes.RADIO, back = tabBack) {
                             // The same for the stations; see the New tab above.
                             if (backend != dev.lelonio.square.backend.BackendId.SPOTIFY) {
                                 LaunchedEffect(backend) { viewModel.loadSourceRadio() }
@@ -2297,7 +2301,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.LIBRARY) {
-                            TabPage(Routes.LIBRARY) {
+                            TabPage(Routes.LIBRARY, back = tabBack) {
                             LaunchedEffect(backend, state is MainViewModel.UiState.Ready) { viewModel.syncListeningHistory() }
                             LibraryScreen(
                                 state = state,

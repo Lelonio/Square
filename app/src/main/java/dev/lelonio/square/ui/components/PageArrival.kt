@@ -191,7 +191,7 @@ val LocalTabShared = compositionLocalOf<SharedTransitionScope?> { null }
 
 /** One of the tab pages. */
 @Composable
-fun AnimatedVisibilityScope.TabPage(route: String, content: @Composable () -> Unit) {
+fun AnimatedVisibilityScope.TabPage(route: String, back: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val shared = LocalTabShared.current
     val slots = remember { PageSlots(route) }
     val staying = transition.targetState == EnterExitState.Visible
@@ -205,6 +205,18 @@ fun AnimatedVisibilityScope.TabPage(route: String, content: @Composable () -> Un
     // where it was, each one more to draw. Only the two ends of the latest
     // change are placed; the older ones stay composed, to keep their scroll,
     // but are neither drawn nor are their pieces.
+    // The back gesture between tabs, answered here rather than by the
+    // navigation: held, nothing moves, and only when the finger lets go the
+    // change is made, as a tap on the first tab would make it. Given up, it
+    // was never begun. Registered before what the page itself registers, so
+    // that a sheet or a mode of the page still has back first.
+    androidx.activity.compose.PredictiveBackHandler(enabled = back != null && staying) { progress ->
+        try {
+            progress.collect { }
+            back?.invoke()
+        } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+        }
+    }
     val stale = page != null && !staying && TabMotion.current !== slots && TabMotion.previous !== slots
     // The numbers are kept up to date while the page stands, so a page that
     // has only just been built has its pieces named as they are seen when the
