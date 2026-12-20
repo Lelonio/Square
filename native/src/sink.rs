@@ -151,6 +151,15 @@ impl Sink for AndroidSink {
     fn stop(&mut self) -> SinkResult<()> {
         // Not gated: a stale sink stopping is the one thing it should still be
         // allowed to do, and the stop flushes whatever the AudioTrack is holding.
+        //
+        // With the output already let go there is nothing left to stop. The
+        // engine's shutdown clears it right after telling the player to stop,
+        // and the player thread gets to its stop later; an error from here
+        // made librespot call `exit(1)`, which ended the whole app (with a song
+        // playing, switching from Spotify to another source).
+        if OUTPUT.lock().map(|guard| guard.is_none()).unwrap_or(false) {
+            return Ok(());
+        }
         self.invoke("stop")
     }
 
