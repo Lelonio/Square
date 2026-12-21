@@ -574,15 +574,20 @@ object SoloistEngine {
      * Spotify's playback settings for [device] brought to the quality chosen
      * in Square. A device just started is not known to them for a few
      * seconds, and asked about then is "not found": asked again until it is.
+     *
+     * Written even when they already say it: a Soloist just started plays
+     * lossless whatever its settings say, until a change of them reaches it.
      */
     private fun syncQuality(device: String) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             repeat(6) { attempt ->
                 kotlinx.coroutines.delay(if (attempt == 0) 3_000L else 10_000L)
                 if (deviceId != device) return@launch
-                val now = PlaybackSettings.quality(device) ?: return@repeat
+                val now = PlaybackSettings.quality(device)
                 val wanted = quality(app)
-                if (now == wanted || PlaybackSettings.setQuality(device, wanted)) return@launch
+                Log.i(TAG, "quality at start: settings say $now, chosen $wanted")
+                if (now == null) return@repeat
+                if (PlaybackSettings.setQuality(device, wanted)) return@launch
             }
         }
     }
