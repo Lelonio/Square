@@ -1580,6 +1580,12 @@ class PlaybackService : MediaLibraryService() {
             releasing = false
         // Video belongs to the source that was playing it.
         dev.lelonio.square.backend.youtube.YouTubeVideoMode.reset()
+        // With Spotify left, so is what it last said of its other devices. The
+        // engine that would take it back is gone: a song playing on a computer
+        // stayed in the player over the other service, and nothing there could
+        // be done. After the old player is released, so nothing of its puts it
+        // back.
+        if (kind == PlayerKind.YOUTUBE) dev.lelonio.square.data.RemoteConnect.clear()
 
         player = buildPlayer(kind)
         player.addListener(buttonsListener)
