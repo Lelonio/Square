@@ -401,6 +401,26 @@ val LocalGlassFrozen = staticCompositionLocalOf<() -> Boolean> { { false } }
  */
 val LocalGlassHeldWhileMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
 
+/**
+ * While this returns true the bar and the pill are on their way out of the screen
+ * or back into it, and their glass is not worked out again: each pane keeps what
+ * it has and carries it along.
+ */
+val LocalBarsMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** Longer than the bars are ever under way, so nothing is taken afresh on the way. */
+const val BARS_HOLD_MS = 900f
+
+/**
+ * How much of what the bar and the pill sample is shown. Nothing while they come
+ * back into the screen, on their film alone, and up softly once they are there
+ * and the glass is worked out again.
+ */
+val LocalBarsShown = staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/** What a bar is made of, solid, until its glass is shown. */
+fun barGround(light: Boolean): Color = if (light) Color(0xFFEDEDF0) else Color(0xFF1D1D20)
+
 /** The backdrop content (app UI) that glass surfaces sample from. */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdrop provided") }
 
@@ -554,6 +574,9 @@ fun Modifier.liquidGlass(
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current
+    val barsMoving = LocalBarsMoving.current
+    val barsShown = LocalBarsShown.current
+    val ground = barGround(dev.lelonio.square.ui.theme.LocalLightTheme.current)
     val heldStill: () -> Boolean = remember(frozen, appFrozen, eased) {
         // Held while eased, and let go every EASED_FRAME_MS.
         if (eased) ({ true }) else if (frozen === appFrozen) frozen else ({ frozen() || appFrozen() })
@@ -793,6 +816,9 @@ fun Modifier.liquidGlass(
                 }
                 // After the material, which sets a hold of its own.
                 if (eased) holdRefreshMillis = EASED_FRAME_MS
+                if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+                backdropShown = barsShown
+                backdropGround = ground
             }
         } else {
         {
@@ -803,6 +829,9 @@ fun Modifier.liquidGlass(
                 blur(chainBlurPx)
             }
             if (eased) holdRefreshMillis = EASED_FRAME_MS
+            if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+            backdropShown = barsShown
+            backdropGround = ground
             if (!plainBlur &&
                 applyEdgeEffects &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

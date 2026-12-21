@@ -48,6 +48,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 
 /**
  * A tab change in pieces, the way a playlist or the player opens: what is on
@@ -66,6 +68,10 @@ object TabMotion {
     /** Whether the change on its way was made by tapping a tab while on a page that is no tab, a playlist or an artist. */
     @Volatile
     var tapped = false
+
+    /** Whether the change on its way is the settings opening or closing. */
+    @Volatile
+    var settingsMove = false
 
     /** +1 towards a tab on the right, -1 towards the left, 0 for anything else. */
     var step = 0
@@ -127,6 +133,7 @@ object TabMotion {
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val settle = Runnable {
+        settingsMove = false
         tapped = false
         moving = false
     }
@@ -196,7 +203,13 @@ val LocalTabShared = compositionLocalOf<SharedTransitionScope?> { null }
 
 /** One of the tab pages. */
 @Composable
-fun AnimatedVisibilityScope.TabPage(route: String, back: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun AnimatedVisibilityScope.TabPage(
+    route: String,
+    back: (() -> Unit)? = null,
+    /** Taps are held back while the page comes or goes, so nothing is pressed half way. */
+    blocksWhileMoving: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val shared = LocalTabShared.current
     val slots = remember { PageSlots(route) }
     val staying = transition.targetState == EnterExitState.Visible
@@ -218,7 +231,9 @@ fun AnimatedVisibilityScope.TabPage(route: String, back: (() -> Unit)? = null, c
     androidx.activity.compose.PredictiveBackHandler(enabled = back != null && staying) { progress ->
         try {
             progress.collect { }
-            back?.invoke()
+            // Not while a change is under way: answered in the middle of one, the
+            // page stood still and the other change ran over it.
+            if (!TabMotion.moving) back?.invoke()
         } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
         }
     }
@@ -243,15 +258,28 @@ fun AnimatedVisibilityScope.TabPage(route: String, back: (() -> Unit)? = null, c
         propagateMinConstraints = true,
     ) {
         CompositionLocalProvider(LocalPage provides if (stale) null else page, content = content)
+        if (blocksWhileMoving && TabMotion.moving) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
+                    },
+            )
+        }
     }
 }
 
 /** Makes this a piece of its tab page; [kind] is what it may be paired with. */
 @Composable
-fun Modifier.arrives(kind: String, color: Color? = null): Modifier {
+fun Modifier.arrives(kind: String, color: Color? = null, emerge: Boolean = false): Modifier {
     val page = LocalPage.current ?: return this
     // Every element comes up after the one before it; see cascade.
-    val cascading = this.cascade(page)
+    val cascading = this.cascade(page, emerge)
     // Only a few anchors travel; everything else goes with its page.
     if (kind !in ANCHORS) return cascading
     val slot = remember(page.slots) { page.slots.new(kind) }
@@ -260,7 +288,11 @@ fun Modifier.arrives(kind: String, color: Color? = null): Modifier {
         onDispose { page.slots.slots.remove(slot) }
     }
     // Which of the pieces travel depends on the two pages; see TabLinks.
-    val link = TabLinks.name(page.slots.route, slot.key) ?: return cascading
+    // Where it stands is known whether or not it travels: the numbering of the
+    // pieces on a page is by what is seen, and a piece with no place was numbered
+    // as one that is not there, and so lost the name its partner waits for.
+    val link = TabLinks.name(page.slots.route, slot.key)
+        ?: return cascading.onGloballyPositioned { slot.bounds = it.boundsInWindow() }
     val moving = TabMotion.step != 0
     // Whether this one is on the page coming in; it is drawn over the old one.
     val coming = page.visibility.transition.targetState == EnterExitState.Visible
@@ -302,13 +334,21 @@ fun Modifier.arrives(kind: String, color: Color? = null): Modifier {
  * leaving fades as a whole.
  */
 @Composable
-private fun Modifier.cascade(page: Page): Modifier {
+private fun Modifier.cascade(page: Page, emerge: Boolean = false): Modifier {
     val rise = with(androidx.compose.ui.platform.LocalDensity.current) { REVEAL_RISE.dp.toPx() }
+    val emergeDx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val progress = remember { Animatable(1f) }
     var top by remember { mutableFloatStateOf(-1f) }
-    // The change this element has been brought up for. One built long after the
-    // change began, by scrolling, is not held back.
-    var handled by remember { mutableIntStateOf(if (TabMotion.sinceChange() > 400) TabMotion.change else -1) }
+    // The change this element has been brought up for. One built after its page
+    // has arrived, by scrolling, is not held back. Not told by the time since
+    // the change began: a page built for the first time can take half a second
+    // to be composed, and its elements were then taken for late ones and shown
+    // at once.
+    var handled by remember {
+        mutableIntStateOf(
+            if (page.visibility.transition.currentState == EnterExitState.Visible) TabMotion.change else -1,
+        )
+    }
     val change = TabMotion.change
     val arriving = page.visibility.transition.targetState == EnterExitState.Visible
     LaunchedEffect(change, arriving) {
@@ -318,7 +358,8 @@ private fun Modifier.cascade(page: Page): Modifier {
         val fraction = if (screen.height > 0f) ((top - screen.top) / screen.height).coerceIn(0f, 1f) else 0f
         progress.snapTo(0f)
         handled = change
-        delay((REVEAL_AT + fraction * REVEAL_SPREAD).toLong())
+        // Words that come out of a picture wait for it to get there.
+        delay((REVEAL_AT + fraction * REVEAL_SPREAD + if (emerge) EMERGE_AFTER_MS else 0).toLong())
         progress.animateTo(1f, tween(REVEAL_MS, easing = TravelEasing))
     }
     // The page left does the same the other way: each element goes up from where
@@ -349,7 +390,16 @@ private fun Modifier.cascade(page: Page): Modifier {
             val p = if (held) 0f else progress.value
             val out = if (arriving) 0f else gone.value
             alpha = p * (1f - out)
-            translationY = (1f - p) * rise - out * rise
+            if (emerge) {
+                // Out of the picture beside it: from behind it, sliding along.
+                translationX = -(1f - p) * emergeDx
+                translationY = 0f
+                scaleX = 0.85f + 0.15f * p
+                scaleY = 0.85f + 0.15f * p
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+            } else {
+                translationY = (1f - p) * rise - out * rise
+            }
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints.offset(-2 * bleed, -2 * bleed))
@@ -369,6 +419,17 @@ fun Modifier.room(vertical: androidx.compose.ui.unit.Dp): Modifier = layout { me
     layout(placeable.width, (placeable.height - 2 * pad).coerceAtLeast(0)) { placeable.place(0, -pad) }
 }
 
+/**
+ * Something as one piece of its kind: what is inside it does not come up or go
+ * by itself, or it would fade out of the piece while the piece travels.
+ */
+@Composable
+fun PieceOf(kind: String, content: @Composable () -> Unit) {
+    Box(Modifier.arrives(kind)) {
+        CompositionLocalProvider(LocalPage provides null, content = content)
+    }
+}
+
 /** A whole card as one piece: what is inside it does not travel on its own. */
 @Composable
 fun Piece(content: @Composable () -> Unit) {
@@ -385,6 +446,9 @@ private const val REVEAL_AT = 60
 private const val REVEAL_SPREAD = 190
 private const val REVEAL_MS = 260
 private const val REVEAL_RISE = 12
+
+/** How long words coming out of a picture wait for it. */
+private const val EMERGE_AFTER_MS = 140
 
 /** The page left: how long each element takes to go, and how far apart the first and last start. */
 private const val LEAVE_MS = 200
@@ -426,8 +490,10 @@ internal object TabLinks {
         val a = TabMotion.from ?: return null
         val b = TabMotion.to ?: return null
         if (route != a && route != b) return null
-        // Nothing travels between tabs now: each element comes up by itself.
-        return null
+        // Between tabs nothing travels: each element comes up by itself. Only the
+        // profile picture goes between a page and the settings.
+        val settings = dev.lelonio.square.ui.Routes.SETTINGS
+        return if (key == "profile-0" && (a == settings || b == settings)) "m-profile" else null
     }
 }
 

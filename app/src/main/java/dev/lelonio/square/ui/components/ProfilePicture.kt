@@ -40,7 +40,10 @@ fun ProfilePicture(
     modifier: Modifier = Modifier,
     decodeSize: Dp = 0.dp,
 ) {
-    ProfileFace(url, name, size, modifier, decodeSize)
+    // The piece that goes between a page and the settings; see TabLinks.
+    PieceOf("profile") {
+        ProfileFace(url, name, size, modifier, decodeSize)
+    }
 }
 
 @Composable
