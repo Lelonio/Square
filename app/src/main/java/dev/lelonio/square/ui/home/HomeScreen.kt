@@ -269,6 +269,7 @@ fun HomeScreen(
             // both are undone by leaving for a playlist and coming back, and a
             // page that forgets which shelf you were reading is the same
             // complaint as one that forgets where you were in it.
+            val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
             var filterName by rememberSaveable { mutableStateOf(Feed.ALL.name) }
             // Only the chips that have something under them, and none at all
             // when Spotify's home did not answer: the page is then this app's
@@ -285,6 +286,12 @@ fun HomeScreen(
                 } + listOfNotNull(Feed.PODCASTS.takeIf { shelves.isNotEmpty() })
             }
             val filter = chips.firstOrNull { it.name == filterName } ?: Feed.ALL
+            // The chip lights at once; what is under it changes when the old has gone.
+            var shownName by remember { mutableStateOf(filterName) }
+            val shownFeed = chips.firstOrNull { it.name == shownName } ?: Feed.ALL
+            LaunchedEffect(filter) {
+                if (filter != shownFeed) chipWave.turn { shownName = filter.name } else chipWave.stay()
+            }
             var wrappedOpen by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 // The engine's token comes a moment after the home does on a
@@ -352,10 +359,10 @@ fun HomeScreen(
             // is every time the listener comes back from a playlist. The page
             // they left halfway down was being scrolled to the top under them
             // for a filter that had not changed at all.
-            var scrolledFor by rememberSaveable { mutableStateOf(filter.name) }
-            LaunchedEffect(filter) {
-                if (scrolledFor != filter.name) {
-                    scrolledFor = filter.name
+            var scrolledFor by rememberSaveable { mutableStateOf(shownFeed.name) }
+            LaunchedEffect(shownFeed) {
+                if (scrolledFor != shownFeed.name) {
+                    scrolledFor = shownFeed.name
                     listState.scrollToItem(0)
                 }
             }
@@ -405,12 +412,19 @@ fun HomeScreen(
                 }
 
                 AnimatedContent(
-                    targetState = filter,
+                    targetState = shownFeed,
                     transitionSpec = {
                         // Short and vertical: the sections do not move sideways
                         // when they are filtered, so neither should the change.
-                        (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 })
-                            .togetherWith(fadeOut(tween(120)))
+                        // With animated tab changes on, each element comes up by
+                        // itself; see ChipWave.
+                        if (dev.lelonio.square.ui.components.TabMotion.pieces) {
+                            androidx.compose.animation.EnterTransition.None
+                                .togetherWith(androidx.compose.animation.ExitTransition.None)
+                        } else {
+                            (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 })
+                                .togetherWith(fadeOut(tween(120)))
+                        }
                     },
                     label = "feed",
                 ) { current ->
@@ -433,6 +447,9 @@ fun HomeScreen(
                 val showForYou = showOwn
                 val filter = current
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.components.LocalChipWave provides chipWave,
+                ) {
                 LazyColumn(
                     Modifier
                         .fillMaxSize()
@@ -490,10 +507,12 @@ fun HomeScreen(
                     // The Wrapped's own door, above its shelves.
                     if (filter == Feed.WRAPPED && wrapped.isNotEmpty()) {
                         item(key = "wrapped-hero") {
-                            WrappedHero(
-                                background = wrapped.first().background,
-                                onOpen = { wrappedOpen = true },
-                            )
+                            dev.lelonio.square.ui.components.Piece {
+                                WrappedHero(
+                                    background = wrapped.first().background,
+                                    onOpen = { wrappedOpen = true },
+                                )
+                            }
                         }
                     }
                     val visible = when (filter) {
@@ -514,18 +533,23 @@ fun HomeScreen(
                             }
                         }
                     }
+                    // Not while the elements come up by themselves: the list's own fade
+                    // could be left at nothing until the page was scrolled, the rows
+                    // taking their room with nothing to be seen.
+                    val landing: androidx.compose.animation.core.FiniteAnimationSpec<Float>? =
+                        if (dev.lelonio.square.ui.components.TabMotion.pieces) null else tween(320)
                     // Keyed by place as well as title: Spotify can send two rows
                     // with the same title, and a key used twice crashes the list.
                     visible.forEachIndexed { index, shelf ->
                         item(key = "shelf-heading-$index-${shelf.title}", contentType = "shelf") {
-                            Box(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = null, fadeOutSpec = null)) {
+                            Box(Modifier.animateItem(fadeInSpec = landing, placementSpec = null, fadeOutSpec = null)) {
                                 // The first sits just under the chips, which
                                 // carry the header's margin already.
                                 Heading(shelf.title, top = if (index == 0) 12.dp else 30.dp)
                             }
                         }
                         item(key = "shelf-$index-${shelf.title}", contentType = "shelf") {
-                            Box(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = null, fadeOutSpec = null)) {
+                            Box(Modifier.animateItem(fadeInSpec = landing, placementSpec = null, fadeOutSpec = null)) {
                                 Carousel(shelf.items, key = { it.uri }) { entry ->
                                     PlaylistTile(entry) {
                                         if (dev.lelonio.square.data.SpotifyPodcasts.isEpisode(entry.uri)) {
@@ -678,6 +702,7 @@ fun HomeScreen(
                 }
 
                 item(contentType = "tail") { Box(Modifier.height(24.dp)) }
+                }
                 }
                 }
             }
@@ -1310,7 +1335,8 @@ private fun SkeletonSection(
     card: Boolean = false,
 ) {
     val fill = Ink.copy(alpha = 0.07f)
-    Column(Modifier.padding(top = 22.dp)) {
+    // Comes up like what it stands for, so a page still on its way moves too.
+    Column(Modifier.arrives("row").padding(top = 22.dp)) {
         // Stands in for the heading.
         Box(
             Modifier

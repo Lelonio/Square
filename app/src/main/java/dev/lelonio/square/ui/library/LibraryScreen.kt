@@ -240,6 +240,12 @@ fun LibraryScreen(
                 mutableStateOf(Order.entries.firstOrNull { it.key == view.order } ?: Order.RECENT)
             }
             var filter by remember { mutableStateOf(Filter.ALL) }
+            val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
+            // The chip lights at once; what is under it changes when the old has gone.
+            var picked by remember { mutableStateOf(filter) }
+            androidx.compose.runtime.LaunchedEffect(picked) {
+                if (picked != filter) chipWave.turn { filter = picked } else chipWave.stay()
+            }
             var sortOpen by remember { mutableStateOf(false) }
             var recapOpen by remember { mutableStateOf(false) }
             // Recorded so the menu has the tiles behind it to blur, rather than
@@ -415,6 +421,7 @@ fun LibraryScreen(
                         layout = layout,
                         order = order,
                         filter = filter,
+                        picked = picked,
                         hasPodcasts = podcasts.isNotEmpty(),
                         backdrop = backdrop,
                         topPadding = contentPadding.calculateTopPadding(),
@@ -423,7 +430,9 @@ fun LibraryScreen(
                             view.grid = it == Layout.GRID
                         },
                         onOrder = { onOrderChosen(it) },
-                        onFilter = { filter = it },
+                        onFilter = {
+                            picked = it
+                        },
                         sort = { sortButton(Modifier.arrives("chip").padding(end = 20.dp)) },
                         canEdit = canEdit,
                         onCreatePlaylist = onCreatePlaylist,
@@ -455,6 +464,9 @@ fun LibraryScreen(
                     bottom = contentPadding.calculateBottomPadding(),
                 )
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.components.LocalChipWave provides chipWave,
+                ) {
                 when (layout) {
                     Layout.GRID -> LazyVerticalGrid(
                         state = gridState,
@@ -475,10 +487,13 @@ fun LibraryScreen(
                     ) {
                         if (sideways) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "heading") {
-                                Box(Modifier.bleed(20.dp)) { heading() }
+                                Box(Modifier.bleed(20.dp)) { androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.components.LocalChipWave provides null) { heading() } }
                             }
                         }
                         item(span = { GridItemSpan(maxLineSpan) }, key = "search") {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                dev.lelonio.square.ui.components.LocalChipWave provides null,
+                            ) {
                             dev.lelonio.square.ui.components.ListSearchField(
                                 query = query,
                                 onQuery = { query = it },
@@ -486,6 +501,7 @@ fun LibraryScreen(
                                 backdrop = backdrop,
                                 modifier = Modifier.arrives("chip").padding(bottom = 4.dp),
                             )
+                            }
                         }
 
                         // Why the library is shorter than usual, at the top
@@ -557,9 +573,12 @@ fun LibraryScreen(
                             ),
                     ) {
                         if (sideways) {
-                            item(key = "heading") { Box(Modifier.bleed(20.dp)) { heading() } }
+                            item(key = "heading") { Box(Modifier.bleed(20.dp)) { androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.components.LocalChipWave provides null) { heading() } } }
                         }
                         item(key = "search") {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                dev.lelonio.square.ui.components.LocalChipWave provides null,
+                            ) {
                             dev.lelonio.square.ui.components.ListSearchField(
                                 query = query,
                                 onQuery = { query = it },
@@ -567,6 +586,7 @@ fun LibraryScreen(
                                 backdrop = backdrop,
                                 modifier = Modifier.arrives("chip").padding(bottom = 6.dp),
                             )
+                            }
                         }
 
                         item(key = "offline") {
@@ -621,6 +641,7 @@ fun LibraryScreen(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -744,6 +765,8 @@ private fun Header(
     layout: Layout,
     order: Order,
     filter: Filter,
+    /** The chip that is lit, which is ahead of [filter] while the old leaves. */
+    picked: Filter,
     /** Whether the podcast chip has anything under it. */
     hasPodcasts: Boolean = false,
     backdrop: Backdrop,
@@ -887,7 +910,7 @@ private fun Header(
                 dev.lelonio.square.ui.components.FilterChip(
                 backdrop = backdrop,
                     label = stringResource(entry.label),
-                    selected = entry == filter,
+                    selected = entry == picked,
                     onClick = { onFilter(entry) },
                 )
             }
