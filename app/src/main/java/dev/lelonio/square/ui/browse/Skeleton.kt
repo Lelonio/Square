@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.browse
 
+import dev.lelonio.square.ui.components.arrives
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -68,7 +69,7 @@ fun SkeletonRow(
 ) {
     val alphaState = rememberBreathAlpha("skeleton")
 
-    Column(modifier.graphicsLayer { alpha = alphaState?.value ?: 0.75f }) {
+    Column(Modifier.arrives("row").then(modifier).graphicsLayer { alpha = alphaState?.value ?: 0.75f }) {
         // Where the heading will be.
         Box(
             Modifier
@@ -113,7 +114,9 @@ fun SkeletonRow(
 fun SkeletonTrackRow(modifier: Modifier = Modifier) {
     val alphaState = rememberBreathAlpha("skeletonTrack")
     Row(
-        modifier
+        Modifier
+            .arrives("row")
+            .then(modifier)
             .graphicsLayer { alpha = alphaState?.value ?: 0.75f }
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp),

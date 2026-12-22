@@ -328,6 +328,84 @@ fun Modifier.arrives(kind: String, color: Color? = null, emerge: Boolean = false
 }
 
 /**
+ * What a chip changes on a page comes up the way a tab's elements do, only that
+ * alone: the heading and the chips stay. What was there goes up element by
+ * element, then [turn] puts the new in its place and that comes up.
+ *
+ * One clock for the whole page, and each element only reads it. An element that
+ * kept its own state of being gone could be left in it, and the page stayed
+ * black; with the clock run out, everything is there.
+ */
+class ChipWave {
+    /** Milliseconds what was there has been going, or -1 while nothing goes. */
+    var going by mutableFloatStateOf(-1f)
+        private set
+
+    /** Milliseconds the new has been coming up; past [DONE] all is there. */
+    var coming by mutableFloatStateOf(DONE)
+        private set
+
+    /** Sends out what is there, calls [swap] once it is all but gone, and brings up the new. */
+    suspend fun turn(swap: () -> Unit) {
+        if (TabMotion.pieces) {
+            run(going.coerceAtLeast(0f), CHIP_SWAP_MS) { going = it }
+            swap()
+            going = -1f
+            coming = 0f
+            bringUp()
+        } else {
+            swap()
+        }
+    }
+
+    /** Nothing is to be swapped: whatever is on its way out or in is brought up. */
+    suspend fun stay() {
+        if (going >= 0f) {
+            going = -1f
+            coming = 0f
+        }
+        bringUp()
+    }
+
+    private suspend fun bringUp() {
+        if (coming >= DONE) return
+        run(coming, DONE) { coming = it }
+    }
+
+    private suspend fun run(from: Float, to: Float, set: (Float) -> Unit) {
+        var time = from
+        set(time)
+        var last = androidx.compose.runtime.withFrameNanos { it }
+        while (time < to) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            time = (time + ((now - last) / 1_000_000f).coerceIn(0f, 34f)).coerceAtMost(to)
+            last = now
+            set(time)
+        }
+    }
+
+    /** How much of an element [down] the screen, 0 to 1, has gone. */
+    fun gone(down: Float): Float =
+        if (going < 0f) 0f else TravelEasing.transform(((going - down * CHIP_OUT_SPREAD) / CHIP_OUT_MS).coerceIn(0f, 1f))
+
+    /** How much of an element [down] the screen, 0 to 1, is there. */
+    fun there(down: Float): Float =
+        if (coming >= DONE) 1f else TravelEasing.transform(((coming - down * CHIP_IN_SPREAD) / CHIP_IN_MS).coerceIn(0f, 1f))
+
+    private companion object {
+        const val CHIP_OUT_MS = 140f
+        const val CHIP_OUT_SPREAD = 70f
+        const val CHIP_SWAP_MS = 140f
+        const val CHIP_IN_MS = 210f
+        const val CHIP_IN_SPREAD = 120f
+        const val DONE = CHIP_IN_MS + CHIP_IN_SPREAD
+    }
+}
+
+/** The wave over this part of a page, or null where a chip changes nothing. */
+val LocalChipWave = compositionLocalOf<ChipWave?> { null }
+
+/**
  * An element of the page arriving fades in and rises a little. When it starts
  * depends on where it stands: the higher it is, the sooner, so the page fills
  * in from the top and what stands side by side comes together. The page
@@ -376,6 +454,8 @@ private fun Modifier.cascade(page: Page, emerge: Boolean = false): Modifier {
         delay((fraction * LEAVE_SPREAD).toLong())
         gone.animateTo(1f, tween(LEAVE_MS, easing = TravelEasing))
     }
+    // And again when a chip changes what the page shows; see ChipWave.
+    val wave = LocalChipWave.current
     val bleed = with(androidx.compose.ui.platform.LocalDensity.current) { BLEED.dp.roundToPx() }
     // The fade is a layer of the part's own size, and a layer cuts off what is
     // drawn past its edge, a shadow or a glow; so the layer is made larger by
@@ -389,7 +469,15 @@ private fun Modifier.cascade(page: Page, emerge: Boolean = false): Modifier {
             val held = arriving && TabMotion.step != 0 && page.slots.arrived == TabMotion.change && handled != TabMotion.change
             val p = if (held) 0f else progress.value
             val out = if (arriving) 0f else gone.value
-            alpha = p * (1f - out)
+            var w = 1f
+            var up = 0f
+            if (wave != null) {
+                val screen = TabMotion.screen
+                val down = if (screen.height > 0f && top >= 0f) ((top - screen.top) / screen.height).coerceIn(0f, 1f) else 0f
+                w = wave.there(down)
+                up = wave.gone(down)
+            }
+            alpha = p * (1f - out) * w * (1f - up)
             if (emerge) {
                 // Out of the picture beside it: from behind it, sliding along.
                 translationX = -(1f - p) * emergeDx
@@ -398,7 +486,7 @@ private fun Modifier.cascade(page: Page, emerge: Boolean = false): Modifier {
                 scaleY = 0.85f + 0.15f * p
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
             } else {
-                translationY = (1f - p) * rise - out * rise
+                translationY = (1f - p * w) * rise - (out + up) * rise
             }
         }
         .layout { measurable, constraints ->
