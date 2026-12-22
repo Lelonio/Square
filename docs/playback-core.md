@@ -67,8 +67,8 @@ next song ahead by itself, near the end of one, is to be seen first.
 `SoloistPlayer` was to be written again. What was wrong in it was the handover,
 and that is what goes: the mirror of the queue, the place on the music clock,
 the edits and the other devices are kept, since they work. The switch is
-`one_queue`, off: `am broadcast -a dev.lelonio.square.GLASS --ez onequeue true`
-in dev builds, from the app's next start.
+`one_queue`, on since 2.14: `am broadcast -a dev.lelonio.square.GLASS --ez
+onequeue false` in dev builds puts the old way back, from the app's next start.
 
 ## What stays as it is
 
