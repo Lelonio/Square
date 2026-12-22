@@ -429,6 +429,14 @@
     <string name="downloaded">İndirildi</string>
     <string name="local_file">Yerel dosya</string>
     <string name="imported_file">İçe aktarılan dosya</string>
+    <string name="upload_action">Spotify kitaplığına aktar</string>
+    <string name="upload_started">“%1$s” Spotify\'a aktarılıyor…</string>
+    <string name="upload_done">“%1$s” Spotify kitaplığında</string>
+    <string name="upload_pending">“%1$s” yüklendi. Spotify hâlâ hazırlıyor</string>
+    <string name="upload_already">“%1$s” zaten Spotify kitaplığında</string>
+    <string name="upload_no_room">Spotify\'da içe aktarma için yer kalmadı</string>
+    <string name="upload_failed">“%1$s” içe aktarılamadı</string>
+    <string name="uploads_list">Spotify\'a aktarılanlar</string>
     <string name="downloading">İndiriliyor</string>
     <string name="downloads">İndirilenler</string>
     <string name="download_count">%1$d indirildi</string>

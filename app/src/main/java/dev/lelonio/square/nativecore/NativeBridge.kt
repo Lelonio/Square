@@ -517,6 +517,19 @@ object NativeBridge {
     /** JSON array of track URIs contained in a playlist, album or collection. */
     fun contextTracks(contextUri: String): String = nativeContextTracks(contextUri)
 
+    /** Files uploaded to the listener's Spotify library; see SpotifyUploads. */
+    fun uploads(): String = nativeUploads()
+    fun uploadQuota(): String = nativeUploadQuota()
+    fun uploadCover(path: String, mime: String): String = nativeUploadCover(path, mime)
+    fun uploadCreate(details: String): String = nativeUploadCreate(details)
+    fun uploadReadiness(id: String): String = nativeUploadReadiness(id)
+
+    private external fun nativeUploads(): String
+    private external fun nativeUploadQuota(): String
+    private external fun nativeUploadCover(path: String, mime: String): String
+    private external fun nativeUploadCreate(details: String): String
+    private external fun nativeUploadReadiness(id: String): String
+
     /** Dev builds: something of Spotify's read as it is; see `catalog::probe`. */
     fun probe(text: String): String = nativeProbe(text)
 

@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The listener's own files, uploaded to their library with Spotify's "Import
- * to Your Library".
+ * to Your Library", or from here ([SpotifyUploads]).
  *
  * Spotify keeps each as an episode of a show called "Local Files", and what
  * plays an episode plays them. They are songs all the same, and shown and
@@ -13,34 +13,44 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Which episodes they are is kept, because most of the app has only the
  * address of what is playing: a queue put back after a restart names an
- * episode and nothing of its show.
+ * episode and nothing of its show. And with each what it was as a local file,
+ * the one place that says whose it is.
  */
 object ImportedFiles {
 
     /** What Spotify calls the show they are put in, in every language seen. */
     private const val SHOW = "Local Files"
 
-    private val known: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Each episode, and the `spotify:local:` address it had, or blank. */
+    private val known = ConcurrentHashMap<String, String>()
     private var prefs: android.content.SharedPreferences? = null
     private var app: Context? = null
-
-    /**
-     * What stands where the artist goes: nothing of Spotify's names them, only
-     * who uploaded the file. Not to be searched by; see LyricsLibrary.fetch.
-     */
-    val artist: String get() = app?.getString(dev.lelonio.square.R.string.imported_file).orEmpty()
-
-    /** [said], or [artist] for one of these. */
-    fun artistOf(uri: String, said: String): String = if (has(uri)) artist else said
 
     fun attach(context: Context) {
         val store = context.applicationContext.getSharedPreferences("imported_files", Context.MODE_PRIVATE)
         prefs = store
         app = context.applicationContext
-        known += store.getStringSet(KEY, null).orEmpty()
+        store.all.forEach { (uri, was) -> if (SpotifyPodcasts.isEpisode(uri)) known[uri] = was as? String ?: "" }
     }
 
-    fun has(uri: String?): Boolean = uri != null && uri in known
+    fun has(uri: String?): Boolean = uri != null && known.containsKey(uri)
+
+    /** Whether the listener has any of their own: whether the list is worth showing. */
+    val any: Boolean get() = known.values.any { it.isNotEmpty() }
+
+    /** Whether a file of this phone's, by [LocalLibrary.spotifyUri], has been uploaded. */
+    fun holds(localUri: String): Boolean = known.containsValue(localUri)
+
+    /** Whose the file is, where that is known; null for anything else. */
+    fun creditOf(uri: String): String? = known[uri]?.let { part(it, 0) }?.takeIf { it.isNotBlank() }
+
+    /** [said], or for one of these whose it is, or that it is a file, when nothing says. */
+    fun artistOf(uri: String, said: String): String =
+        if (has(uri)) creditOf(uri) ?: app?.getString(dev.lelonio.square.R.string.imported_file).orEmpty() else said
+
+    private fun part(localUri: String, index: Int): String = runCatching {
+        java.net.URLDecoder.decode(localUri.removePrefix(LocalLibrary.SPOTIFY_PREFIX).split(':').getOrNull(index).orEmpty(), "UTF-8")
+    }.getOrDefault("")
 
     /**
      * Whether an episode is one of them: by its show, and by having nothing
@@ -51,30 +61,38 @@ object ImportedFiles {
 
     /** [tracks] with the uploaded files among them, read as episodes, made the songs they are. */
     fun asSongs(tracks: List<CatalogTrack>): List<CatalogTrack> {
-        fun isUpload(track: CatalogTrack) = track.isEpisode &&
-            SpotifyPodcasts.isEpisode(track.uri) && isOne(track.artist, track.summary)
-        val uploads = tracks.filter { it.imported || isUpload(it) }
+        fun isUpload(track: CatalogTrack) = track.imported ||
+            track.isEpisode && SpotifyPodcasts.isEpisode(track.uri) && isOne(track.artist, track.summary)
+        val uploads = tracks.filter(::isUpload)
+        if (uploads.isEmpty()) return tracks
         remember(uploads.map { it.uri })
-        val artist = artist
-        // Named so before, in another language perhaps.
-        if (uploads.none { isUpload(it) || it.artist != artist }) return tracks
         return tracks.map { track ->
-            if (!isUpload(track)) {
-                if (track.imported) track.copy(artist = artist) else track
-            } else {
-                track.copy(
-                    artist = artist, album = "", albumUri = null, year = "", releasedAt = null,
-                    resumeMs = 0, played = false, summary = "", imported = true,
-                )
-            }
+            if (!isUpload(track)) return@map track
+            track.copy(
+                artist = artistOf(track.uri, ""),
+                album = known[track.uri]?.let { part(it, 1) }.orEmpty(),
+                albumUri = null, year = "", releasedAt = null,
+                resumeMs = 0, played = false, summary = "", imported = true,
+            )
         }
     }
 
-    fun remember(uris: Collection<String>) {
-        val new = uris.filter(known::add)
-        if (new.isEmpty()) return
-        prefs?.edit()?.putStringSet(KEY, known.toSet())?.apply()
+    fun remember(uris: Collection<String>) = learn(uris.filterNot(known::containsKey).associateWith { null }, all = false)
+
+    /**
+     * [files] with what each was. When it is [all] the listener has, one not in
+     * it is somebody else's, or deleted: a file still, and no more theirs.
+     */
+    fun learn(files: Map<String, String?>, all: Boolean = true) {
+        val before = HashMap(known)
+        if (all) known.keys.filterNot(files::containsKey).forEach { known[it] = "" }
+        files.forEach { (uri, was) -> known[uri] = was ?: known[uri].orEmpty() }
+        if (known == before) return
+        prefs?.edit()?.clear()?.apply { known.forEach { (uri, was) -> putString(uri, was) } }?.apply()
     }
 
-    private const val KEY = "uris"
+    fun forget(uri: String) {
+        known.remove(uri) ?: return
+        prefs?.edit()?.remove(uri)?.apply()
+    }
 }

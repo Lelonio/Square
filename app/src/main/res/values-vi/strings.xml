@@ -430,6 +430,14 @@
     <string name="downloaded">Đã tải xuống</string>
     <string name="local_file">Tệp trên máy</string>
     <string name="imported_file">Tệp đã nhập</string>
+    <string name="upload_action">Nhập vào thư viện Spotify</string>
+    <string name="upload_started">Đang nhập “%1$s” vào Spotify…</string>
+    <string name="upload_done">“%1$s” đã có trong thư viện Spotify của bạn</string>
+    <string name="upload_pending">Đã tải “%1$s” lên. Spotify vẫn đang chuẩn bị</string>
+    <string name="upload_already">“%1$s” đã có sẵn trong thư viện Spotify của bạn</string>
+    <string name="upload_no_room">Spotify không còn chỗ cho tệp nhập</string>
+    <string name="upload_failed">Không thể nhập “%1$s”</string>
+    <string name="uploads_list">Đã nhập vào Spotify</string>
     <string name="downloading">Đang tải xuống</string>
     <string name="downloads">Bản tải xuống</string>
     <string name="download_count">Đã tải %1$d</string>

@@ -432,6 +432,14 @@
     <string name="downloaded">已下载</string>
     <string name="local_file">本地文件</string>
     <string name="imported_file">导入的文件</string>
+    <string name="upload_action">导入到 Spotify 音乐库</string>
+    <string name="upload_started">正在将“%1$s”导入 Spotify…</string>
+    <string name="upload_done">“%1$s”已在你的 Spotify 音乐库中</string>
+    <string name="upload_pending">“%1$s”已上传，Spotify 仍在处理</string>
+    <string name="upload_already">“%1$s”已经在你的 Spotify 音乐库中</string>
+    <string name="upload_no_room">Spotify 的导入空间已用完</string>
+    <string name="upload_failed">无法导入“%1$s”</string>
+    <string name="uploads_list">已导入 Spotify</string>
     <string name="downloading">正在下载</string>
     <string name="downloads">下载</string>
     <string name="download_count">%1$d 已下载</string>

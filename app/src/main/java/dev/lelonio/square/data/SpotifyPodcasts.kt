@@ -120,7 +120,7 @@ object SpotifyPodcasts {
             return CatalogTrack(
                 uri = uri,
                 name = data.optString("name"),
-                artist = ImportedFiles.artist,
+                artist = ImportedFiles.artistOf(uri, ""),
                 durationMs = data.optJSONObject("duration")?.optLong("totalMilliseconds") ?: 0L,
                 explicit = data.optJSONObject("contentRating")?.optString("label") == "EXPLICIT",
                 artworkUrl = cover(data.optJSONObject("coverArt"), ROW)

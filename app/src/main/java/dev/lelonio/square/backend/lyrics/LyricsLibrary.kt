@@ -124,8 +124,9 @@ object LyricsLibrary {
     /** One source's answer, marked with where it came from. */
     suspend fun fetch(source: LyricsSource, query: LyricsQuery): Lyrics? = runCatching {
         val (uri, title, credited, duration) = query
-        // An uploaded file has a label where the artist goes, and no name.
-        val artist = if (dev.lelonio.square.data.ImportedFiles.has(uri)) "" else credited
+        // An uploaded file nothing says the artist of has a label there.
+        val files = dev.lelonio.square.data.ImportedFiles
+        val artist = if (files.has(uri)) files.creditOf(uri).orEmpty() else credited
         when (source) {
             LyricsSource.LOCAL_FILE -> LocalLyrics.lyrics(query.uri)
             LyricsSource.AMLL -> Amll.lyrics(query.uri)

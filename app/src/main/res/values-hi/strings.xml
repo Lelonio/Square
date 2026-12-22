@@ -429,6 +429,14 @@
     <string name="downloaded">डाउनलोड किया</string>
     <string name="local_file">स्थानीय फ़ाइल</string>
     <string name="imported_file">आयात की गई फ़ाइल</string>
+    <string name="upload_action">Spotify लाइब्रेरी में आयात करें</string>
+    <string name="upload_started">“%1$s” को Spotify में आयात किया जा रहा है…</string>
+    <string name="upload_done">“%1$s” आपकी Spotify लाइब्रेरी में है</string>
+    <string name="upload_pending">“%1$s” अपलोड हो गया। Spotify इसे अभी तैयार कर रहा है</string>
+    <string name="upload_already">“%1$s” पहले से आपकी Spotify लाइब्रेरी में है</string>
+    <string name="upload_no_room">Spotify पर आयात के लिए जगह नहीं बची</string>
+    <string name="upload_failed">“%1$s” आयात नहीं हो सका</string>
+    <string name="uploads_list">Spotify में आयातित</string>
     <string name="downloading">डाउनलोड हो रहा है</string>
     <string name="downloads">डाउनलोड</string>
     <string name="download_count">%1$d डाउनलोड</string>

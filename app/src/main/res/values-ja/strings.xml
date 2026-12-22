@@ -430,6 +430,14 @@
     <string name="downloaded">ダウンロード済み</string>
     <string name="local_file">ローカルファイル</string>
     <string name="imported_file">インポートしたファイル</string>
+    <string name="upload_action">Spotifyライブラリにインポート</string>
+    <string name="upload_started">「%1$s」をSpotifyにインポート中…</string>
+    <string name="upload_done">「%1$s」をSpotifyライブラリに追加しました</string>
+    <string name="upload_pending">「%1$s」をアップロードしました。Spotifyで準備中です</string>
+    <string name="upload_already">「%1$s」はすでにSpotifyライブラリにあります</string>
+    <string name="upload_no_room">Spotifyのインポート容量が残っていません</string>
+    <string name="upload_failed">「%1$s」をインポートできませんでした</string>
+    <string name="uploads_list">Spotifyにインポート済み</string>
     <string name="downloading">ダウンロード中</string>
     <string name="downloads">ダウンロード</string>
     <string name="download_count">%1$d曲をダウンロード済み</string>

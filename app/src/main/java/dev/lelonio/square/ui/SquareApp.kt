@@ -142,6 +142,7 @@ import com.adamglin.phosphoricons.regular.LinkSimple
 import com.adamglin.phosphoricons.regular.PencilSimple
 import com.adamglin.phosphoricons.regular.PushPin
 import com.adamglin.phosphoricons.regular.ArrowsDownUp
+import com.adamglin.phosphoricons.regular.CloudArrowUp
 import com.adamglin.phosphoricons.regular.Plus
 import com.adamglin.phosphoricons.regular.Queue
 import com.adamglin.phosphoricons.regular.SpotifyLogo
@@ -4218,6 +4219,12 @@ fun SquareApp(
                             TrackSheetAction(stringResource(R.string.add_to_playlist), PhosphorIcons.Regular.Plus) {
                                 trackMenu = null
                                 viewModel.openAddToPlaylist(menu.track.uri, menu.track.name)
+                            }
+                        }
+                        if (!offlineNow && viewModel.canUpload(menu.track)) {
+                            TrackSheetAction(stringResource(R.string.upload_action), PhosphorIcons.Regular.CloudArrowUp) {
+                                trackMenu = null
+                                viewModel.uploadToSpotify(menu.track)
                             }
                         }
                         TrackSheetAction(stringResource(R.string.go_to_artist), PhosphorIcons.Regular.User) {

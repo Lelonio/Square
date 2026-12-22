@@ -430,6 +430,14 @@
     <string name="downloaded">Скачано</string>
     <string name="local_file">Локальный файл</string>
     <string name="imported_file">Импортированный файл</string>
+    <string name="upload_action">Импортировать в медиатеку Spotify</string>
+    <string name="upload_started">Импорт «%1$s» в Spotify…</string>
+    <string name="upload_done">«%1$s» в вашей медиатеке Spotify</string>
+    <string name="upload_pending">«%1$s» загружен. Spotify ещё готовит его</string>
+    <string name="upload_already">«%1$s» уже в вашей медиатеке Spotify</string>
+    <string name="upload_no_room">В Spotify не осталось места для импорта</string>
+    <string name="upload_failed">Не удалось импортировать «%1$s»</string>
+    <string name="uploads_list">Импортировано в Spotify</string>
     <string name="downloading">Загрузка</string>
     <string name="downloads">Загрузки</string>
     <string name="download_count">Скачано: %1$d</string>

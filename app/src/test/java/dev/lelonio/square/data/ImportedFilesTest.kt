@@ -40,6 +40,21 @@ class ImportedFilesTest {
         assertTrue(ImportedFiles.asSongs(read) == read)
     }
 
+    /** Spotify's list of uploads says what each was; nothing else has the artist. */
+    @Test fun theArtistIsTheOneTheFileHad() {
+        val uri = "spotify:episode:4"
+        val was = "spotify:local:Alximo:Album:Paparazzi+%28Dubstep%29:171"
+        val upload = CatalogTrack(uri = uri, name = "Paparazzi (Dubstep)", artist = "", durationMs = 1, imported = true)
+        ImportedFiles.learn(mapOf(uri to was))
+        assertTrue(ImportedFiles.holds(was) && ImportedFiles.any)
+        val read = ImportedFiles.asSongs(listOf(upload)).single()
+        assertTrue(read.artist == "Alximo" && read.album == "Album")
+        // Deleted from Spotify: a song still where a playlist has it, and free to upload again.
+        ImportedFiles.learn(emptyMap())
+        assertFalse(ImportedFiles.holds(was))
+        assertTrue(ImportedFiles.has(uri))
+    }
+
     @Test fun onceMetItIsNoPodcastByItsAddressAlone() {
         assertTrue(SpotifyPodcasts.isPodcast(uri))
         ImportedFiles.remember(listOf(uri))

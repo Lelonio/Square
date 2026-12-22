@@ -375,6 +375,11 @@ class SquareApplication : Application(), ImageLoaderFactory {
      * Shared [OkHttpClient] providing a common connection pool, DNS cache, and dispatcher
      * across Spotify API, DownloadExtras, and Coil image loading.
      */
+    /** For what the listener asked for and no screen should cut short: an upload. */
+    val applicationScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main,
+    )
+
     val sharedHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))

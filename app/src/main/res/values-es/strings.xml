@@ -429,6 +429,14 @@
     <string name="downloaded">Descargado</string>
     <string name="local_file">Archivo local</string>
     <string name="imported_file">Archivo importado</string>
+    <string name="upload_action">Importar a la biblioteca de Spotify</string>
+    <string name="upload_started">Importando «%1$s» a Spotify…</string>
+    <string name="upload_done">«%1$s» está en tu biblioteca de Spotify</string>
+    <string name="upload_pending">«%1$s» se ha subido. Spotify aún lo está preparando</string>
+    <string name="upload_already">«%1$s» ya está en tu biblioteca de Spotify</string>
+    <string name="upload_no_room">No queda espacio para importaciones en Spotify</string>
+    <string name="upload_failed">No se pudo importar «%1$s»</string>
+    <string name="uploads_list">Importados a Spotify</string>
     <string name="downloading">Descargando</string>
     <string name="downloads">Descargas</string>
     <string name="download_count">%1$d descargados</string>

@@ -416,6 +416,54 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploads(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "Uploads", catalog::uploads)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadQuota(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "UploadQuota", catalog::upload_quota)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadCreate(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jstring {
+    let text = read_string(&mut env, &text);
+    guard_string(&mut env, "UploadCreate", || catalog::upload_create(&text?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadReadiness(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jstring {
+    let text = read_string(&mut env, &text);
+    guard_string(&mut env, "UploadReadiness", || catalog::upload_readiness(&text?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadCover(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+    mime: JString,
+) -> jstring {
+    let path = read_string(&mut env, &path);
+    let mime = read_string(&mut env, &mime);
+    guard_string(&mut env, "UploadCover", || catalog::upload_cover(&path?, &mime?))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeProbe(
     mut env: JNIEnv,
     _class: JClass,

@@ -136,16 +136,16 @@ upload, in a playlist:
 - The row is `spotify:episode:<id>`, not `spotify:local:`, with an attribute 17
   no other row there had (a UUID).
 - `EPISODE_V4` has its title, its length, its cover, its show ("Local Files")
-  and its audio files, several of them. The artist of the file's tags was not
-  found in it; the identity trait names the listener who uploaded it.
+  and its audio files, several of them. The artist of the file's tags is not
+  in it; the identity trait names the listener who uploaded it.
 - Square shows and plays them as songs (see `ImportedFiles`), and reads a
   playlist with them whole; an episode of a podcast still sends it to the
   slower reading by pages.
 
 ### How a file is uploaded
 
-Read in Spotify for Android 9.2.14; nothing of it sent from Square yet. On the
-access point, under `/library-user-customization/api/v1/`, protobuf both ways:
+Read in Spotify for Android 9.2.14, and what `SpotifyUploads` does; not yet
+tried with a file from Square. On the access point, under `/library-user-customization/api/v1/`, protobuf both ways:
 
 1. `GET quota`: { 5: int64, 6: int64 }, the time used and allowed, in an order
    and a unit not yet seen.
@@ -160,6 +160,10 @@ access point, under `/library-user-customization/api/v1/`, protobuf both ways:
 5. `GET episodes/{id}/readiness` until it is ready: `READY`, `PROCESSING`,
    `FAILED`.
 
-Asked by Square in December 2026: `readiness` answered for a file uploaded with
-Spotify's app; `quota` answered 403, and so did the list of uploaded files
-(`spotify:playlist:37i9dQZEVXhds8kU6ckEgw`).
+With no `app-platform` and `spotify-app-version` headers, `quota` and the list
+of uploaded files (`spotify:playlist:37i9dQZEVXhds8kU6ckEgw`) answer 403; with
+those the home page is asked with, both answer. `readiness` answers either way.
+With no `Accept`, the answers are JSON.
+
+That list is the only place found that says what a file was: each row has a
+`local_file_uri`, `spotify:local:artist:album:title:seconds`.

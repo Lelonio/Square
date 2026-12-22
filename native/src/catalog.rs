@@ -2197,6 +2197,153 @@ pub fn set_playlist_cover(playlist_uri: &str, upload_token: &str) -> EngineResul
     })
 }
 
+/// The list Spotify keeps of the files uploaded to the library ("Import to
+/// Your Library"): a playlist, answered only to a client that says what it is.
+const UPLOADS_LIST: &str = "37i9dQZEVXhds8kU6ckEgw";
+const UPLOADS_API: &str = "/library-user-customization/api/v1";
+
+/// What the home page is asked with, without which uploads answer 403.
+fn client_headers() -> http::HeaderMap {
+    let mut headers = http::HeaderMap::new();
+    headers.insert("app-platform", http::HeaderValue::from_static(crate::pathfinder::APP_PLATFORM));
+    headers.insert("spotify-app-version", http::HeaderValue::from_static(crate::pathfinder::APP_VERSION));
+    headers
+}
+
+async fn uploads_request(
+    session: &Session,
+    method: &Method,
+    path: &str,
+    content_type: Option<&str>,
+    body: Option<&[u8]>,
+) -> Result<bytes::Bytes, String> {
+    let mut headers = client_headers();
+    if let Some(kind) = content_type {
+        let kind = http::HeaderValue::from_str(kind).map_err(|e| format!("bad content type: {e}"))?;
+        headers.insert(http::header::CONTENT_TYPE, kind);
+        headers.insert(http::header::ACCEPT, http::HeaderValue::from_static("application/x-protobuf"));
+    }
+    session
+        .spclient()
+        .request(method, &format!("{UPLOADS_API}{path}"), Some(headers), body)
+        .await
+        .map_err(|e| format!("{path}: {e}"))
+}
+
+/// The files uploaded, as a JSON array of `{ uri, localUri }`: the episode each
+/// became, and what it was, written as a local file is in a playlist, which is
+/// the only place its artist and its album are said.
+pub fn uploads() -> EngineResult<String> {
+    let session = with_session(|s| s.clone())?;
+    block_on(async move {
+        let bytes = session
+            .spclient()
+            .request(&Method::GET, &format!("/playlist/v2/playlist/{UPLOADS_LIST}"), Some(client_headers()), None)
+            .await
+            .map_err(|e| format!("uploaded files unread: {e}"))?;
+        let list = SelectedListContent::parse_from_bytes(&bytes).map_err(|e| format!("uploaded files unreadable: {e}"))?;
+        let files: Vec<Value> = list
+            .contents
+            .items
+            .iter()
+            .filter(|item| item.uri().starts_with(EPISODE))
+            .map(|item| {
+                let was = item.attributes.format_attributes.iter().find(|a| a.key() == "local_file_uri").map(|a| a.value());
+                json!({ "uri": item.uri(), "localUri": was })
+            })
+            .collect();
+        Ok(Value::from(files).to_string())
+    })
+}
+
+/// How much more may be uploaded, as Spotify says it in JSON:
+/// `remaining_file_count`, `remaining_duration_ms` and the two totals.
+pub fn upload_quota() -> EngineResult<String> {
+    let session = with_session(|s| s.clone())?;
+    block_on(async move {
+        let bytes = uploads_request(&session, &Method::GET, "/quota", None, None).await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
+
+/// Uploads a cover, the picture in the file at [path]; gives its id.
+pub fn upload_cover(path: &str, mime: &str) -> EngineResult<String> {
+    let session = with_session(|s| s.clone())?;
+    let picture = std::fs::read(path).map_err(|e| format!("cover unread: {e}"))?;
+    let mime = mime.to_string();
+    block_on(async move {
+        let bytes = uploads_request(&session, &Method::POST, "/images", Some(&mime), Some(&picture)).await?;
+        read_first_message_field_str(&bytes, 1).ok_or_else(|| "cover answered without an id".to_string())
+    })
+}
+
+/// Makes the entry a file is uploaded into: `{ title, artist, album,
+/// durationMs, cover }` gives `{ id, uri, status, url }`, the address its bytes
+/// are then sent to. See docs/playback-core.md.
+pub fn upload_create(details: &str) -> EngineResult<String> {
+    let details: Value = serde_json::from_str(details).map_err(|e| format!("bad upload: {e}"))?;
+    let session = with_session(|s| s.clone())?;
+    let text = |key: &str| details[key].as_str().unwrap_or_default().chars().take(200).collect::<String>();
+    let mut body = Vec::new();
+    write_string_field(&mut body, 1, &text("title"));
+    // Audio, in one part.
+    for (field, value) in [(6u64, 1u64), (7, 1)] {
+        write_varint(&mut body, field << 3);
+        write_varint(&mut body, value);
+    }
+    let cover = text("cover");
+    if !cover.is_empty() {
+        write_string_field(&mut body, 9, &cover);
+    }
+    let length = details["durationMs"].as_u64().unwrap_or(0);
+    if length > 0 {
+        write_varint(&mut body, 11 << 3);
+        write_varint(&mut body, length);
+    }
+    for (field, key) in [(12, "artist"), (13, "album")] {
+        let value = text(key);
+        if !value.is_empty() {
+            write_string_field(&mut body, field, &value);
+        }
+    }
+    block_on(async move {
+        let bytes = uploads_request(&session, &Method::POST, "/episodes", Some("application/x-protobuf"), Some(&body)).await?;
+        let first = read_first_message_field_str(&bytes, 1).unwrap_or_default();
+        let second = read_first_message_field_str(&bytes, 2).unwrap_or_default();
+        let id = [&first, &second]
+            .into_iter()
+            .find_map(|said| said.strip_prefix(EPISODE))
+            .unwrap_or(&first)
+            .to_string();
+        let parts = message_fields(&bytes, 3);
+        let url = match parts.as_slice() {
+            [one] => read_first_message_field_str(one, 1).unwrap_or_default(),
+            _ => return Err(format!("{} addresses to upload one file to", parts.len())),
+        };
+        if id.is_empty() || !url.starts_with("https://") {
+            return Err("the entry was answered without an address".into());
+        }
+        Ok(json!({
+            "id": id,
+            "uri": format!("{EPISODE}{id}"),
+            "status": read_first_message_field_str(&bytes, 4),
+            "url": url,
+        })
+        .to_string())
+    })
+}
+
+/// Whether an uploaded file can be played yet: `READY`, `PROCESSING` or
+/// `FAILED`, as Spotify says it in JSON under `readiness`.
+pub fn upload_readiness(id: &str) -> EngineResult<String> {
+    let session = with_session(|s| s.clone())?;
+    let id = id.to_string();
+    block_on(async move {
+        let bytes = uploads_request(&session, &Method::GET, &format!("/episodes/{id}/readiness"), None, None).await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
+
 /// Dev builds: something read from Spotify as it is, for finding out how a new
 /// feature of theirs looks from here. Reads only.
 ///
@@ -2250,12 +2397,7 @@ pub fn probe(text: &str) -> EngineResult<String> {
             }
             // `getas`: with the platform and version the home page is asked with.
             [verb @ ("get" | "getas"), path] => {
-                let headers = (*verb == "getas").then(|| {
-                    let mut headers = http::HeaderMap::new();
-                    headers.insert("app-platform", http::HeaderValue::from_static(crate::pathfinder::APP_PLATFORM));
-                    headers.insert("spotify-app-version", http::HeaderValue::from_static(crate::pathfinder::APP_VERSION));
-                    headers
-                });
+                let headers = (*verb == "getas").then(client_headers);
                 let bytes = session
                     .spclient()
                     .request(&Method::GET, path, headers, None)
@@ -2286,9 +2428,11 @@ pub fn playlist_whole(uri: &str) -> EngineResult<String> {
     };
     let session = with_session(|s| s.clone())?;
     block_on(async move {
+        let base62 = id.to_base62().map_err(|e| format!("bad uri: {e}"))?;
+        let headers = (base62 == UPLOADS_LIST).then(client_headers);
         let bytes = session
             .spclient()
-            .get_playlist(&id)
+            .request(&Method::GET, &format!("/playlist/v2/playlist/{base62}"), headers, None)
             .await
             .map_err(|e| format!("playlist read failed: {e}"))?;
         let list = SelectedListContent::parse_from_bytes(&bytes)
