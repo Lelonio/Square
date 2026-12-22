@@ -1307,4 +1307,5 @@ enum class CreateKind(
     MIXED(R.string.create_mixed, R.string.create_mixed_note, dev.lelonio.square.ui.icons.CreateIcons.Mixed),
     BLEND(R.string.create_blend, R.string.create_blend_note, dev.lelonio.square.ui.icons.CreateIcons.Blend),
     JAM(R.string.create_jam, R.string.create_jam_note, dev.lelonio.square.ui.icons.CreateIcons.Jam),
+    IMPORT(R.string.create_import, R.string.create_import_note, dev.lelonio.square.ui.icons.CreateIcons.Import),
 }

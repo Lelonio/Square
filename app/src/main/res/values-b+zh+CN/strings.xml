@@ -439,7 +439,14 @@
     <string name="upload_already">“%1$s”已经在你的 Spotify 音乐库中</string>
     <string name="upload_no_room">Spotify 的导入空间已用完</string>
     <string name="upload_failed">无法导入“%1$s”</string>
-    <string name="uploads_list">已导入 Spotify</string>
+    <string name="create_import">导入到你的音乐库</string>
+    <string name="create_import_note">将本地文件保存在 Spotify</string>
+    <string name="import_row">导入</string>
+    <string name="filter_imported">已导入</string>
+    <string name="filter_this_device">此设备</string>
+    <string name="only_this_device">仅此设备</string>
+    <string name="uploads_used">已使用 %1$s / %2$d 小时导入时长</string>
+    <string name="uploads_running">正在导入：%1$d</string>
     <string name="downloading">正在下载</string>
     <string name="downloads">下载</string>
     <string name="download_count">%1$d 已下载</string>

@@ -437,7 +437,14 @@
     <string name="upload_already">“%1$s” đã có sẵn trong thư viện Spotify của bạn</string>
     <string name="upload_no_room">Spotify không còn chỗ cho tệp nhập</string>
     <string name="upload_failed">Không thể nhập “%1$s”</string>
-    <string name="uploads_list">Đã nhập vào Spotify</string>
+    <string name="create_import">Nhập vào thư viện của bạn</string>
+    <string name="create_import_note">Lưu tệp trên máy của bạn trên Spotify</string>
+    <string name="import_row">Nhập</string>
+    <string name="filter_imported">Đã nhập</string>
+    <string name="filter_this_device">Thiết bị này</string>
+    <string name="only_this_device">Chỉ trên thiết bị này</string>
+    <string name="uploads_used">Đã dùng %1$s trong %2$d giờ nhập</string>
+    <string name="uploads_running">Đang nhập: %1$d</string>
     <string name="downloading">Đang tải xuống</string>
     <string name="downloads">Bản tải xuống</string>
     <string name="download_count">Đã tải %1$d</string>

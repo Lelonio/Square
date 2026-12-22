@@ -35,11 +35,35 @@ object ImportedFiles {
 
     fun has(uri: String?): Boolean = uri != null && known.containsKey(uri)
 
-    /** Whether the listener has any of their own: whether the list is worth showing. */
-    val any: Boolean get() = known.values.any { it.isNotEmpty() }
+    /**
+     * The file among [files] that [upload] is a copy of, or null: by title and
+     * length, and by artist where both have one. Its list names no artist for
+     * a file uploaded from another phone; see [creditOf].
+     */
+    fun fileOf(upload: CatalogTrack, files: List<CatalogTrack>): CatalogTrack? {
+        val credit = creditOf(upload.uri).orEmpty()
+        val entry = CatalogTrack(
+            uri = LocalLibrary.SPOTIFY_PREFIX, name = upload.name, artist = credit, durationMs = upload.durationMs,
+        )
+        return LocalLibrary.match(
+            entry,
+            files.filter { credit.isEmpty() || it.artist.isBlank() || it.artist.trim().equals(credit.trim(), ignoreCase = true) },
+        )
+    }
 
-    /** Whether a file of this phone's, by [LocalLibrary.spotifyUri], has been uploaded. */
-    fun holds(localUri: String): Boolean = known.containsValue(localUri)
+    /**
+     * The phone's own files and those uploaded, as one list, the uploaded
+     * first. One that is here as well is played from here, with no network.
+     */
+    fun shelf(files: List<CatalogTrack>, uploads: List<CatalogTrack>): List<CatalogTrack> {
+        val left = files.toMutableList()
+        val uploaded = uploads.map { upload ->
+            val here = fileOf(upload, left) ?: return@map upload
+            left -= here
+            here.copy(imported = true, addedAt = upload.addedAt ?: here.addedAt)
+        }
+        return uploaded + left
+    }
 
     /** Whose the file is, where that is known; null for anything else. */
     fun creditOf(uri: String): String? = known[uri]?.let { part(it, 0) }?.takeIf { it.isNotBlank() }
@@ -61,8 +85,8 @@ object ImportedFiles {
 
     /** [tracks] with the uploaded files among them, read as episodes, made the songs they are. */
     fun asSongs(tracks: List<CatalogTrack>): List<CatalogTrack> {
-        fun isUpload(track: CatalogTrack) = track.imported ||
-            track.isEpisode && SpotifyPodcasts.isEpisode(track.uri) && isOne(track.artist, track.summary)
+        fun isUpload(track: CatalogTrack) = SpotifyPodcasts.isEpisode(track.uri) &&
+            (track.imported || isOne(track.artist, track.summary))
         val uploads = tracks.filter(::isUpload)
         if (uploads.isEmpty()) return tracks
         remember(uploads.map { it.uri })

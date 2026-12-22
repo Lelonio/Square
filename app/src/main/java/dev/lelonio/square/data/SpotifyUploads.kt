@@ -38,6 +38,24 @@ object SpotifyUploads {
     /** One at a time: a second press on the same song would upload it twice. */
     private val one = Mutex()
 
+    private val _running = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** How many files are on their way, or waiting to be. */
+    val running: kotlinx.coroutines.flow.StateFlow<Int> = _running
+
+    /** The uploaded files, as songs; null when they could not be read. */
+    suspend fun tracks(): List<CatalogTrack>? {
+        refresh()
+        return Catalog.playlistWhole(LIST)
+    }
+
+    /** What may be uploaded and what is left of it, in milliseconds; null when unread. */
+    suspend fun room(): Pair<Long, Long>? = withContext(Dispatchers.IO) {
+        runCatching {
+            JSONObject(NativeBridge.uploadQuota()).let { it.getLong("quota_duration_ms") to it.getLong("remaining_duration_ms") }
+        }.getOrNull()
+    }
+
     /** The uploaded files read again, with the names each had; null when unread. */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
@@ -51,29 +69,35 @@ object SpotifyUploads {
         }.onFailure { android.util.Log.w(TAG, "uploaded files not read: ${it.message}") }.isSuccess
     }
 
-    /** [track], one of the phone's own ([LocalLibrary.tracks]). */
-    suspend fun upload(context: Context, client: okhttp3.OkHttpClient, track: CatalogTrack): Outcome = one.withLock {
-        withContext(Dispatchers.IO) {
-            runCatching { send(context, client, track) }.getOrElse {
-                if (it is kotlinx.coroutines.CancellationException) throw it
-                android.util.Log.w(TAG, "upload failed: ${it.message}")
-                Outcome.Failed(it.message.orEmpty())
+    /** The file at [source], which [track] describes; see [LocalLibrary.tagged]. */
+    suspend fun upload(context: Context, client: okhttp3.OkHttpClient, source: Uri, track: CatalogTrack): Outcome {
+        _running.value++
+        try {
+            return one.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching { send(context, client, source, track) }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        android.util.Log.w(TAG, "upload failed: ${it.message}")
+                        Outcome.Failed(it.message.orEmpty())
+                    }
+                }
             }
+        } finally {
+            _running.value--
         }
     }
 
-    private suspend fun send(context: Context, client: okhttp3.OkHttpClient, track: CatalogTrack): Outcome {
+    private suspend fun send(context: Context, client: okhttp3.OkHttpClient, source: Uri, track: CatalogTrack): Outcome {
         val local = LocalLibrary.spotifyUri(track)
         // Known for certain only from the list itself.
-        check(refresh()) { "the uploaded files could not be read" }
-        if (ImportedFiles.holds(local)) return Outcome.AlreadyThere
+        val there = checkNotNull(tracks()) { "the uploaded files could not be read" }
+        if (there.any { ImportedFiles.fileOf(it, listOf(track)) != null }) return Outcome.AlreadyThere
 
         val quota = JSONObject(NativeBridge.uploadQuota())
         if (quota.optLong("remaining_file_count", 1) < 1 ||
             quota.optLong("remaining_duration_ms", Long.MAX_VALUE) < track.durationMs
         ) return Outcome.NoRoom
 
-        val source = LocalLibrary.contentUri(track.uri)
         val size = context.contentResolver.openAssetFileDescriptor(source, "r")!!.use { it.length }
         check(size > 0) { "the file's size is not known" }
         val mime = context.contentResolver.getType(source)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"

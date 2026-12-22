@@ -437,7 +437,14 @@
     <string name="upload_already">«%1$s» уже в вашей медиатеке Spotify</string>
     <string name="upload_no_room">В Spotify не осталось места для импорта</string>
     <string name="upload_failed">Не удалось импортировать «%1$s»</string>
-    <string name="uploads_list">Импортировано в Spotify</string>
+    <string name="create_import">Импортировать в медиатеку</string>
+    <string name="create_import_note">Храните свои локальные файлы в Spotify</string>
+    <string name="import_row">Импортировать</string>
+    <string name="filter_imported">Импортированные</string>
+    <string name="filter_this_device">Это устройство</string>
+    <string name="only_this_device">Только на этом устройстве</string>
+    <string name="uploads_used">Использовано часов импорта: %1$s из %2$d</string>
+    <string name="uploads_running">Импортируется: %1$d</string>
     <string name="downloading">Загрузка</string>
     <string name="downloads">Загрузки</string>
     <string name="download_count">Скачано: %1$d</string>

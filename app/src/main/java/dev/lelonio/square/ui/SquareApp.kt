@@ -1554,6 +1554,12 @@ fun SquareApp(
             onAnswered = viewModel::onLocalPermissionAnswered,
         )
 
+        // Files of the listener's own, for their Spotify library.
+        val pickFiles = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+        ) { files -> viewModel.importFiles(files) }
+        val importFiles = { runCatching { pickFiles.launch(arrayOf("audio/*")) }; Unit }
+
         // What folds the bar, and what tells the glass the page is moving. Built
         // here rather than beside the bar because both of those are read at the
         // top of the app: the glass configuration is provided from this scope.
@@ -2286,6 +2292,7 @@ fun SquareApp(
                                                 toast(context, R.string.create_link_failed)
                                             }
                                         }
+                                        dev.lelonio.square.ui.library.CreateKind.IMPORT -> importFiles()
                                         else -> naming = NamingRequest(null, kind)
                                     }
                                 },
@@ -2490,6 +2497,7 @@ fun SquareApp(
                                         if (!viewModel.popPage()) navController.popBackStack()
                                     },
                                     onAskLocalPermission = { askLocalPermission() },
+                                    onImport = importFiles.takeIf { viewModel.canImport && !offlineNow },
                                     onPlay = { tracks, index, asContext ->
                                         onPlay(
                                             tracks,
@@ -2508,9 +2516,10 @@ fun SquareApp(
                                     // and the rest in any order (#71).
                                     onPlayInOrder = { tracks, asContext ->
                                         player?.shuffleModeEnabled = false
-                                        onPlay(tracks, 0, page.uri, asContext, source, 0L)
+                                        onPlay(dev.lelonio.square.data.LocalLibrary.together(tracks), 0, page.uri, asContext, source, 0L)
                                     },
-                                    onShuffle = { tracks ->
+                                    onShuffle = { shown ->
+                                        val tracks = dev.lelonio.square.data.LocalLibrary.together(shown)
                                         // Order does not matter: the player
                                         // treats shuffle as a mode and stamps it
                                         // onto whatever queue arrives next.

@@ -291,6 +291,8 @@ fun PlaylistScreen(
      * MainViewModel.openLocalFiles.
      */
     onAskLocalPermission: () -> Unit = {},
+    /** On the local files shelf: picks files for the Spotify library. Null where it cannot. */
+    onImport: (() -> Unit)? = null,
     /** Opens the sheet with everything else this page can do. */
     onMenu: () -> Unit = {},
     /** Keeps the page in the library, or lets it go. */
@@ -425,7 +427,12 @@ fun PlaylistScreen(
 
     // Derived, not stored: keeping a second list in state would leave the two
     // able to disagree after a reload.
-    val visible = remember(state.tracks, query, shownSort, shownDescending) {
+    // The local files shelf holds the files uploaded to Spotify too, first,
+    // and either can be shown alone: true for the uploaded, false for those
+    // only here.
+    val localShelf = state.uri == dev.lelonio.square.data.LocalLibrary.CONTEXT_URI
+    var shelfPart by remember(state.uri) { mutableStateOf<Boolean?>(null) }
+    val visible = remember(state.tracks, query, shownSort, shownDescending, shelfPart) {
         state.tracks
             .filter { it.matches(query) }
             .sortedWith(shownSort.comparator())
@@ -433,6 +440,11 @@ fun PlaylistScreen(
             // playlist's own order has no comparator to invert, and turning it
             // upside down is exactly what "descending" means there too.
             .let { if (shownDescending) it.reversed() else it }
+            .let { rows ->
+                if (!localShelf) return@let rows
+                val (uploaded, here) = rows.partition { it.imported }
+                (if (shelfPart != false) uploaded else emptyList()) + (if (shelfPart != true) here else emptyList())
+            }
     }
 
     // Taken from *this* screen's cover, not from whatever is playing. The two
@@ -1367,6 +1379,17 @@ fun PlaylistScreen(
                 }
             }
 
+            if (localShelf && onImport != null && rowBudget > 0 && !state.loading) {
+                item(key = "imports", contentType = "imports") {
+                    ImportRows(
+                        part = shelfPart,
+                        onPart = { shelfPart = if (shelfPart == it) null else it },
+                        onImport = onImport,
+                        backdrop = pageBackdrop,
+                    )
+                }
+            }
+
             if (audioPermissionNeeded) item(key = "localAudioPermission", contentType = "status") {
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
                     LiquidButton(onClick = onAskLocalPermission, backdrop = pageBackdrop, contentPadding = 18.dp) {
@@ -1572,6 +1595,14 @@ fun PlaylistScreen(
                         TransitionTag(transition, Modifier.onSizeChanged { tagTall[0] = it.height })
                     }
                     }
+                    }
+                    if (localShelf && onImport != null && !track.imported && visible.getOrNull(index - 1)?.imported != false) {
+                        Text(
+                            stringResource(R.string.only_this_device),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
+                        )
                     }
                     if (reorderable) {
                         ReorderableItem(reorder, key = rowKey) { isDragging ->
@@ -3812,6 +3843,72 @@ private fun DownloadMark(state: dev.lelonio.square.data.DownloadState) {
 /** The playing row's film and rim, in the page's ink. */
 private const val PLAYING_FILM = 0.08f
 private const val PLAYING_RIM = 0.10f
+
+/** At the head of the local files shelf, as in Spotify's: what to show of it, and the way to add to it. */
+@Composable
+private fun ImportRows(
+    part: Boolean?,
+    onPart: (Boolean) -> Unit,
+    onImport: () -> Unit,
+    backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop,
+) {
+    val running by dev.lelonio.square.data.SpotifyUploads.running.collectAsStateWithLifecycle()
+    Column {
+        Row(
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(true to R.string.filter_imported, false to R.string.filter_this_device).forEach { (which, label) ->
+                dev.lelonio.square.ui.components.FilterChip(
+                    label = stringResource(label),
+                    selected = part == which,
+                    onClick = { onPart(which) },
+                    backdrop = backdrop,
+                )
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .pressable(onImport, shape = RoundedCornerShape(14.dp), pressedScale = 0.985f)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(COVER_ART)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    dev.lelonio.square.ui.icons.CreateIcons.Import,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    stringResource(R.string.import_row),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    if (running > 0) stringResource(R.string.uploads_running, running) else stringResource(R.string.create_import_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun TrackRow(

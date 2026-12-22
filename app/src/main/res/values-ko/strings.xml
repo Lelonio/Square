@@ -437,7 +437,14 @@
     <string name="upload_already">‘%1$s’은(는) 이미 Spotify 라이브러리에 있습니다</string>
     <string name="upload_no_room">Spotify에 가져올 공간이 없습니다</string>
     <string name="upload_failed">‘%1$s’을(를) 가져올 수 없습니다</string>
-    <string name="uploads_list">Spotify로 가져온 항목</string>
+    <string name="create_import">내 라이브러리로 가져오기</string>
+    <string name="create_import_note">로컬 파일을 Spotify에 보관하세요</string>
+    <string name="import_row">가져오기</string>
+    <string name="filter_imported">가져온 항목</string>
+    <string name="filter_this_device">이 기기</string>
+    <string name="only_this_device">이 기기에만 있음</string>
+    <string name="uploads_used">가져오기 %2$d시간 중 %1$s시간 사용</string>
+    <string name="uploads_running">가져오는 중: %1$d</string>
     <string name="downloading">다운로드 중</string>
     <string name="downloads">다운로드</string>
     <string name="download_count">%1$d개 다운로드됨</string>

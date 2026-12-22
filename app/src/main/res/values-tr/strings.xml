@@ -436,7 +436,14 @@
     <string name="upload_already">“%1$s” zaten Spotify kitaplığında</string>
     <string name="upload_no_room">Spotify\'da içe aktarma için yer kalmadı</string>
     <string name="upload_failed">“%1$s” içe aktarılamadı</string>
-    <string name="uploads_list">Spotify\'a aktarılanlar</string>
+    <string name="create_import">Kitaplığına aktar</string>
+    <string name="create_import_note">Yerel dosyalarını Spotify\'da sakla</string>
+    <string name="import_row">İçe aktar</string>
+    <string name="filter_imported">İçe aktarılanlar</string>
+    <string name="filter_this_device">Bu cihaz</string>
+    <string name="only_this_device">Yalnızca bu cihaz</string>
+    <string name="uploads_used">%2$d içe aktarma saatinin %1$s saati kullanıldı</string>
+    <string name="uploads_running">İçe aktarılıyor: %1$d</string>
     <string name="downloading">İndiriliyor</string>
     <string name="downloads">İndirilenler</string>
     <string name="download_count">%1$d indirildi</string>

@@ -437,7 +437,14 @@
     <string name="upload_already">「%1$s」はすでにSpotifyライブラリにあります</string>
     <string name="upload_no_room">Spotifyのインポート容量が残っていません</string>
     <string name="upload_failed">「%1$s」をインポートできませんでした</string>
-    <string name="uploads_list">Spotifyにインポート済み</string>
+    <string name="create_import">マイライブラリにインポート</string>
+    <string name="create_import_note">ローカルファイルをSpotifyに保存</string>
+    <string name="import_row">インポート</string>
+    <string name="filter_imported">インポート済み</string>
+    <string name="filter_this_device">このデバイス</string>
+    <string name="only_this_device">このデバイスのみ</string>
+    <string name="uploads_used">インポート %2$d時間中 %1$s時間を使用</string>
+    <string name="uploads_running">インポート中: %1$d</string>
     <string name="downloading">ダウンロード中</string>
     <string name="downloads">ダウンロード</string>
     <string name="download_count">%1$d曲をダウンロード済み</string>

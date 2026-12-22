@@ -436,7 +436,14 @@
     <string name="upload_already">“%1$s” पहले से आपकी Spotify लाइब्रेरी में है</string>
     <string name="upload_no_room">Spotify पर आयात के लिए जगह नहीं बची</string>
     <string name="upload_failed">“%1$s” आयात नहीं हो सका</string>
-    <string name="uploads_list">Spotify में आयातित</string>
+    <string name="create_import">अपनी लाइब्रेरी में आयात करें</string>
+    <string name="create_import_note">अपनी स्थानीय फ़ाइलें Spotify पर रखें</string>
+    <string name="import_row">आयात करें</string>
+    <string name="filter_imported">आयातित</string>
+    <string name="filter_this_device">यह डिवाइस</string>
+    <string name="only_this_device">केवल यह डिवाइस</string>
+    <string name="uploads_used">आयात के %2$d में से %1$s घंटे इस्तेमाल हुए</string>
+    <string name="uploads_running">आयात हो रहा है: %1$d</string>
     <string name="downloading">डाउनलोड हो रहा है</string>
     <string name="downloads">डाउनलोड</string>
     <string name="download_count">%1$d डाउनलोड</string>

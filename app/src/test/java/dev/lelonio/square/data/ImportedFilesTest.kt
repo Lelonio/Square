@@ -46,13 +46,24 @@ class ImportedFilesTest {
         val was = "spotify:local:Alximo:Album:Paparazzi+%28Dubstep%29:171"
         val upload = CatalogTrack(uri = uri, name = "Paparazzi (Dubstep)", artist = "", durationMs = 1, imported = true)
         ImportedFiles.learn(mapOf(uri to was))
-        assertTrue(ImportedFiles.holds(was) && ImportedFiles.any)
         val read = ImportedFiles.asSongs(listOf(upload)).single()
         assertTrue(read.artist == "Alximo" && read.album == "Album")
-        // Deleted from Spotify: a song still where a playlist has it, and free to upload again.
+        // Deleted from Spotify: a song still where a playlist has it.
         ImportedFiles.learn(emptyMap())
-        assertFalse(ImportedFiles.holds(was))
         assertTrue(ImportedFiles.has(uri))
+    }
+
+    /** The shelf: the uploaded first, played from the phone where they are on it too, none twice. */
+    @Test fun theShelfHasEachSongOnce() {
+        val uri = "spotify:episode:5"
+        ImportedFiles.learn(mapOf(uri to "spotify:local:Teddy+Swims::Lose+Control:399"), all = false)
+        val upload = CatalogTrack(uri = uri, name = "Lose Control", artist = "Teddy Swims", durationMs = 399_012, imported = true)
+        val away = CatalogTrack(uri = "spotify:episode:6", name = "Paparazzi", artist = "Alximo", durationMs = 171_000, imported = true)
+        val same = CatalogTrack(uri = "local:1", name = "Lose Control", artist = "Teddy Swims", durationMs = 399_012)
+        val other = CatalogTrack(uri = "local:2", name = "Lose Control", artist = "Somebody Else", durationMs = 399_500)
+        val shelf = ImportedFiles.shelf(listOf(other, same), listOf(upload, away))
+        assertTrue(shelf.map { it.uri } == listOf("local:1", "spotify:episode:6", "local:2"))
+        assertTrue(shelf.map { it.imported } == listOf(true, true, false))
     }
 
     @Test fun onceMetItIsNoPodcastByItsAddressAlone() {

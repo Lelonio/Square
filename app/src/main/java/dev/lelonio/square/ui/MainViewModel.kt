@@ -1607,7 +1607,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     val files = deviceFiles.ifEmpty { LocalLibrary.tracks(getApplication()).also { deviceFiles = it } }
                     val file = files.firstOrNull { it.uri == trackUri } ?: error("$trackUri is not on this phone")
-                    LocalLibrary.spotifyUri(file).also { uri ->
+                    // Uploaded, it goes in as what plays on every device.
+                    keptUploads().firstOrNull { ImportedFiles.fileOf(it, listOf(file)) != null }?.uri ?: LocalLibrary.spotifyUri(file).also { uri ->
                         // Playable at once from the playlist, without waiting
                         // for its page to be matched again.
                         file.localFile?.let { path -> dev.lelonio.square.data.LocalFileBindings.bind(mapOf(uri to path)) }
@@ -3079,57 +3080,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 name = string(R.string.downloaded_tracks),
                 artworkUrl = dev.lelonio.square.ui.components.DOWNLOADS_COVER,
             ),
-        ) + listOfNotNull(
-            // The files uploaded to Spotify, once there are any: in Spotify's
-            // own list of them, which it keeps out of the library's index.
-            CatalogPlaylist(uri = SpotifyUploads.LIST, name = string(R.string.uploads_list), artworkUrl = LocalLibrary.COVER)
-                .takeIf { ImportedFiles.any && container.activeBackend.id == BackendId.SPOTIFY },
         ) + dev.lelonio.square.data.PlaylistCovers.apply(
             playlists.filterNot { it.uri == DownloadStore.SINGLES || it.uri == LocalLibrary.CONTEXT_URI },
         )
             .distinctBy { it.uri }
 
-    /** Whether [track] is a file of this phone's that can go to Spotify's library; see [uploadToSpotify]. */
-    fun canUpload(track: CatalogTrack): Boolean =
-        container.activeBackend.id == BackendId.SPOTIFY && container.spotifySignedIn &&
-            (LocalLibrary.isLocal(track.uri) || LocalLibrary.isSpotifyLocal(track.uri) && track.localFile != null)
+    /** Whether files can be put into the account's library; see [importFiles]. */
+    val canImport: Boolean get() = container.activeBackend.id == BackendId.SPOTIFY && container.spotifySignedIn
+
+    /** Whether [track] is a file of this phone's that is not there yet; see [uploadToSpotify]. */
+    fun canUpload(track: CatalogTrack): Boolean = canImport && !track.imported &&
+        (LocalLibrary.isLocal(track.uri) || LocalLibrary.isSpotifyLocal(track.uri) && track.localFile != null)
 
     /** Puts a file of this phone's into the account's library, and says how it went. */
-    fun uploadToSpotify(track: CatalogTrack) {
-        fun say(text: String) =
-            android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_LONG).show()
+    fun uploadToSpotify(track: CatalogTrack) = container.applicationScope.launch(Dispatchers.Main) {
+        val file = if (LocalLibrary.isLocal(track.uri)) track else {
+            LocalLibrary.tracks(getApplication()).firstOrNull { it.localFile == track.localFile }
+        }
+        if (file == null) sayUpload(R.string.upload_failed, track.name)
+        else upload(LocalLibrary.contentUri(file.uri), file)
+    }
+
+    /** The files picked, one after another. */
+    fun importFiles(files: List<android.net.Uri>) = files.forEach { file ->
         // Not this screen's: closing the page is no reason to leave a file half sent.
-        (getApplication<SquareApplication>()).applicationScope.launch(Dispatchers.Main) {
-            val file = if (LocalLibrary.isLocal(track.uri)) track else {
-                LocalLibrary.tracks(getApplication()).firstOrNull { it.localFile == track.localFile }
-            }
-            if (file == null || !awaitEngine()) return@launch say(string(R.string.upload_failed, track.name))
-            say(string(R.string.upload_started, file.name))
-            val outcome = SpotifyUploads.upload(getApplication(), container.sharedHttpClient, file)
-            android.util.Log.i(TAG, "upload of ${file.uri}: $outcome")
-            say(
-                when (outcome) {
-                    is SpotifyUploads.Outcome.Done -> string(R.string.upload_done, file.name)
-                    is SpotifyUploads.Outcome.Pending -> string(R.string.upload_pending, file.name)
-                    SpotifyUploads.Outcome.AlreadyThere -> string(R.string.upload_already, file.name)
-                    SpotifyUploads.Outcome.NoRoom -> string(R.string.upload_no_room)
-                    is SpotifyUploads.Outcome.Failed -> string(R.string.upload_failed, file.name)
-                },
-            )
-            invalidateContext(SpotifyUploads.LIST)
-            showUploads()
+        container.applicationScope.launch(Dispatchers.Main) { upload(file, null) }
+    }
+
+    private fun sayUpload(@StringRes text: Int, vararg names: Any) =
+        android.widget.Toast.makeText(getApplication(), string(text, *names), android.widget.Toast.LENGTH_LONG).show()
+
+    private suspend fun upload(source: android.net.Uri, known: CatalogTrack?) {
+        val file = LocalLibrary.tagged(getApplication(), source, known)
+        if (dev.lelonio.square.playback.OfflineMode.active.value || !awaitEngine()) {
+            return sayUpload(R.string.upload_failed, file.name)
+        }
+        sayUpload(R.string.upload_started, file.name)
+        val outcome = SpotifyUploads.upload(getApplication(), container.sharedHttpClient, source, file)
+        android.util.Log.i(TAG, "upload of $source: $outcome")
+        when (outcome) {
+            is SpotifyUploads.Outcome.Done -> sayUpload(R.string.upload_done, file.name)
+            is SpotifyUploads.Outcome.Pending -> sayUpload(R.string.upload_pending, file.name)
+            SpotifyUploads.Outcome.AlreadyThere -> sayUpload(R.string.upload_already, file.name)
+            SpotifyUploads.Outcome.NoRoom -> sayUpload(R.string.upload_no_room)
+            is SpotifyUploads.Outcome.Failed -> sayUpload(R.string.upload_failed, file.name)
+        }
+        val open = _playlist.value
+        if (open.uri == LocalLibrary.CONTEXT_URI) {
+            openLocalFiles(CatalogPlaylist(uri = LocalLibrary.CONTEXT_URI, name = open.name, artworkUrl = open.artworkUrl))
         }
     }
 
-    /** The list of uploaded files in the library on screen, or gone from it. */
-    private fun showUploads() {
-        val ready = _state.value as? UiState.Ready ?: return
-        _state.value = ready.copy(playlists = withLocalFiles(ready.playlists.filterNot { it.uri == SpotifyUploads.LIST }))
+    /** The uploaded files as last read, for the shelf before the network answers. */
+    private suspend fun keptUploads(): List<CatalogTrack> =
+        (contextCache[SpotifyUploads.LIST] ?: container.contextCache.read(SpotifyUploads.LIST)?.also { contextCache[SpotifyUploads.LIST] = it })
+            ?.tracks?.let(ImportedFiles::asSongs).orEmpty()
+
+    private suspend fun readUploads(): List<CatalogTrack>? = SpotifyUploads.tracks()?.also { uploads ->
+        contextCache[SpotifyUploads.LIST] = ContextCacheStore.Entry(uploads, null, System.currentTimeMillis(), SpotifyUploads.LIST)
+        // An empty list is not written; see ContextCacheStore.
+        if (uploads.isEmpty()) container.contextCache.remove(SpotifyUploads.LIST)
+        else container.contextCache.write(SpotifyUploads.LIST, uploads, null)
     }
 
+    /** Whose each uploaded file is, for the playlists that have one. */
     private fun loadUploads() = viewModelScope.launch {
-        if (container.activeBackend.id != BackendId.SPOTIFY || !awaitEngine()) return@launch
-        if (SpotifyUploads.refresh()) showUploads()
+        if (canImport && awaitEngine()) readUploads()
     }
 
     /** Covers already looked up, so a second visit to the home page is free. */
@@ -5429,18 +5445,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             kind = DetailKind.PLAYLIST,
             mine = false,
         )
-        publishPlaylist(base.copy(loading = true))
+        // Read again behind what is shown, when it is this page already.
+        if (_playlist.value.uri != playlist.uri) publishPlaylist(base.copy(loading = true))
 
         playlistJob = viewModelScope.launch {
             val granted = LocalLibrary.granted(getApplication())
-            val tracks = if (granted) LocalLibrary.tracks(getApplication()) else emptyList()
-            publishPlaylist(
-                base.copy(
-                    tracks = tracks,
-                    loading = false,
-                    needsPermission = !granted,
-                ),
-            )
+            val files = if (granted) LocalLibrary.tracks(getApplication()) else emptyList()
+            // With no network, only what is on the phone; and the files alone,
+            // where there is no Spotify library to have put any in.
+            val online = canImport && !dev.lelonio.square.playback.OfflineMode.active.value
+            fun show(uploads: List<CatalogTrack>, used: String = "") {
+                val shelf = ImportedFiles.shelf(files, uploads)
+                publishPlaylist(
+                    base.copy(tracks = shelf, byline = used, loading = false, needsPermission = !granted && shelf.isEmpty()),
+                )
+            }
+            val kept = if (online) keptUploads() else emptyList()
+            show(kept)
+            if (!online || !awaitEngine()) return@launch
+            val uploads = readUploads() ?: kept
+            val used = SpotifyUploads.room()?.let { (all, left) ->
+                val hour = 3_600_000f
+                string(
+                    R.string.uploads_used,
+                    java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format((all - left) / hour),
+                    (all / hour).toInt(),
+                )
+            }
+            if (isActive && _playlist.value.uri == playlist.uri) show(uploads, used.orEmpty())
         }
     }
 

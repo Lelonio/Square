@@ -445,7 +445,14 @@
     <string name="upload_already">“%1$s” è già nella tua libreria Spotify</string>
     <string name="upload_no_room">Spazio per le importazioni su Spotify esaurito</string>
     <string name="upload_failed">Non è stato possibile importare “%1$s”</string>
-    <string name="uploads_list">Importati su Spotify</string>
+    <string name="create_import">Importa nella tua libreria</string>
+    <string name="create_import_note">Conserva i tuoi file locali su Spotify</string>
+    <string name="import_row">Importa</string>
+    <string name="filter_imported">Importati</string>
+    <string name="filter_this_device">Questo dispositivo</string>
+    <string name="only_this_device">Solo questo dispositivo</string>
+    <string name="uploads_used">%1$s di %2$d ore di importazione usate</string>
+    <string name="uploads_running">Importazione in corso: %1$d</string>
     <string name="downloading">Download in corso</string>
     <string name="downloads">Download</string>
     <string name="download_count">%1$d scaricati</string>
