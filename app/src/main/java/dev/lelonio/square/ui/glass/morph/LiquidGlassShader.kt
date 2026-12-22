@@ -144,6 +144,78 @@ internal object LiquidGlassShader {
         )
     }
 
+    private val fixedSources = HashMap<String, String>()
+
+    /**
+     * [source], named [name], with what [settings] never uses taken out of it.
+     *
+     * The program holds every material there is, and asks at every pixel which
+     * parts of it this one has. Those are the same for as long as the pane is
+     * there, so they are written in, and the compiler drops the rest. Only what
+     * is off altogether counts: a pane that fades in passes through no other
+     * program on the way.
+     */
+    fun fixed(name: String, source: String, settings: LiquidGlassSettings): String {
+        val off = ArrayList<Pair<String, String>>()
+        off += "uNumShapes" to "1.0"
+        off += "uBlend" to "0.0"
+        off += "uShadowA.x" to "0.0"
+        off += "uShadowB.x" to "0.0"
+        off += "uClear" to if (settings.clear) "1.0" else "0.0"
+        off += "uLensModel" to if (settings.lensModel == GlassLensModel.Paraxial) "1.0" else "0.0"
+        off += "uBodyMode" to if (settings.bodyMode == GlassBodyMode.Clear) "1.0" else "0.0"
+        if (settings.pinchStrength == 0f) off += "uPinchStrength" to "0.0"
+        if (settings.frost <= 0f) {
+            off += "uFrost.x" to "0.0"
+            off += "uNativeEdge" to if (settings.nativeEdge(frosted = false) > 1.5f) "2.0" else "0.0"
+        }
+        if (settings.chromaticAberration < 0.01f) off += "uOpticalProps.y" to "0.0"
+        if (settings.lightIntensity == 0f) off += "uLightConfig.x" to "0.0"
+        if (settings.ambientStrength == 0f) off += "uLightConfig.y" to "0.0"
+        if (settings.whitenStrength == 0f) off += "uWhiten" to "0.0"
+        if (settings.bodyShade == 0f) off += "uBodyShade" to "0.0"
+        if (settings.ambientRim == 0f) off += "uEdgeConfig.x" to "0.0"
+        if (settings.fresnelStrength == 0f) off += "uEdgeConfig.y" to "0.0"
+        if (settings.edgeAbsorption == 0f) off += "uEdgeConfig.w" to "0.0"
+        if (settings.rimShade == 0f) off += "uRimConfig.x" to "0.0"
+        if (settings.rimLight == 0f) off += "uRimConfig.y" to "0.0"
+        if (!settings.sizeAdaptive || settings.clear) {
+            off += "uFace.x" to "0.0"
+            off += "uFace.y" to "0.0"
+            off += "uFaceExtra.w" to "0.0"
+        }
+        val key = off.joinToString(",", name + ":") { it.first + it.second }
+        return fixedSources.getOrPut(key) {
+            off.fold(light(source)) { text, (uniform, value) ->
+                // Not where it is declared: it is still set, and read by nobody.
+                text.replace(Regex("(?<!uniform float )\\b" + Regex.escape(uniform) + "\\b"), value)
+            }
+        }
+    }
+
+    /**
+     * [source] with its colours worked out in half precision, which a phone's
+     * GPU does two at a time. They are eight bits going in and coming out.
+     * Places on the screen stay as they are: those do not fit in it.
+     */
+    private fun light(source: String): String {
+        val number = Regex("\\bfloat([34]?)\\b")
+        fun halve(text: String, from: String, to: String): String {
+            val a = text.indexOf(from)
+            val b = text.indexOf(to, a)
+            require(a >= 0 && b > a) { "markers not found" }
+            return text.substring(0, a) + number.replace(text.substring(a, b), "half$1") + text.substring(b)
+        }
+        var text = source
+            .replace("const float3 LUMA_WEIGHTS = float3(", "const half3 LUMA_WEIGHTS = half3(")
+            .replace("float4 pageAt(float2 p) {\n    return float4(", "half4 pageAt(float2 p) {\n    return half4(")
+            .replace("float4 cloudAt(float2 p) {\n    return float4(", "half4 cloudAt(float2 p) {\n    return half4(")
+            .replace("float4 textureBilinear(", "half4 textureBilinear(")
+        text = halve(text, "float3 getHighlightColor(", "float hairlineCoverage(")
+        text = halve(text, "    float4 refractColor;", "    float effectiveTouchLight")
+        return halve(text, "    float rimBase = ", "    float outA = ")
+    }
+
     private const val SHARED_PAGE = """uniform shader content;
 // The pane's pixels to the picture's: scale, then offset.
 uniform float4 uPageMap;

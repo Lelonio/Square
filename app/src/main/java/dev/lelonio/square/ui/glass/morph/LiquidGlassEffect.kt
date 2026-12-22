@@ -82,7 +82,8 @@ fun BackdropEffectScope.liquidGlassMaterial(
 
     val shader = runCatching {
         when {
-            shares && groupShapes == null -> obtainRuntimeShader("LiquidGlassSharedOne", LiquidGlassShader.SOURCE_SHARED_ONE)
+            // Said once, in the program itself: see LiquidGlassShader.fixed.
+            shares && groupShapes == null -> LiquidGlassShader.fixed("one", LiquidGlassShader.SOURCE_SHARED_ONE, settings).let { obtainRuntimeShader(it, it) }
             shares -> obtainRuntimeShader("LiquidGlassShared", LiquidGlassShader.SOURCE_SHARED)
             groupShapes == null -> obtainRuntimeShader("LiquidGlassOne", LiquidGlassShader.SOURCE_SINGLE_ONE)
             else -> obtainRuntimeShader("LiquidGlassSingle", LiquidGlassShader.SOURCE_SINGLE)
