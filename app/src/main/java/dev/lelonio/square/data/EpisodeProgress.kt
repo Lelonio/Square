@@ -75,7 +75,7 @@ class EpisodeProgress(context: Context) {
         edit.apply()
     }
 
-    private fun isEpisode(uri: String) = uri.startsWith("spotify:episode:")
+    private fun isEpisode(uri: String) = SpotifyPodcasts.isPodcast(uri)
 
     private companion object {
         const val FILE_NAME = "episode_progress"

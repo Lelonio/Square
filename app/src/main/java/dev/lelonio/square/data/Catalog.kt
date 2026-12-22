@@ -90,6 +90,8 @@ data class CatalogTrack(
     val hasVideo: Boolean = false,
     /** For an episode: what the show says it is about, as plain text. */
     val summary: String = "",
+    /** A file of the listener's own, uploaded to Spotify; see [ImportedFiles]. */
+    val imported: Boolean = false,
 ) {
     /**
      * A podcast episode rather than a song, on either source.
@@ -98,7 +100,7 @@ data class CatalogTrack(
      * lyrics, a heart, a radio, credits.
      */
     val isEpisode: Boolean
-        get() = uri.startsWith("spotify:episode:") || releasedAt != null
+        get() = !imported && (uri.startsWith("spotify:episode:") || releasedAt != null)
 }
 
 /**
@@ -280,14 +282,18 @@ object Catalog {
             .getOrNull()
             ?.takeIf { it != "null" }
             ?.let { json.decodeFromString<List<CatalogTrack>>(it) }
+            ?.also(::rememberImported)
             ?.also { android.util.Log.i("Catalog", "whole playlist: ${it.size} songs in ${System.currentTimeMillis() - started} ms") }
     }
 
     suspend fun tracks(uris: List<String>): List<CatalogTrack> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext emptyList()
         val urisJson = json.encodeToString(ListSerializer(String.serializer()), uris)
-        json.decodeFromString<List<CatalogTrack>>(NativeBridge.tracksMetadata(urisJson))
+        json.decodeFromString<List<CatalogTrack>>(NativeBridge.tracksMetadata(urisJson)).also(::rememberImported)
     }
+
+    private fun rememberImported(tracks: List<CatalogTrack>) =
+        ImportedFiles.remember(tracks.filter { it.imported }.map { it.uri })
 
     /**
      * Lyrics for a track, or null when Spotify has none.

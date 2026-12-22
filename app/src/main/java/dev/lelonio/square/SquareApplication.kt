@@ -164,6 +164,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
         // Where the extras live, and which tracks are worth keeping them for.
         // Attached here rather than in the service: Catalog reaches for it on
         // any thread and long before anything has started playing.
+        dev.lelonio.square.data.ImportedFiles.attach(this)
         dev.lelonio.square.download.DownloadExtras.attach(downloads.root, sharedHttpClient) {
             downloads.isDownloaded(it)
         }

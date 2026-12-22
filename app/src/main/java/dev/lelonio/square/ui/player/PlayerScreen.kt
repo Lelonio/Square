@@ -1810,7 +1810,7 @@ fun PlayerScreen(
                         // A song keeps the fine slider in the effects panel.
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !panelOpen && !sideways &&
-                                state.mediaId?.startsWith("spotify:episode:") == true,
+                                dev.lelonio.square.data.SpotifyPodcasts.isPodcast(state.mediaId),
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {

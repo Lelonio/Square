@@ -3999,7 +3999,7 @@ private fun TrackRow(
                 }
                 Text(
                     text = subtitle
-                        ?: "${track.artist} · ${formatDuration(track.durationMs)}",
+                        ?: listOf(track.artist, formatDuration(track.durationMs)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -138,5 +138,6 @@ upload, in a playlist:
 - `EPISODE_V4` has its title, its length, its cover, its show ("Local Files")
   and its audio files, several of them. The artist of the file's tags was not
   found in it; the identity trait names the listener who uploaded it.
-- One such row sends the whole playlist to the slower reading by pages (see
-  `playlist_whole`, which takes songs and local files only).
+- Square shows and plays them as songs (see `ImportedFiles`), and reads a
+  playlist with them whole; an episode of a podcast still sends it to the
+  slower reading by pages.

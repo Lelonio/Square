@@ -476,9 +476,22 @@ pub fn tracks_metadata(uris_json: &str) -> EngineResult<String> {
     let requested = uris.len();
 
     block_on(async move {
+        let wanted: Vec<String> = uris.iter().filter(|uri| uri.starts_with(EPISODE)).cloned().collect();
+        let episodes = if wanted.is_empty() {
+            Default::default()
+        } else {
+            episodes_json(&session, &wanted).await.unwrap_or_else(|e| {
+                log::warn!("episodes not described: {e}");
+                Default::default()
+            })
+        };
+        let episodes = &episodes;
         let lookups = stream::iter(uris.iter().map(|uri| {
             let session = session.clone();
             async move {
+                if uri.starts_with(EPISODE) {
+                    return episodes.get(uri).cloned();
+                }
                 let parsed = SpotifyUri::from_uri(uri).ok()?;
                 for attempt in 0..RESOLVE_ATTEMPTS {
                     match Track::get(&session, &parsed).await {
@@ -510,6 +523,54 @@ pub fn tracks_metadata(uris_json: &str) -> EngineResult<String> {
         }
         Ok(Value::from(tracks).to_string())
     })
+}
+
+const EPISODE: &str = "spotify:episode:";
+
+/// `EPISODE_V4` among extended-metadata's kinds: an episode's metadata.Episode.
+const EPISODE_V4: u64 = 12;
+
+/// Episodes as [track_json] gives tracks, by URI, the show standing for the
+/// artist and the record.
+///
+/// A file the listener uploaded to their library is an episode too, of a show
+/// called "Local Files" that says nothing of it: `imported`, and with no
+/// artist, since nothing here names one. See ImportedFiles.
+async fn episodes_json(session: &Session, uris: &[String]) -> Result<std::collections::HashMap<String, Value>, String> {
+    let mut found = std::collections::HashMap::new();
+    for (uri, payload) in extension_payloads(session, uris, EPISODE_V4).await? {
+        let Ok(episode) = librespot_protocol::metadata::Episode::parse_from_bytes(&payload) else { continue };
+        let show = episode.show.name();
+        let about = episode.description().trim();
+        let imported = show == "Local Files" && (about.is_empty() || about == "-");
+        let cover = episode
+            .cover_image
+            .image
+            .iter()
+            .max_by_key(|image| image.width() * image.height())
+            .map(|image| image.file_id().iter().map(|b| format!("{b:02x}")).collect::<String>())
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("{IMAGE_CDN}{id}"));
+        let day = &episode.publish_time;
+        let released = (day.year() > 0 && !imported)
+            .then(|| format!("{:04}-{:02}-{:02}T{:02}:{:02}:00Z", day.year(), day.month().max(1), day.day().max(1), day.hour(), day.minute()));
+        let named = if imported { "" } else { show };
+        found.insert(
+            uri.clone(),
+            json!({
+                "uri": uri,
+                "name": episode.name(),
+                "artist": named,
+                "album": named,
+                "durationMs": episode.duration(),
+                "explicit": episode.explicit(),
+                "artworkUrl": cover,
+                "releasedAt": released,
+                "imported": imported,
+            }),
+        );
+    }
+    Ok(found)
 }
 
 /// How many track lookups may be in flight at once.
@@ -2238,7 +2299,16 @@ pub fn playlist_whole(uri: &str) -> EngineResult<String> {
                 (item.uri().to_string(), added)
             })
             .collect();
-        let song_or_local = |uri: &str| uri.starts_with("spotify:track:") || uri.starts_with("spotify:local:");
+        // Files the listener uploaded are songs to them; an episode of a
+        // podcast is not described whole here (how far into it they got), and
+        // sends the list to the pages.
+        let uploads: Vec<String> = rows.iter().map(|(uri, _)| uri).filter(|uri| uri.starts_with(EPISODE)).cloned().collect();
+        let uploads = if uploads.is_empty() { Default::default() } else { episodes_json(&session, &uploads).await? };
+        let uploads: std::collections::HashMap<String, Value> =
+            uploads.into_iter().filter(|(_, episode)| episode["imported"] == true).collect();
+        let song_or_local = |uri: &str| {
+            uri.starts_with("spotify:track:") || uri.starts_with("spotify:local:") || uploads.contains_key(uri)
+        };
         if rows.iter().any(|(uri, _)| !song_or_local(uri)) {
             let others: Vec<&str> = rows.iter().map(|(u, _)| u.as_str()).filter(|u| !song_or_local(u)).take(3).collect();
             log::info!("playlist whole: not songs only ({others:?}), read by pages");
@@ -2286,7 +2356,7 @@ pub fn playlist_whole(uri: &str) -> EngineResult<String> {
         let mut tracks = Vec::with_capacity(rows.len());
         for (uri, added) in rows {
             let local = uri.starts_with("spotify:local:").then(|| local_json(&uri));
-            let Some(mut track) = local.or_else(|| described.get(&uri).cloned()) else {
+            let Some(mut track) = local.or_else(|| described.get(&uri).or_else(|| uploads.get(&uri)).cloned()) else {
                 log::info!("playlist whole: a song not described, read by pages");
                 return Ok("null".into());
             };
