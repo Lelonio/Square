@@ -254,6 +254,17 @@ object NativeBridge {
     fun setLocalFiles(json: String, store: String) = nativeSetLocalFiles(json, store)
 
     /**
+     * One song from its file, by the player alone; see playback/core/FileVoice
+     * and engine.rs. Throws when the song has no file here.
+     */
+    fun fileLoad(uri: String, play: Boolean, positionMs: Long, contextUri: String) =
+        nativeFileLoad(uri, play, positionMs.toInt(), contextUri)
+    fun filePlay() = nativeFileCommand(0, 0)
+    fun filePause() = nativeFileCommand(1, 0)
+    fun fileStop() = nativeFileCommand(2, 0)
+    fun fileSeek(positionMs: Long) = nativeFileCommand(3, positionMs.toInt())
+
+    /**
      * Appends an item to one of the user's playlists through the playlist
      * service: how a local file goes in, which the Web API refuses. Blocking.
      */
@@ -649,6 +660,8 @@ object NativeBridge {
     private external fun nativeSetHoldEnd(enabled: Boolean)
     private external fun nativeSetSleepTimer(value: Long)
     private external fun nativeSetLocalFiles(json: String, store: String)
+    private external fun nativeFileLoad(uri: String, play: Boolean, positionMs: Int, contextUri: String)
+    private external fun nativeFileCommand(command: Int, positionMs: Int)
     private external fun nativeAddToPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeRemoveFromPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeMoveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int)

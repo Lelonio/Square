@@ -1311,3 +1311,39 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeDjP
     let uris: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
     guard(&mut env, "DjPrepare", || dj::prepare(&uris));
 }
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFileLoad(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+    play: jboolean,
+    position_ms: jint,
+    context_uri: JString,
+) {
+    let (Ok(uri), Ok(context_uri)) = (
+        env.get_string(&uri).map(String::from),
+        env.get_string(&context_uri).map(String::from),
+    ) else {
+        return;
+    };
+    guard(&mut env, "FileLoad", || {
+        engine::file_load(&uri, play == JNI_TRUE, position_ms.max(0) as u32, &context_uri)
+    });
+}
+
+/// 0 play, 1 pause, 2 stop, 3 seek to [position_ms].
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFileCommand(
+    mut env: JNIEnv,
+    _class: JClass,
+    command: jint,
+    position_ms: jint,
+) {
+    guard(&mut env, "FileCommand", || match command {
+        0 => engine::file_play(),
+        1 => engine::file_pause(),
+        2 => engine::file_stop(),
+        _ => engine::file_seek(position_ms.max(0) as u32),
+    });
+}

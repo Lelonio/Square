@@ -2787,3 +2787,52 @@ pub fn shutdown() {
         engine.rt.shutdown_timeout(Duration::from_secs(2));
     }
 }
+
+// ---------------------------------------------------------------- file voice
+//
+// One song kept on this phone, played by the player alone while Soloist waits
+// on it with the queue; see docs/playback-core.md. Nothing here goes through
+// Connect, looks at which device the account has playing, or knows of a next
+// song. What is heard is reported to the account's history as any other song
+// is: that is done from the player's events (see [`History`]).
+
+/// Plays [uri] from its file, from [position_ms]; an error when it has none.
+///
+/// [context_uri] is where Soloist plays the song from, which the listen is
+/// filed under.
+pub fn file_load(uri: &str, play: bool, position_ms: u32, context_uri: &str) -> EngineResult<()> {
+    let parsed = SpotifyUri::from_uri(uri).map_err(|e| format!("bad uri {uri}: {e}"))?;
+    if !matches!(parsed, SpotifyUri::Local { .. }) && !crate::downloads::has(uri) {
+        return Err(format!("{uri} is not on the phone"));
+    }
+    if let Ok(mut stored) = CONTEXT_URI.lock() {
+        *stored = context_uri.to_string();
+    }
+    // No queue: what the engine had of one is not what comes next, and it
+    // would fetch the song after this one from it.
+    if let Ok(mut stored) = QUEUE.lock() {
+        stored.clear();
+        QUEUE_AT.store(0, Ordering::SeqCst);
+    }
+    // Heard at once, whatever a load of before still kept the output shut for.
+    PLAYBACK_ARMED.store(true, Ordering::SeqCst);
+    log::info!("file voice: {uri} at {position_ms} ms, play={play}");
+    with_bundle(|e| e.player.load(parsed, play, position_ms))
+}
+
+pub fn file_play() -> EngineResult<()> {
+    PLAYBACK_ARMED.store(true, Ordering::SeqCst);
+    with_bundle(|e| e.player.play())
+}
+
+pub fn file_pause() -> EngineResult<()> {
+    with_bundle(|e| e.player.pause())
+}
+
+pub fn file_stop() -> EngineResult<()> {
+    with_bundle(|e| e.player.stop())
+}
+
+pub fn file_seek(position_ms: u32) -> EngineResult<()> {
+    with_bundle(|e| e.player.seek(position_ms))
+}

@@ -71,9 +71,9 @@ events 557, 558 and 12, kept on disk while there is no connection and sent
 when there is. The FileVoice keeps going through it, with the context Soloist
 gives the song.
 
-- 557, 558 and 12, the one that counts, were accepted for a file, online.
-  The sending of what was heard offline is still to be seen on a phone before
-  this replaces anything.
+- Seen on a phone: 557, 558 and 12, the one that counts, accepted for a file
+  online; and two songs heard in airplane mode kept, and accepted twenty
+  seconds after the network was back.
 - One listen, once: Soloist waiting on a file's song has played none of it,
   and has to be seen not to report it as well.
 - A `spotify:local:` song has no id of Spotify's and cannot be reported.
@@ -83,7 +83,7 @@ gives the song.
 1. Done: `Turns` and its tests, with every fault of December 2026 as a case: the
    shuffle lost after a download, two songs going round, the same download
    twice, one queued by hand, the hand queue emptied.
-2. `FileVoice` and `SoloistLink`.
+2. `FileVoice`: written, not yet heard on a phone. `SoloistLink`.
 3. `SpotifyPlayer`, behind a switch in dev builds, beside the old one.
 4. Dissolves, restoring at start, offline, another device playing.
 5. The old path taken out once this one has been used for some days.

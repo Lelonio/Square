@@ -1,0 +1,123 @@
+package dev.lelonio.square.playback.core
+
+import android.os.Handler
+import dev.lelonio.square.nativecore.NativeBridge
+import java.util.concurrent.Executors
+
+/**
+ * librespot's player as one voice: a song from its file, and word of how it
+ * goes. No queue, no Connect. See docs/playback-core.md.
+ *
+ * Commands are sent in order on a thread of their own, and what the engine
+ * says comes back on [main], for the song loaded last alone: a word about the
+ * one before it is late, and says nothing.
+ */
+class FileVoice(
+    private val main: Handler,
+    private val heard: (Turns.Event) -> Unit,
+    private val changed: () -> Unit,
+    private val engine: Engine = Native,
+) {
+    /** What the voice needs of the engine; [Native] is librespot. */
+    interface Engine {
+        fun load(uri: String, play: Boolean, positionMs: Long, contextUri: String)
+        fun play()
+        fun pause()
+        fun stop()
+        fun seek(positionMs: Long)
+    }
+
+    object Native : Engine {
+        override fun load(uri: String, play: Boolean, positionMs: Long, contextUri: String) =
+            NativeBridge.fileLoad(uri, play, positionMs, contextUri)
+        override fun play() = NativeBridge.filePlay()
+        override fun pause() = NativeBridge.filePause()
+        override fun stop() = NativeBridge.fileStop()
+        override fun seek(positionMs: Long) = NativeBridge.fileSeek(positionMs)
+    }
+
+    private val line = Executors.newSingleThreadExecutor { Thread(it, "file-voice").apply { isDaemon = true } }
+
+    /** The song loaded, null when there is none. */
+    var uri: String? = null
+        private set
+    var playing = false
+        private set
+
+    /** Where the song is, true at [positionAt] (elapsed realtime). */
+    private var positionMs = 0L
+    private var positionAt = 0L
+
+    /** Counts the loads, so that a failure of one long gone is not this one's. */
+    private var loads = 0
+
+    fun load(uri: String, play: Boolean, positionMs: Long, contextUri: String?) {
+        this.uri = uri
+        playing = false
+        place(positionMs)
+        val load = ++loads
+        send("load", { if (load == loads) failed(uri) }) { engine.load(uri, play, positionMs, contextUri.orEmpty()) }
+    }
+
+    fun play() = send("play") { engine.play() }
+    fun pause() = send("pause") { engine.pause() }
+
+    fun stop() {
+        uri = null
+        playing = false
+        loads++
+        send("stop") { engine.stop() }
+    }
+
+    fun seek(positionMs: Long) {
+        place(positionMs)
+        send("seek") { engine.seek(positionMs) }
+    }
+
+    /** Where the song is now. */
+    fun position(now: Long): Long = if (playing) positionMs + (now - positionAt).coerceAtLeast(0) else positionMs
+
+    /** The engine's word, from its own thread. */
+    fun onEngine(type: String, about: String, positionMs: Long) {
+        main.post {
+            if (about.isEmpty() || about != uri) return@post
+            when (type) {
+                "playing" -> {
+                    playing = true
+                    place(positionMs)
+                }
+                "paused" -> {
+                    playing = false
+                    place(positionMs)
+                }
+                "position", "seeked", "position_correction" -> place(positionMs)
+                "end_of_track" -> {
+                    playing = false
+                    heard(Turns.Event.FileEnded(about))
+                }
+                "unavailable" -> failed(about)
+                else -> return@post
+            }
+            changed()
+        }
+    }
+
+    private fun failed(about: String) {
+        playing = false
+        heard(Turns.Event.FileFailed(about))
+    }
+
+    private fun place(at: Long) {
+        positionMs = at.coerceAtLeast(0)
+        positionAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private fun send(what: String, failed: () -> Unit = {}, command: () -> Unit) {
+        line.execute {
+            runCatching(command).onFailure {
+                android.util.Log.w("FileVoice", "$what did not reach the engine: ${it.message}")
+                main.post(failed)
+            }
+        }
+    }
+}
