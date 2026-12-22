@@ -62,6 +62,14 @@ class SquareApplication : Application(), ImageLoaderFactory {
                             getSharedPreferences("soloist", MODE_PRIVATE).edit()
                                 .putBoolean("one_queue", intent.getBooleanExtra("onequeue", false)).apply()
                         }
+                        // Something of Spotify's read as it is, into the log.
+                        intent.getStringExtra("read")?.let { asked ->
+                            kotlin.concurrent.thread {
+                                val said = runCatching { dev.lelonio.square.nativecore.NativeBridge.probe(asked) }
+                                    .getOrElse { "failed: ${it.message}" }
+                                said.lines().flatMap { it.chunked(3_000) }.forEach { android.util.Log.i("SquareProbe", it) }
+                            }
+                        }
                         intent.getStringExtra("locals")?.let { context ->
                             kotlin.concurrent.thread {
                                 val uris = runCatching {

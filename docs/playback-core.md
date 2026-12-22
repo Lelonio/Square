@@ -127,3 +127,16 @@ gives the song.
    which goes on and fades, and Soloist is told to wait only after it.
 5. The handover taken out, once this has been used for some days. Offline it
    stays: there Soloist cannot play, and librespot has the queue.
+
+## Files uploaded to Spotify (December 2026)
+
+Spotify's "Import to Your Library" makes each file an episode. Seen on one
+upload, in a playlist:
+
+- The row is `spotify:episode:<id>`, not `spotify:local:`, with an attribute 17
+  no other row there had (a UUID).
+- `EPISODE_V4` has its title, its length, its cover, its show ("Local Files")
+  and its audio files, several of them. The artist of the file's tags was not
+  found in it; the identity trait names the listener who uploaded it.
+- One such row sends the whole playlist to the slower reading by pages (see
+  `playlist_whole`, which takes songs and local files only).

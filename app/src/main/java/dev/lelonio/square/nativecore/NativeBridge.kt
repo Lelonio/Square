@@ -517,6 +517,11 @@ object NativeBridge {
     /** JSON array of track URIs contained in a playlist, album or collection. */
     fun contextTracks(contextUri: String): String = nativeContextTracks(contextUri)
 
+    /** Dev builds: something of Spotify's read as it is; see `catalog::probe`. */
+    fun probe(text: String): String = nativeProbe(text)
+
+    private external fun nativeProbe(text: String): String
+
     /**
      * Display metadata for the given tracks.
      *

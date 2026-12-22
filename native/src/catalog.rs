@@ -2136,6 +2136,70 @@ pub fn set_playlist_cover(playlist_uri: &str, upload_token: &str) -> EngineResul
     })
 }
 
+/// Dev builds: something read from Spotify as it is, for finding out how a new
+/// feature of theirs looks from here. Reads only.
+///
+/// - `playlist <uri> [text]`: its rows that are not plain tracks, those whose
+///   URI has `text` in it, and the last five, with every attribute.
+/// - `ext <uri> <kind>...`: what extended metadata has for it, by kind.
+/// - `get <path>`: a GET on the access point.
+pub fn probe(text: &str) -> EngineResult<String> {
+    let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    let session = with_session(|s| s.clone())?;
+    let readable = |bytes: &[u8]| -> String {
+        bytes.iter().map(|b| if (32..127).contains(b) { *b as char } else { '.' }).collect()
+    };
+    block_on(async move {
+        match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["playlist", uri, wanted @ ..] => {
+                let parsed = SpotifyUri::from_uri(uri).map_err(|e| format!("bad uri: {e}"))?;
+                let SpotifyUri::Playlist { id, .. } = parsed else {
+                    return Err("not a playlist".into());
+                };
+                let bytes = session.spclient().get_playlist(&id).await.map_err(|e| format!("{e}"))?;
+                let list = SelectedListContent::parse_from_bytes(&bytes).map_err(|e| format!("{e}"))?;
+                let rows = &list.contents.items;
+                let mut out = format!("{} rows\n", rows.len());
+                for (i, item) in rows.iter().enumerate() {
+                    let uri = item.uri();
+                    if !uri.starts_with("spotify:track:") || i + 5 >= rows.len() || wanted.iter().any(|w| uri.contains(w)) {
+                        out += &format!(
+                            "{i} {uri} {} unknown: {:?} {:?}\n",
+                            protobuf::text_format::print_to_string(item),
+                            item.special_fields,
+                            item.attributes.special_fields,
+                        );
+                    }
+                }
+                Ok(out)
+            }
+            ["ext", uri, kinds @ ..] => {
+                let mut out = String::new();
+                for kind in kinds.iter().filter_map(|k| k.parse::<u64>().ok()) {
+                    match extension_data(&session, &[uri.to_string()], kind).await {
+                        Ok(found) => {
+                            for (_, data) in found {
+                                out += &format!("{kind}: {} bytes {}\n", data.len(), readable(&data));
+                            }
+                        }
+                        Err(e) => out += &format!("{kind}: {e}\n"),
+                    }
+                }
+                Ok(out)
+            }
+            ["get", path] => {
+                let bytes = session
+                    .spclient()
+                    .request(&Method::GET, path, None, None)
+                    .await
+                    .map_err(|e| format!("{e}"))?;
+                Ok(format!("{} bytes {}", bytes.len(), readable(&bytes)))
+            }
+            _ => Err("playlist, ext or get".into()),
+        }
+    })
+}
+
 /// A whole playlist at once, as Spotify's app reads one: its rows from one
 /// `playlist/v2` request, a thousand songs or more with the day each was
 /// added, and the songs' own metadata from `extended-metadata`, a hundred to
