@@ -3118,6 +3118,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
         if (before.isNotEmpty()) show(before)
 
+        // The covers found put on screen together, at most once a second and
+        // once at the end: one at a time, each one a new library, the whole
+        // app was laid out again for every playlist, twenty times and more
+        // in the first seconds after a start.
+        val found = mutableMapOf<String, String>()
+        var shownAt = System.currentTimeMillis()
+        fun flush() {
+            if (found.isEmpty()) return
+            show(found.toMap())
+            found.clear()
+            shownAt = System.currentTimeMillis()
+        }
+
         // The last opened first: they are the ones at the top of the library.
         val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
         missing.filterNot { it.uri in before }
@@ -3129,12 +3142,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: return@forEach
                 coverCache[playlist.uri] = cover
 
-                // Re-read each time: the list can have been replaced by a refresh
-                // while these were being fetched, one at a time.
-                show(mapOf(playlist.uri to cover))
+                // Re-read each time it is shown: the list can have been
+                // replaced by a refresh while these were being fetched.
+                found[playlist.uri] = cover
+                if (System.currentTimeMillis() - shownAt >= COVERS_SHOWN_EVERY_MS) flush()
             }
+        flush()
         (_state.value as? UiState.Ready)?.let { keepLibrarySnapshot(it) }
     }
+
+    /** How often covers found by [loadMissingCovers] are put on screen together. */
+    private val COVERS_SHOWN_EVERY_MS = 1_000L
 
     /**
      * The first four different covers among a playlist's songs as one picture,

@@ -37,6 +37,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
         // Dev builds only: each composable's name in a system trace, while
         // one is being recorded (atrace -a dev.lelonio.square).
         if (BuildConfig.GLASS_FLAGS) traceCompositions()
+        openStoresAhead()
         // Dev builds only: the glass's switches from adb, e.g.
         //   adb shell am broadcast -a dev.lelonio.square.GLASS --ez frost false
         if (BuildConfig.GLASS_FLAGS) {
@@ -193,6 +194,27 @@ class SquareApplication : Application(), ImageLoaderFactory {
         reportProfileStatus(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()),
         )
+    }
+
+    /**
+     * The stores the first screen waits for, opened while the process is
+     * still starting. The encrypted ones ask the phone's keystore for their
+     * key and the listening history is a file read whole: made on the main
+     * thread as the view model asks for them, they were most of the time it
+     * took, on the app's first frame. Asked for while still being opened,
+     * they are waited for, never opened twice.
+     *
+     * The encrypted ones one after another, on one thread: they share a key,
+     * made the first time any of them is opened. One that cannot be opened
+     * fails again where it is used, as before.
+     */
+    private fun openStoresAhead() {
+        kotlin.concurrent.thread(name = "stores") {
+            runCatching { tokenStore }
+            runCatching { webApi }
+            runCatching { youtubeAccount }
+        }
+        kotlin.concurrent.thread(name = "listening") { runCatching { listeningStore } }
     }
 
     val tokenStore: TokenStore by lazy { TokenStore(this) }

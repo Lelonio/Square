@@ -190,8 +190,9 @@ fun HeroBackdrop(
         // three times as long to arrive as it needed to.
         val large = spotifyLargeUrl(artworkUrl)
         val sharper = large != artworkUrl && !dev.lelonio.square.playback.OfflineMode.active.value
-        val sharp = if (sharper) loadArt(context, large, COVER_PX) else null
-        val cover = (sharp ?: loadArt(context, artworkUrl, COVER_PX))?.let { onGpu(it) }
+        val coverPx = coverPx(context)
+        val sharp = if (sharper) loadArt(context, large, coverPx, hardware = true) else null
+        val cover = sharp ?: loadArt(context, artworkUrl, coverPx, hardware = true)
         val loaded = if (sharp != null) large else artworkUrl
         val coverAt = android.os.SystemClock.elapsedRealtime()
         val loadedArt = if (cover == null) {
@@ -570,14 +571,22 @@ private suspend fun loadArt(
     url: String,
     px: Int,
     blurred: Boolean = false,
+    /**
+     * Decoded straight onto the GPU, for a picture that is only ever drawn.
+     * As an ordinary bitmap, a cover was handed to the render thread to be
+     * sent there before its first draw (Coil prepares a software bitmap so),
+     * up to 800 ms of frames on a mid-range phone just after a start, and
+     * then copied there a second time.
+     */
+    hardware: Boolean = false,
 ): ImageBitmap? {
     val request = ImageRequest.Builder(context)
         // Offline, the file on the disk rather than the url.
         .data(artSource(url))
         .size(px)
-        // Read back pixel by pixel: by the blur, and by the extension when
-        // drawn stretched.
-        .allowHardware(false)
+        // Read back pixel by pixel, unless [hardware]: by the blur, and by the
+        // extension when drawn stretched.
+        .allowHardware(hardware && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O)
         .apply { if (blurred) transformations(HeroBlur) }
         .build()
     val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
@@ -585,31 +594,16 @@ private suspend fun loadArt(
 }
 
 /**
- * The cover, already on the GPU.
- *
- * Decoded as an ordinary bitmap, a 1600-pixel cover was sent to the GPU by the
- * render thread the first time it was drawn: a frame of 180 ms on a
- * mid-range phone, in the middle of the page opening. A hardware copy is
- * sent here instead, on the loader's thread. Only for the cover itself,
- * which is only ever drawn; the copies read back pixel by pixel stay as they
- * are.
+ * How large the cover is decoded, in pixels on its longest side: the screen's
+ * width and the third more the slot enlarges a square sleeve by, since it is
+ * drawn across the screen and then some; never more than [COVER_PX].
  */
-private suspend fun onGpu(cover: ImageBitmap): ImageBitmap {
-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return cover
-    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        runCatching {
-            cover.asAndroidBitmap().copy(android.graphics.Bitmap.Config.HARDWARE, false)?.asImageBitmap()
-        }.getOrNull()
-    } ?: cover
+private fun coverPx(context: android.content.Context): Int {
+    val width = context.resources.displayMetrics.widthPixels
+    return if (width <= 0) COVER_PX else (width * 4 / 3).coerceAtMost(COVER_PX)
 }
 
-/**
- * How large the cover is decoded, in pixels on its longest side.
- *
- * Wider than any phone is, since it is drawn across the screen and then some:
- * the slot is a third taller than a square sleeve, so the middle of it is
- * enlarged by that much before it is seen.
- */
+/** The most a cover is decoded at; see [coverPx]. */
 private const val COVER_PX = 1600
 
 

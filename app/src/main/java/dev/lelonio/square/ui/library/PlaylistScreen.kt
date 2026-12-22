@@ -1196,6 +1196,14 @@ fun PlaylistScreen(
             )
         }
 
+        // The rows with their keys, made once for the songs shown: made in
+        // the list's own block, they were made again, a string and a pair for
+        // each of a thousand songs, every time anything it reads changed.
+        val rowCount = if (isArtist && !topSongsOpen && query.isBlank()) minOf(TOP_SONGS, rowBudget) else rowBudget
+        val trackRows = remember(visible, rowCount) {
+            visible.take(rowCount).mapIndexed { index, track -> "$index ${track.uri}" to track }
+        }
+
         LazyColumn(
             state = listState,
             // Recorded so the sort menu has something to blur. It opens over
@@ -1431,12 +1439,7 @@ fun PlaylistScreen(
                     // Index in the key as well as the URI: a playlist may hold
                     // the same track twice, and duplicate keys crash the list.
                     // While reorderable, the drag's own keys; see dragRows.
-                    items = when {
-                        reorderable -> dragRows
-                        isArtist && !topSongsOpen && query.isBlank() ->
-                            visible.take(minOf(TOP_SONGS, rowBudget)).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                        else -> visible.take(rowBudget).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                    },
+                    items = if (reorderable) dragRows else trackRows,
                     key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
                 ) { index, (rowKey, track) ->

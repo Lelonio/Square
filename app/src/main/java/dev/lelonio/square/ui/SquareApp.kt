@@ -173,7 +173,6 @@ import dev.lelonio.square.ui.theme.Ink
 import dev.lelonio.square.ui.theme.pageColorFor
 import dev.lelonio.square.ui.theme.pageColorForHex
 import dev.lelonio.square.ui.theme.pageGround
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeOut
@@ -747,13 +746,11 @@ fun SquareApp(
     // of the cover playing are already extracted for the aura and the accent,
     // and they answer the same question: is what is behind this light or dark.
     val palette by dev.lelonio.square.ui.theme.rememberArtworkPalette(playback.artworkUrl)
-    val backdropLuminance by animateFloatAsState(
-        targetValue = remember(palette) {
-            if (palette.isEmpty()) 0f else palette.map { it.luminance() }.average().toFloat()
-        },
-        animationSpec = tween(600),
-        label = "backdropLuminance",
-    )
+    // Set at once: every pane of glass reads it while it is composed, and
+    // eased, each of them was composed again for every frame of the easing.
+    val backdropLuminance = remember(palette) {
+        if (palette.isEmpty()) 0f else palette.map { it.luminance() }.average().toFloat()
+    }
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
@@ -1028,14 +1025,14 @@ fun SquareApp(
     val glassAccent = accent.takeUnless { videoOn || spotifyVideoOn }
 
     // And the film on its glass: still dark, and now the record's own dark.
-    // The song's colour at the depth the grey film sat at, see playerFilmTint,
-    // eased from one song to the next rather than cut, like the field under it.
-    val playerFilm by animateColorAsState(
-        targetValue = glassAccent?.let { dev.lelonio.square.ui.player.playerFilmTint(it) }
-            ?: Color(0xFF23232A),
-        animationSpec = tween(PLAYER_FILM_FADE_MS),
-        label = "playerFilm",
-    )
+    // The song's colour at the depth the grey film sat at, see playerFilmTint.
+    // Set at once, not eased: it goes to the panes through the glass's config,
+    // which the whole player is composed again for, shut or open. Eased, that
+    // was sixty times over at every change of song, frames of 30 to 90 ms for
+    // most of a second, for a film the glass drawn by default does not show.
+    val playerFilm = remember(glassAccent) {
+        glassAccent?.let { dev.lelonio.square.ui.player.playerFilmTint(it) } ?: Color(0xFF23232A)
+    }
 
     // Emptied by the track change itself, not by the answer about the new
     // track's Canvas.
@@ -2436,7 +2433,7 @@ fun SquareApp(
                             // Resolved here rather than inside the play
                             // callbacks: those are not composables.
                             val source = page.sourceLabel()
-                            SquareTheme(seed = detailAccent, animate = false) {
+                            SquareTheme(seed = detailAccent) {
                                 val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
                                 // Asked for once the page knows it is the
                                 // account's own and every song is in.
@@ -2864,7 +2861,9 @@ fun SquareApp(
                     // pushing the last tab off the end.
                     // The app's accent, which is the playing cover's own. Only
                     // the faint tint of the other tabs comes from it now; see
-                    // barInk below.
+                    // barInk below. The scheme's own, not the sliding one:
+                    // it is in the ink of every tab, and the bar would be
+                    // composed again for each frame of the slide.
                     val songAccent = MaterialTheme.colorScheme.primary
 
 
@@ -4653,7 +4652,7 @@ private fun BottomBar(
         LiquidButton(
             onClick = { onSelect(Routes.SEARCH) },
             backdrop = backdrop,
-            tint = if (searching) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            tint = if (searching) dev.lelonio.square.ui.theme.SlidingAccent else Color.Unspecified,
             modifier = Modifier.size(64.dp),
             contentHeight = 64.dp,
             contentPadding = 0.dp,
@@ -5085,9 +5084,6 @@ private suspend fun awaitAudible(
 
 /** How long the extras wait for the song; see [awaitAudible]. */
 private const val AUDIBLE_TIMEOUT_MS = 5_000L
-
-/** How long the player's glass takes to become the next song's colour. */
-private const val PLAYER_FILM_FADE_MS = 700
 
 /** The activity behind a context, through whatever wraps it. */
 private tailrec fun android.content.Context.hostActivity(): android.app.Activity? = when (this) {

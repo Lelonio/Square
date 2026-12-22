@@ -366,7 +366,7 @@ fun FloatingMiniPlayer(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
+            color = dev.lelonio.square.ui.theme.SlidingAccent,
             trackColor = contentColor.copy(alpha = 0.18f),
             drawStopIndicator = {},
         )

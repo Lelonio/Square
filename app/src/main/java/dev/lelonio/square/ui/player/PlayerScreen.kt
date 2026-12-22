@@ -3118,7 +3118,7 @@ private fun GlassButton(
 /** A control that opened the panel currently showing is coloured, not just lit. */
 @Composable
 private fun panelTint(active: Boolean) =
-    if (active) MaterialTheme.colorScheme.primary else GlassInk
+    if (active) dev.lelonio.square.ui.theme.SlidingAccent else GlassInk
 
 /** Spotify's own green, which already means "playing over there". */
 private val ConnectedInk = androidx.compose.ui.graphics.Color(0xFF1ED760)
@@ -3253,7 +3253,7 @@ private fun LyricsStage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val shareScope = rememberCoroutineScope()
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.SlidingAccent
     val shareLine: (String) -> Unit = { text ->
         val q = query
         shareScope.launch {

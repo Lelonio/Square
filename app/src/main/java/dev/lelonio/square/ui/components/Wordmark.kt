@@ -127,7 +127,7 @@ fun AppPlate(
     backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop,
     modifier: Modifier = Modifier,
 ) {
-    val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.SlidingAccent
     // The iOS 27 glass, its own edge and light, over the artwork behind the
     // page: that layer stands still while the page scrolls, so the pane is
     // not taken again on every frame of it.

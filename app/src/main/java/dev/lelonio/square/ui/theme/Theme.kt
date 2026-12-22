@@ -69,25 +69,20 @@ fun SquareTheme(
     /** Dominant colour of the current artwork, or null before anything plays. */
     seed: Color? = null,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    /** Whether the accent slides to a new one; off on detail pages, which would recompose mid-morph. */
-    animate: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val base = seed ?: DefaultAccent
     val accent = if (darkTheme) base.liftFor(DarkBase) else base.deepenFor(LightBase)
 
-    // Animated so a track change slides the accent across instead of snapping,
-    // which otherwise reads as a glitch when artwork loads a beat late.
-    val animatedAccent = if (animate) {
-        animateColorAsState(accent, tween(600), label = "accent").value
-    } else {
-        accent
-    }
-
+    // Set at once, not slid to: everything reads the scheme, so a scheme for
+    // every frame of the slide was the whole app composed again for every
+    // frame of it, six tenths of a second of frames of 80 ms just after a
+    // start and at every change of song. What shows the accent all the time
+    // slides to it on its own; see [SlidingAccent].
     // Keyed on the accent: rebuilding a ColorScheme allocates dozens of colours
     // and invalidates every composable that reads MaterialTheme, so doing it on
     // each recomposition drags the whole tree along with the seek bar.
-    val scheme = remember(animatedAccent, darkTheme) {
+    val scheme = remember(accent, darkTheme) {
         // The ink and the film are the two things that change side, and both are
         // read back out of the scheme everywhere else in the app: `Ink` is the
         // scheme's own onSurface, and the glass takes a white film whenever the
@@ -98,7 +93,7 @@ fun SquareTheme(
         val filmStrong = if (darkTheme) DarkFilmStrong else LightFilmStrong
         if (darkTheme) {
             darkColorScheme(
-                primary = animatedAccent,
+                primary = accent,
                 onPrimary = Color(0xFF0B0D10),
                 primaryContainer = film,
                 onPrimaryContainer = ink,
@@ -117,7 +112,7 @@ fun SquareTheme(
             )
         } else {
             lightColorScheme(
-                primary = animatedAccent,
+                primary = accent,
                 onPrimary = Color(0xFFFFFFFF),
                 primaryContainer = film,
                 onPrimaryContainer = ink,
@@ -193,6 +188,19 @@ private val LightInk = Color(0xFF15161A)
  */
 val Ink: Color
     @Composable get() = LocalInkOverride.current ?: MaterialTheme.colorScheme.onSurface
+
+/**
+ * The scheme's accent, sliding to a new one when the song changes: for the few
+ * things that show it all the time, where a snap reads as a glitch when the
+ * artwork loads a beat late. Each composes itself again while it slides, and
+ * nothing else does; see [SquareTheme].
+ */
+val SlidingAccent: Color
+    @Composable get() = animateColorAsState(
+        MaterialTheme.colorScheme.primary,
+        tween(600),
+        label = "accent",
+    ).value
 
 /**
  * The app's own ink, whatever the page around it has done to the theme: for a

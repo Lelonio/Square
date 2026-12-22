@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
     /** The screen's fastest mode while the app is on screen; see the class. */
     private val touchRefreshRate = TouchRefreshRate(this)
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        dev.lelonio.square.ui.perf.LastTouch.at = android.os.SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // So that a page can tell a finger drawing it back; see BackGesture.
