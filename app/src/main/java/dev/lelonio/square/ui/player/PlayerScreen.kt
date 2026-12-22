@@ -251,7 +251,6 @@ private fun NowReadingLine(
 ) {
     GlassSurface(
         backdrop = backdrop,
-        surfaceColor = LocalPlayerFilm.current,
         shape = RoundedCornerShape(50),
         modifier = modifier
             .padding(vertical = 6.dp)
@@ -1931,7 +1930,6 @@ fun PlayerScreen(
                         ) {
                             GlassSurface(
                                 backdrop = lowerBackdrop,
-                                surfaceColor = LocalPlayerFilm.current,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.matchParentSize(),
                                 // In the group above while it is all there;
@@ -3118,7 +3116,7 @@ private fun GlassButton(
 /** A control that opened the panel currently showing is coloured, not just lit. */
 @Composable
 private fun panelTint(active: Boolean) =
-    if (active) dev.lelonio.square.ui.theme.SlidingAccent else GlassInk
+    if (active) dev.lelonio.square.ui.theme.Accent else GlassInk
 
 /** Spotify's own green, which already means "playing over there". */
 private val ConnectedInk = androidx.compose.ui.graphics.Color(0xFF1ED760)
@@ -3253,7 +3251,7 @@ private fun LyricsStage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val shareScope = rememberCoroutineScope()
-    val accent = dev.lelonio.square.ui.theme.SlidingAccent
+    val accent = dev.lelonio.square.ui.theme.Accent
     val shareLine: (String) -> Unit = { text ->
         val q = query
         shareScope.launch {

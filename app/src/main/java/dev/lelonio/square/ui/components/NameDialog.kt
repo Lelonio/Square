@@ -99,7 +99,7 @@ internal fun SheetButtons(
     val accent = if (destructive) {
         if (light) Color(0xFFFF3B30) else Color(0xFFFF453A)
     } else {
-        MaterialTheme.colorScheme.primary
+        dev.lelonio.square.ui.theme.Accent
     }
     Row(
         Modifier

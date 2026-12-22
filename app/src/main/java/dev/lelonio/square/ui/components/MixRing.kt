@@ -33,7 +33,7 @@ fun Modifier.mixRing(
      * playlist's on its page and the song's in the player, rather than
      * Spotify's own green, which belongs to neither.
      */
-    color: Color = MaterialTheme.colorScheme.primary,
+    color: Color = dev.lelonio.square.ui.theme.Accent,
 ): Modifier {
     if (!on) return this
     val accent = color

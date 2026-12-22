@@ -382,7 +382,7 @@ private fun ArtistRank(place: Int, artist: String, plays: Int, share: Float) {
                     Modifier
                         .fillMaxWidth(share.coerceIn(0.08f, 1f))
                         .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
+                        .background(dev.lelonio.square.ui.theme.Accent.copy(alpha = 0.32f)),
                 )
             }
             Row(

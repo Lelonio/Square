@@ -112,7 +112,7 @@ fun OfflineNotice(
                     color = if (trying) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.primary
+                        dev.lelonio.square.ui.theme.Accent
                     },
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))

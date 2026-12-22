@@ -2734,7 +2734,7 @@ private fun ChoiceRow(
             Icon(
                 PhosphorIcons.Regular.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(18.dp),
             )
         }

@@ -380,6 +380,18 @@ private const val HighlightAngleFrozen = (HighlightAngleMin + HighlightAngleMax)
 val LocalGlassEffectConfig = staticCompositionLocalOf { GlassEffectConfig() }
 
 /**
+ * The film of the glass around here, where the page gives it one: the record's
+ * own, in the player. Beside the config and not in it, since a config that
+ * changes composes everything under it again.
+ */
+val LocalGlassFilm = androidx.compose.runtime.compositionLocalOf { Color.Unspecified }
+
+/** The colour set by hand in the settings, or the page's own; see [LocalGlassFilm]. */
+@Composable
+internal fun GlassEffectConfig.film(): Color =
+    if (surfaceTintColor.isSpecified) surfaceTintColor else LocalGlassFilm.current
+
+/**
  * While this returns true, every glass surface in scope holds the last thing it
  * sampled instead of recording the screen again.
  *
@@ -564,9 +576,15 @@ fun Modifier.liquidGlass(
     // already reads a palette from — no per-frame readback of the screen, which
     // is how the library's own adaptive-luminance demo does it and why that
     // demo costs a capture and a pixel copy every frame.
-    val backdropLuminance = LocalBackdropLuminance.current
-    val surfaceTintColor = tinted(if (config.surfaceTintColor.isSpecified) {
-        config.surfaceTintColor
+    //
+    // And read only by a pane that shows it. The iOS 27 material has a colour
+    // of its own and no film, and it is the glass drawn by default: asking for
+    // the cover's light and colour all the same, every pane on screen, and all
+    // of a player kept made while shut, was composed again with every song.
+    val showsFilm = !upstreamCapable || !config.ios27 ||
+        shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported()) || !isGlassAllowed()
+    val surfaceTintColor = if (!showsFilm) Color(0xFF23232A) else tinted(if (config.film().isSpecified) {
+        config.film()
     } else if (dev.lelonio.square.ui.theme.LocalInkOverride.current != null) {
         // A surface whose ink was chosen for it takes the opposite film.
         //
@@ -581,7 +599,7 @@ fun Modifier.liquidGlass(
     } else {
         // Between the two across the middle of the range rather than at a line,
         // so a cover that is merely light does not flip the chrome.
-        val bright = ((backdropLuminance - BRIGHT_FROM) / (BRIGHT_TO - BRIGHT_FROM))
+        val bright = ((LocalBackdropLuminance.current - BRIGHT_FROM) / (BRIGHT_TO - BRIGHT_FROM))
             .coerceIn(0f, 1f)
         lerp(Color(0xFF4A4A4E), Color(0xFF23232A), bright)
     }, config)
@@ -991,7 +1009,7 @@ fun GlassEffectConfig.toLiquidGlassSettings(
     val light = dev.lelonio.square.ui.theme.LocalLightTheme.current
     val film = tinted(
         when {
-            surfaceTintColor.isSpecified -> surfaceTintColor
+            film().isSpecified -> film()
             light -> Color(0xFFFAFAFA)
             else -> Color(0xFF23232A)
         },

@@ -83,7 +83,7 @@ fun RadioScreen(
     if (seeds.isEmpty() && shelves.isEmpty() && !shelvesLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (loading) {
-                CircularProgressIndicator(strokeWidth = 2.dp)
+                CircularProgressIndicator(color = dev.lelonio.square.ui.theme.Accent, strokeWidth = 2.dp)
             } else {
                 Text(
                     stringResource(R.string.radio_empty),

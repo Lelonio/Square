@@ -6353,6 +6353,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _nowPlayingArtPending = MutableStateFlow(false)
     val nowPlayingArtPending: StateFlow<Boolean> = _nowPlayingArtPending.asStateFlow()
 
+    /**
+     * Which song [nowPlayingArt] and [nowPlayingArtPending] are about. The
+     * screen has a new song a moment before it asks about it here, and until
+     * this says so what the two hold is the last song's.
+     */
+    private val _nowPlayingArtFor = MutableStateFlow<String?>(null)
+    val nowPlayingArtFor: StateFlow<String?> = _nowPlayingArtFor.asStateFlow()
+
     private var nowPlayingArtJob: Job? = null
     private var prefetchArtJob: Job? = null
 
@@ -6511,11 +6519,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadNowPlayingArt(uri: String?, title: String, album: String, artist: String) {
         nowPlayingArtJob?.cancel()
         _nowPlayingArt.value = null
-        if (artist.isBlank()) {
-            _nowPlayingArtPending.value = false
-            return
-        }
-        _nowPlayingArtPending.value = true
+        _nowPlayingArtPending.value = artist.isNotBlank()
+        // After the two above, which are this song's from here on.
+        _nowPlayingArtFor.value = uri
+        if (artist.isBlank()) return
         val artStarted = android.os.SystemClock.elapsedRealtime()
         nowPlayingArtJob = viewModelScope.launch {
             launch {

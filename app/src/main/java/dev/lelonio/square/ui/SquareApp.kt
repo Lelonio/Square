@@ -683,40 +683,58 @@ fun SquareApp(
             queueUndo = null
         }
     }
-    val queueActions = dev.lelonio.square.ui.player.QueueActions(
-        onPlay = { player?.seekTo(it, 0L) },
-        onRemove = { indices ->
-            player?.let { p ->
-                // From the last up, so each index still points at its track.
-                val taken = indices.distinct().sortedDescending()
-                    .filter { it in 0 until p.mediaItemCount }
-                    .map { it to p.getMediaItemAt(it) }
-                taken.forEach { (at, _) -> p.removeMediaItem(at) }
-                if (taken.isNotEmpty()) queueUndo = taken.reversed()
-            }
-        },
-        onMove = { from, to -> player?.moveMediaItem(from, to) },
-        onPlayNext = { indices ->
-            player?.let { p ->
-                // In their order, each just after the one moved before it.
-                // Every one comes after the playing track, so moving one
-                // leaves the places of those still to move as they were.
-                val after = p.currentMediaItemIndex + 1
-                indices.distinct().sorted().forEachIndexed { k, at -> p.moveMediaItem(at, after + k) }
-            }
-        },
-        onUndo = queueUndo?.let { taken ->
-            {
-                // From the first down, so each goes back to the place it had.
-                player?.let { p -> taken.forEach { (at, item) -> p.addMediaItem(minOf(at, p.mediaItemCount), item) } }
-                queueUndo = null
-            }
-        },
-        editable = remote == null,
-    )
+    // Kept while nothing in it has changed: made again each time, it had the
+    // whole player composed again whenever anything here was.
+    val controllable = remote == null
+    val queueActions = remember(player, controllable, queueUndo) {
+        dev.lelonio.square.ui.player.QueueActions(
+            onPlay = { player?.seekTo(it, 0L) },
+            onRemove = { indices ->
+                player?.let { p ->
+                    // From the last up, so each index still points at its track.
+                    val taken = indices.distinct().sortedDescending()
+                        .filter { it in 0 until p.mediaItemCount }
+                        .map { it to p.getMediaItemAt(it) }
+                    taken.forEach { (at, _) -> p.removeMediaItem(at) }
+                    if (taken.isNotEmpty()) queueUndo = taken.reversed()
+                }
+            },
+            onMove = { from, to -> player?.moveMediaItem(from, to) },
+            onPlayNext = { indices ->
+                player?.let { p ->
+                    // In their order, each just after the one moved before it.
+                    // Every one comes after the playing track, so moving one
+                    // leaves the places of those still to move as they were.
+                    val after = p.currentMediaItemIndex + 1
+                    indices.distinct().sorted().forEachIndexed { k, at -> p.moveMediaItem(at, after + k) }
+                }
+            },
+            onUndo = queueUndo?.let { taken ->
+                {
+                    // From the first down, so each goes back to the place it had.
+                    player?.let { p -> taken.forEach { (at, item) -> p.addMediaItem(minOf(at, p.mediaItemCount), item) } }
+                    queueUndo = null
+                }
+            },
+            editable = controllable,
+        )
+    }
     // The playing record's own artwork, asked for once per track and cached.
-    val nowPlayingArt by viewModel.nowPlayingArt.collectAsStateWithLifecycle()
-    val nowPlayingArtPending by viewModel.nowPlayingArtPending.collectAsStateWithLifecycle()
+    //
+    // Read against the song it is about: with a new song it is at once "none
+    // yet, still asking", in the frame that shows the song, rather than the
+    // last record's for a frame and this one's after it, two whole passes
+    // over the app.
+    val artAnswer = viewModel.nowPlayingArt.collectAsStateWithLifecycle()
+    val artAsking = viewModel.nowPlayingArtPending.collectAsStateWithLifecycle()
+    val artFor = viewModel.nowPlayingArtFor.collectAsStateWithLifecycle()
+    val artWanted = rememberUpdatedState(playback.mediaId)
+    val nowPlayingArt by remember {
+        derivedStateOf { artAnswer.value.takeIf { artFor.value == artWanted.value } }
+    }
+    val nowPlayingArtPending by remember {
+        derivedStateOf { artAsking.value || artFor.value != artWanted.value }
+    }
 
     // The app's one accent, taken from the same picture the pages are tinted
     // by.
@@ -730,12 +748,9 @@ fun SquareApp(
     val playingArt = nowPlayingArt?.heroUrl
         ?: nowPlayingArt?.coverUrl
         ?: playback.artworkUrl
-    val playingAccent by rememberArtworkColor(playingArt)
-    val accent = nowPlayingArt?.bgColor
-        ?.let { hex ->
-            runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
-        }
-        ?: playingAccent
+    // Not read here: it comes a frame or more after the picture, and what is
+    // read here has the whole app composed again. See [rememberSettledAccent].
+    val playingAccent = rememberArtworkColor(playingArt)
 
     // How bright the page behind the glass is, from the artwork rather than
     // from the screen.
@@ -745,12 +760,7 @@ fun SquareApp(
     // always on screen is a capture and a GPU-to-CPU copy for ever. The colours
     // of the cover playing are already extracted for the aura and the accent,
     // and they answer the same question: is what is behind this light or dark.
-    val palette by dev.lelonio.square.ui.theme.rememberArtworkPalette(playback.artworkUrl)
-    // Set at once: every pane of glass reads it while it is composed, and
-    // eased, each of them was composed again for every frame of the easing.
-    val backdropLuminance = remember(palette) {
-        if (palette.isEmpty()) 0f else palette.map { it.luminance() }.average().toFloat()
-    }
+    val palette = dev.lelonio.square.ui.theme.rememberArtworkPalette(playback.artworkUrl)
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
@@ -821,26 +831,30 @@ fun SquareApp(
     val browseLoading by viewModel.browseLoading.collectAsStateWithLifecycle()
     val radioShelves by viewModel.radioBrowse.collectAsStateWithLifecycle()
 
-    val radioSeeds = remember(recent, searchHistory, newPage.songs, feed.topTracks, feed.allTimeTracks) {
-        (recent + feed.topTracks + searchHistory + newPage.songs + feed.allTimeTracks)
-            .filter { it.uri.startsWith("spotify:track:") && it.artist.isNotBlank() }
-            // By address as well as by artist: the same track can arrive from
-            // two of these lists at once, and a lazy list crashes on a repeated
-            // key rather than drawing it twice. (From HectorZL's #19.)
-            .distinctBy { it.artist.lowercase().trim() }
-            .distinctBy { it.uri }
-            // Turned over daily rather than shuffled: a page that rearranges
-            // itself every time it is opened is not richer, it is unreadable.
-            // The same list, started at a different name each day.
-            .let { seeds ->
-                if (seeds.isEmpty()) seeds
-                else {
-                    val day = java.time.LocalDate.now().toEpochDay().toInt()
-                    val from = Math.floorMod(day * DAILY_TURN, seeds.size)
-                    seeds.drop(from) + seeds.take(from)
+    // Worked out where it is read, on the radio page: read here, every song
+    // started, which changes the recent ones, was a pass over the whole app.
+    val radioSeeds by remember {
+        derivedStateOf {
+            (recent + feed.topTracks + searchHistory + newPage.songs + feed.allTimeTracks)
+                .filter { it.uri.startsWith("spotify:track:") && it.artist.isNotBlank() }
+                // By address as well as by artist: the same track can arrive from
+                // two of these lists at once, and a lazy list crashes on a repeated
+                // key rather than drawing it twice. (From HectorZL's #19.)
+                .distinctBy { it.artist.lowercase().trim() }
+                .distinctBy { it.uri }
+                // Turned over daily rather than shuffled: a page that rearranges
+                // itself every time it is opened is not richer, it is unreadable.
+                // The same list, started at a different name each day.
+                .let { seeds ->
+                    if (seeds.isEmpty()) seeds
+                    else {
+                        val day = java.time.LocalDate.now().toEpochDay().toInt()
+                        val from = Math.floorMod(day * DAILY_TURN, seeds.size)
+                        seeds.drop(from) + seeds.take(from)
+                    }
                 }
-            }
-            .take(RADIO_SEEDS)
+    .take(RADIO_SEEDS)
+        }
     }
     val playlistOrder by viewModel.playlistOrder.collectAsStateWithLifecycle()
     val pinnedPlaylists by viewModel.pinnedPlaylists.collectAsStateWithLifecycle()
@@ -987,27 +1001,14 @@ fun SquareApp(
     val ambientArt = nowPlayingArt?.heroUrl
         ?: nowPlayingArt?.coverUrl
         ?: playback.artworkUrl
-    val ambientFoot by rememberArtworkFootColor(ambientArt)
-    val ambientAccent by rememberArtworkColor(
+    val ambientFoot = rememberArtworkFootColor(ambientArt)
+    val ambientAccent = rememberArtworkColor(
         ambientArt.takeIf { nowPlayingArt?.bgColor == null },
     )
-    val playerTone = when {
-        nowPlayingArt?.bgColor != null ->
-            pageColorForHex(nowPlayingArt?.bgColor, lift = false)
-        ambientFoot != null -> footToneFor(ambientFoot, lift = false)
-        else -> pageColorFor(ambientAccent)
-    }
-
-    // What the player opens on before its picture has come on: its colour,
-    // shaded as the finished ground is, and darker paused.
-    androidx.compose.runtime.SideEffect {
-        dev.lelonio.square.ui.player.PlayerMorph.tone =
-            androidx.compose.ui.graphics.lerp(
-                playerTone,
-                Color.Black,
-                if (playback.isPlaying) 0.05f else 0.35f,
-            )
-    }
+    // Kept by a composable of its own, since the colours it is made of come one
+    // after another and each would be a pass over the whole app.
+    val playerTone = remember { mutableStateOf(Color.Black) }
+    PlayerToneKeeper(nowPlayingArt?.bgColor, ambientFoot, ambientAccent, playback.isPlaying, playerTone)
 
     // The player's ink, which is always the light one.
     //
@@ -1022,7 +1023,19 @@ fun SquareApp(
     // the video, not the sleeve, and glass tinted after a record nobody is
     // looking at clashes with it. The plain glass instead, until the video
     // is put away.
-    val glassAccent = accent.takeUnless { videoOn || spotifyVideoOn }
+    val settledAccent = rememberSettledAccent(
+        accent = {
+            when {
+                videoOn || spotifyVideoOn -> null
+                else -> nowPlayingArt?.bgColor
+                    ?.let { hex ->
+                        runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
+                    }
+                    ?: playingAccent.value
+            }
+        },
+        pending = { nowPlayingArtPending },
+    )
 
     // And the film on its glass: still dark, and now the record's own dark.
     // The song's colour at the depth the grey film sat at, see playerFilmTint.
@@ -1030,9 +1043,7 @@ fun SquareApp(
     // which the whole player is composed again for, shut or open. Eased, that
     // was sixty times over at every change of song, frames of 30 to 90 ms for
     // most of a second, for a film the glass drawn by default does not show.
-    val playerFilm = remember(glassAccent) {
-        glassAccent?.let { dev.lelonio.square.ui.player.playerFilmTint(it) } ?: Color(0xFF23232A)
-    }
+    // From settledAccent, so once a song, and read where it is used.
 
     // Emptied by the track change itself, not by the answer about the new
     // track's Canvas.
@@ -1418,7 +1429,7 @@ fun SquareApp(
     // a tab bar and a player's worth of controls into a thumbnail, none of it
     // legible and none of it reachable — the system owns the gestures there.
     if (inPip) {
-        SquareTheme(seed = glassAccent) {
+        AccentTheme(settledAccent) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1464,7 +1475,7 @@ fun SquareApp(
         }
     }
     if (landscape && (videoOn || spotifyVideoOn) && player != null) {
-        SquareTheme(seed = glassAccent) {
+        AccentTheme(settledAccent) {
             dev.lelonio.square.ui.player.FullScreenVideo(
                 player = player,
                 attachKey = spotifyVideoGeneration,
@@ -1515,10 +1526,8 @@ fun SquareApp(
         return
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        dev.lelonio.square.ui.glass.LocalBackdropLuminance provides backdropLuminance,
-    ) {
-    SquareTheme(seed = glassAccent) {
+    BackdropLight(palette) {
+    AccentTheme(settledAccent) {
         // Material's default content colour is black, and it used to arrive from
         // the Surface that wrapped this tree. That Surface is gone — it painted
         // an opaque page over the backdrop — so the colour has to be provided
@@ -2861,10 +2870,10 @@ fun SquareApp(
                     // pushing the last tab off the end.
                     // The app's accent, which is the playing cover's own. Only
                     // the faint tint of the other tabs comes from it now; see
-                    // barInk below. The scheme's own, not the sliding one:
+                    // barInk below. As it is, not the sliding one:
                     // it is in the ink of every tab, and the bar would be
                     // composed again for each frame of the slide.
-                    val songAccent = MaterialTheme.colorScheme.primary
+                    val songAccent = dev.lelonio.square.ui.theme.Accent
 
 
                     // And the white the rest of the bar is drawn in: never a
@@ -3477,7 +3486,7 @@ fun SquareApp(
                                 // behind the same cover. The colour read off
                                 // the picture is the fallback for the records
                                 // it has never heard of.
-                                tone = playerTone,
+                                tone = playerTone.value,
                                 // Barely any colour over the picture.
                                 //
                                 // The reference does not put a tone behind its
@@ -3527,6 +3536,7 @@ fun SquareApp(
                           // a wide margin, so the settings' switch for it is the
                           // one that buys the most. Off leaves the film every
                           // pane falls back to, not a hole.
+                          RecordFilm(settledAccent) {
                           androidx.compose.runtime.CompositionLocalProvider(
                               dev.lelonio.square.ui.player.LocalSheetDrag provides sheetDrag,
                               dev.lelonio.square.ui.player.LocalGlassEnabled provides
@@ -3537,18 +3547,9 @@ fun SquareApp(
                               // playerInk above and GlassEffect.
                               dev.lelonio.square.ui.theme.LocalInkOverride provides playerInk,
                               androidx.compose.material3.LocalContentColor provides playerInk,
-                              // The record's film, to the panes that draw their
-                              // own and, through the config, to the ones the
-                              // glass recipe fills. A colour set by hand in the
-                              // settings still wins, as it does everywhere.
                               dev.lelonio.square.ui.glass.LocalInPlayer provides true,
-                              dev.lelonio.square.ui.player.LocalPlayerFilm provides
-                                  playerFilm.copy(alpha = 0.5f),
                               dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides
-                                  dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.let {
-                                      if (it.surfaceTintColor.isSpecified) it.copy(darkGlass = true)
-                                      else it.copy(surfaceTintColor = playerFilm, darkGlass = true)
-                                  },
+                                  dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.copy(darkGlass = true),
                           ) {
                             PlayerScreen(
                                 state = playerState,
@@ -3890,6 +3891,7 @@ fun SquareApp(
                                 videoPlayer = player,
                                 videoAttachKey = spotifyVideoGeneration,
                             )
+                          }
                           }
                         },
                     )
@@ -4652,7 +4654,7 @@ private fun BottomBar(
         LiquidButton(
             onClick = { onSelect(Routes.SEARCH) },
             backdrop = backdrop,
-            tint = if (searching) dev.lelonio.square.ui.theme.SlidingAccent else Color.Unspecified,
+            tint = if (searching) dev.lelonio.square.ui.theme.Accent else Color.Unspecified,
             modifier = Modifier.size(64.dp),
             contentHeight = 64.dp,
             contentPadding = 0.dp,
@@ -5081,6 +5083,103 @@ private suspend fun awaitAudible(
         snapshotFlow { state.value.isBuffering }.first { !it }
     }
 }
+
+/**
+ * The song's accent, given once it is the one that stays.
+ *
+ * A song's colour is found in steps: the last song's until the new cover is
+ * read, then the cover's, then the catalogue's better picture of the record.
+ * Followed step by step, the app flashed through all three and was composed
+ * again whole for each. Waited for while the better picture is still being
+ * looked for, though not for long: on a slow network the cover's own does.
+ */
+@Composable
+private fun rememberSettledAccent(
+    accent: () -> Color?,
+    pending: () -> Boolean,
+): androidx.compose.runtime.State<Color?> {
+    val wanted by rememberUpdatedState(accent)
+    val waiting by rememberUpdatedState(pending)
+    val settled = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { accent() }) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { wanted() to waiting() }.collectLatest { (colour, asking) ->
+            if (settled.value == colour) return@collectLatest
+            kotlinx.coroutines.delay(if (asking) ACCENT_WAIT_MS else ACCENT_SETTLE_MS)
+            settled.value = colour
+        }
+    }
+    return settled
+}
+
+/**
+ * The colour of the player's field, kept in [tone], and what the player opens
+ * on before its picture has come on: the same, shaded as the finished ground
+ * is, and darker paused.
+ */
+@Composable
+private fun PlayerToneKeeper(
+    catalogue: String?,
+    foot: androidx.compose.runtime.State<Color?>,
+    accent: androidx.compose.runtime.State<Color?>,
+    playing: Boolean,
+    tone: androidx.compose.runtime.MutableState<Color>,
+) {
+    val now = when {
+        catalogue != null -> pageColorForHex(catalogue, lift = false)
+        foot.value != null -> footToneFor(foot.value, lift = false)
+        else -> pageColorFor(accent.value)
+    }
+    androidx.compose.runtime.SideEffect {
+        tone.value = now
+        dev.lelonio.square.ui.player.PlayerMorph.tone =
+            androidx.compose.ui.graphics.lerp(now, Color.Black, if (playing) 0.05f else 0.35f)
+    }
+}
+
+/**
+ * The record's film, to the player's panes that draw their own and to the
+ * ones the glass recipe fills. A colour set by hand in the settings still
+ * wins, as it does everywhere.
+ */
+@Composable
+private fun RecordFilm(accent: androidx.compose.runtime.State<Color?>, content: @Composable () -> Unit) {
+    val colour = accent.value
+    val film = remember(colour) {
+        colour?.let { dev.lelonio.square.ui.player.playerFilmTint(it) } ?: Color(0xFF23232A)
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.lelonio.square.ui.player.LocalPlayerFilm provides film.copy(alpha = 0.5f),
+        dev.lelonio.square.ui.glass.LocalGlassFilm provides film,
+        content = content,
+    )
+}
+
+/** How bright the page behind the glass is, from the colours of the cover playing; see LocalBackdropLuminance. */
+@Composable
+private fun BackdropLight(palette: androidx.compose.runtime.State<List<Color>>, content: @Composable () -> Unit) {
+    // Set at once: every pane of glass reads it while it is composed, and
+    // eased, each of them was composed again for every frame of the easing.
+    val colours = palette.value
+    val light = remember(colours) {
+        if (colours.isEmpty()) 0f else colours.map { it.luminance() }.average().toFloat()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.lelonio.square.ui.glass.LocalBackdropLuminance provides light,
+        content = content,
+    )
+}
+
+/** [SquareTheme] in the song's accent, read here so that its caller is not composed again for it. */
+@Composable
+private fun AccentTheme(accent: androidx.compose.runtime.State<Color?>, content: @Composable () -> Unit) {
+    SquareTheme(seed = accent.value, content = content)
+}
+
+/** The most the accent waits for the catalogue's picture; see [rememberSettledAccent]. */
+private const val ACCENT_WAIT_MS = 1_500L
+
+/** How long an accent has to have stood to be the one that stays: the new song's art is asked for a moment after the song. */
+private const val ACCENT_SETTLE_MS = 160L
 
 /** How long the extras wait for the song; see [awaitAudible]. */
 private const val AUDIBLE_TIMEOUT_MS = 5_000L

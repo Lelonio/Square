@@ -103,7 +103,7 @@ fun AddToPlaylistSheet(
                             stringResource(R.string.added_to, state.done.orEmpty())
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = dev.lelonio.square.ui.theme.Accent,
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
                     )
                 }
@@ -187,7 +187,7 @@ fun PlaylistPicker(
                             stringResource(R.string.added_to, state.done.orEmpty())
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = dev.lelonio.square.ui.theme.Accent,
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
                     )
                 }
@@ -272,21 +272,21 @@ private fun PlaylistRow(
             liked -> Icon(
                 PhosphorIcons.Fill.Heart,
                 contentDescription = stringResource(R.string.remove_from_liked),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(20.dp),
             )
 
             inIt -> Icon(
                 PhosphorIcons.Regular.Check,
                 contentDescription = stringResource(R.string.remove_from_playlist),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(20.dp),
             )
 
             added -> Icon(
                 PhosphorIcons.Regular.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(20.dp),
             )
         }

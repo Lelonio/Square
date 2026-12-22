@@ -128,7 +128,7 @@ fun UpdateSheet(
                     if (downloading) {
                         LinearProgressIndicator(
                             progress = { progress ?: 0f },
-                            color = MaterialTheme.colorScheme.primary,
+                            color = dev.lelonio.square.ui.theme.Accent,
                             trackColor = GlassInk.copy(alpha = 0.18f),
                             modifier = Modifier
                                 .padding(top = 24.dp)

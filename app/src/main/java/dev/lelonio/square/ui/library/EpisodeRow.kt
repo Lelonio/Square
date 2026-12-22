@@ -129,7 +129,7 @@ internal fun EpisodeRow(
                 Icon(
                     PhosphorIcons.Fill.CheckCircle,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = dev.lelonio.square.ui.theme.Accent,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -153,7 +153,7 @@ internal fun EpisodeRow(
                         Modifier
                             .fillMaxHeight()
                             .fillMaxWidth((episode.resumeMs.toFloat() / episode.durationMs).coerceIn(0.03f, 1f))
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(dev.lelonio.square.ui.theme.Accent),
                     )
                 }
             }

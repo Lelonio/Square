@@ -274,6 +274,7 @@ fun SearchScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
+                                color = dev.lelonio.square.ui.theme.Accent,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -440,6 +441,7 @@ fun SearchScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
+                                color = dev.lelonio.square.ui.theme.Accent,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -591,7 +593,7 @@ private fun ResultRow(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (highlighted) MaterialTheme.colorScheme.primary else Ink,
+                    color = if (highlighted) dev.lelonio.square.ui.theme.Accent else Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

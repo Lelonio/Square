@@ -7,18 +7,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import dev.lelonio.square.ui.theme.Ink
-import androidx.compose.animation.core.snap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import dev.lelonio.square.ui.pageOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -131,21 +133,17 @@ fun Artwork(
             var arrived by remember(source) { mutableStateOf(false) }
             var failed by remember(source) { mutableStateOf(false) }
             // Drawn at once when it came out of memory; faded up otherwise.
-            var instant by remember(source) { mutableStateOf(false) }
-            val appear by animateFloatAsState(
-                targetValue = if (arrived || crossfadeMs <= 0) 1f else 0f,
-                animationSpec = if (instant) snap() else tween(crossfadeMs),
-                label = "artwork",
-            )
+            // Read while drawing alone: the picture coming in composes
+            // nothing again, a dozen of them at a time while a list scrolls.
+            val appear = remember(source) { Animatable(if (crossfadeMs <= 0) 1f else 0f) }
+            val fading = rememberCoroutineScope()
 
             if (fallback && failed) {
                 GeneratedCover(title, corner)
             }
             // A quiet tile of the same shape while it loads, so a row has its
             // picture's place from the start rather than a hole that fills.
-            if (fallback && !arrived && !failed) {
-                Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.07f)))
-            }
+            val tile = if (fallback) Ink.copy(alpha = 0.07f) else Color.Transparent
 
             AsyncImage(
                 model = request,
@@ -154,7 +152,12 @@ fun Artwork(
                 onState = { state ->
                     when (state) {
                         is coil.compose.AsyncImagePainter.State.Success -> {
-                            instant = state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
+                            if (!arrived && crossfadeMs > 0) {
+                                val instant = state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
+                                fading.launch {
+                                    if (instant) appear.snapTo(1f) else appear.animateTo(1f, tween(crossfadeMs))
+                                }
+                            }
                             arrived = true
                             shown.value = state.result.drawable
                             failed = false
@@ -167,9 +170,10 @@ fun Artwork(
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawBehind { if (!arrived && !failed) drawRect(tile) }
                     .then(
                         if (crossfadeMs > 0) {
-                            Modifier.graphicsLayer { alpha = appear }
+                            Modifier.graphicsLayer { alpha = appear.value }
                         } else {
                             Modifier
                         }

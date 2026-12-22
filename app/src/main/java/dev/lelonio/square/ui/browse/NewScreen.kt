@@ -93,7 +93,7 @@ fun NewScreen(
     // That row has an outline of its own while it comes.
     if (page.loading && page.hero.isEmpty() && page.songs.isEmpty() && shelves.isEmpty() && followed.albums.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(color = dev.lelonio.square.ui.theme.Accent)
         }
         return
     }
@@ -183,7 +183,7 @@ fun NewScreen(
                         if (followed.error != null || followed.failedArtists > 0) {
                             Text(
                                 stringResource(R.string.retry),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = dev.lelonio.square.ui.theme.Accent,
                                 modifier = Modifier.pressable(onRefreshFollowed).padding(vertical = 12.dp),
                             )
                         }

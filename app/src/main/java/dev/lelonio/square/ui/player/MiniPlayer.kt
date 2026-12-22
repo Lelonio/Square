@@ -276,7 +276,7 @@ fun MiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = dev.lelonio.square.ui.theme.Accent,
                 trackColor = MiniPlayerInk.copy(alpha = 0.18f),
                 drawStopIndicator = {},
             )

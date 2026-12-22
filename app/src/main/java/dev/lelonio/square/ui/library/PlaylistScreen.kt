@@ -1446,7 +1446,13 @@ fun PlaylistScreen(
                     // The row itself, lifted while dragged, with its handle
                     // when the list can be reordered.
                     val row: @Composable (Boolean, Modifier?) -> Unit = { lifted, handle ->
-                    val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+                    // Only where a row can be lifted: an animation made for
+                    // every row is part of what a new row costs a scroll.
+                    val lift = if (reorderable) {
+                        animateFloatAsState(if (lifted) 1f else 0f, label = "row lift").value
+                    } else {
+                        0f
+                    }
                     // Faded in as the list arrives; nothing moves after that,
                     // but for the rows a drag passes, which the drag moves.
                     val ruled = index < visible.lastIndex
@@ -3053,7 +3059,7 @@ private fun LatestReleaseCard(
                             if (saved) R.string.remove_from_library else R.string.add_to_library,
                         ),
                         tint = if (saved) {
-                            MaterialTheme.colorScheme.primary
+                            dev.lelonio.square.ui.theme.Accent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -3745,7 +3751,7 @@ private fun DownloadMark(state: dev.lelonio.square.data.DownloadState) {
     // which says "all downloaded" a good ten minutes before it is true.
     if (state !is dev.lelonio.square.data.DownloadState.Done && running == null) return
 
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.Accent
     Box(
         modifier = Modifier
             .padding(end = 6.dp)
@@ -3843,11 +3849,11 @@ private fun TrackRow(
     // Eased rather than snapped: rows change state on every track advance, and
     // a hard cut in the middle of a list draws the eye more than the change
     // deserves.
-    val highlight by animateFloatAsState(
-        targetValue = if (isCurrent) 1f else 0f,
-        animationSpec = tween(260),
-        label = "row",
-    )
+    val highlight = remember { Animatable(if (isCurrent) 1f else 0f) }
+    LaunchedEffect(isCurrent) {
+        val to = if (isCurrent) 1f else 0f
+        if (highlight.value != to) highlight.animateTo(to, tween(260))
+    }
     val rowInk = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
@@ -3862,12 +3868,13 @@ private fun TrackRow(
             // setting got the light setting's half-white film and the playing
             // row turned into a milky slab over the page.
             .drawBehind {
-                if (highlight <= 0f) return@drawBehind
+                val lit = highlight.value
+                if (lit <= 0f) return@drawBehind
                 val radius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
-                drawRoundRect(rowInk.copy(alpha = PLAYING_FILM * highlight), cornerRadius = radius)
+                drawRoundRect(rowInk.copy(alpha = PLAYING_FILM * lit), cornerRadius = radius)
                 val rim = 0.8.dp.toPx()
                 drawRoundRect(
-                    rowInk.copy(alpha = PLAYING_RIM * highlight),
+                    rowInk.copy(alpha = PLAYING_RIM * lit),
                     topLeft = androidx.compose.ui.geometry.Offset(rim / 2, rim / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - rim, size.height - rim),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.x - rim / 2),
@@ -4019,7 +4026,19 @@ private fun TrackRow(
 
         if (mixAttributes != null) MixTag(mixAttributes)
 
-        IconButton(onClick = onMenu, modifier = Modifier.size(32.dp)) {
+        // A plain target rather than Material's button, which is several times
+        // the work to make and looks the same here.
+        Box(
+            Modifier
+                .size(32.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = androidx.compose.material3.ripple(bounded = false, radius = 20.dp),
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = onMenu,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 PhosphorIcons.Bold.DotsThree,
                 contentDescription = stringResource(R.string.more),
@@ -4192,7 +4211,7 @@ private fun TransitionTag(
         Icon(
             if (transition != null) PhosphorIcons.Regular.Waveform else PhosphorIcons.Regular.Sparkle,
             contentDescription = null,
-            tint = if (transition != null) ink else MaterialTheme.colorScheme.primary,
+            tint = if (transition != null) ink else dev.lelonio.square.ui.theme.Accent,
             modifier = Modifier.size(13.dp),
         )
         Text(

@@ -82,7 +82,7 @@ fun SwipeToQueue(
         val progress = (abs(offset.value) / threshold).coerceIn(0f, 1f)
         if (progress > 0f) {
             val removing = offset.value > 0f
-            val tint = if (removing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            val tint = if (removing) MaterialTheme.colorScheme.error else dev.lelonio.square.ui.theme.Accent
             Row(
                 Modifier
                     .matchParentSize()

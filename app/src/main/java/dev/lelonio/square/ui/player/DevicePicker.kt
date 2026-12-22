@@ -264,7 +264,7 @@ private fun DeviceRow(
             contentDescription = null,
             // The playing device is the accent's one job on this sheet: every
             // other row has to stay legible over whatever is behind the glass.
-            tint = if (device.isActive) MaterialTheme.colorScheme.primary else GlassInkDim,
+            tint = if (device.isActive) dev.lelonio.square.ui.theme.Accent else GlassInkDim,
             modifier = Modifier.size(22.dp),
         )
         Column(
@@ -275,7 +275,7 @@ private fun DeviceRow(
             Text(
                 device.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (device.isActive) MaterialTheme.colorScheme.primary else GlassInk,
+                color = if (device.isActive) dev.lelonio.square.ui.theme.Accent else GlassInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
