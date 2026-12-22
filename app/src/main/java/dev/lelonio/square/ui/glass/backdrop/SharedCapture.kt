@@ -386,6 +386,10 @@ internal class SharedCapture(
             if (failures > MOST_FAILURES) SharedCaptures.giveUp() else renew()
         }
         val renderer = renderer ?: return false
+        if (sources.first().unseen()) {
+            whole = false
+            return false
+        }
         val first = sources.first().layerCoordinates?.takeIf { it.isAttached } ?: return false
         val shown = sources.filter {
             !it.graphicsLayer.isReleased && it.hasRecording && it.layerCoordinates?.isAttached == true

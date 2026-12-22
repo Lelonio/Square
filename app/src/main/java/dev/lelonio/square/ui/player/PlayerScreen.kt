@@ -90,6 +90,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -235,6 +236,24 @@ private const val CLIP_FADE_MS = 460
 
 /** From where the player's opening counts as done. */
 private const val ARRIVED = 0.995f
+
+/**
+ * Says where the player's glass may go clear; see PlayerGlass. By itself, as
+ * the answer changes with the player leaving and arriving, and asked in the
+ * player's own body the whole of it was composed again for that.
+ */
+@Composable
+private fun ClearWhere(wanted: Boolean, panelOpen: Boolean, stillCover: Boolean) {
+    // On the way open or shut a moving cover stands still too, so the glass is
+    // clear over it until the player has arrived.
+    val travelling by remember { derivedStateOf { PlayerMorph.progress() < ARRIVED } }
+    val clear = wanted && (panelOpen || stillCover || travelling)
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.glass.PlayerGlass.steady = wanted && (panelOpen || stillCover)
+        dev.lelonio.square.ui.glass.PlayerGlass.clear = clear
+        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
+    }
+}
 
 /**
  * The song, on one line across the top while its lyrics are read alone: the
@@ -559,23 +578,24 @@ fun PlayerScreen(
     // frame of its opening: inflating it, with its decoder, was 20 ms of a
     // frame that already had the whole player to compose. The cover stands
     // until then, as it does until the clip's first frame anyway.
-    val opened by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
-    }
     var clipAllowed by remember { mutableStateOf(false) }
     // Let go again once shut: the player can stay made while it is (see
     // NowPlayingSheet), and the clip must not play on where nobody sees it.
-    val shut by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
-    }
-    LaunchedEffect(opened, shut) {
-        if (shut) {
-            clipAllowed = false
-        } else if (opened) {
-            // A moment after landing, so the last frame of the opening does
-            // not wait on the decoder and its surface being set up.
-            kotlinx.coroutines.delay(140)
-            clipAllowed = true
+    // Watched from an effect: asked for here, the whole player was composed
+    // again as it set off and as it arrived.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow {
+            val at = PlayerMorph.progress()
+            if (at <= 0.001f) false else if (at >= 0.999f) true else null
+        }.collectLatest { open ->
+            if (open == false) {
+                clipAllowed = false
+            } else if (open == true) {
+                // A moment after landing, so the last frame of the opening does
+                // not wait on the decoder and its surface being set up.
+                kotlinx.coroutines.delay(140)
+                clipAllowed = true
+            }
         }
     }
 
@@ -678,19 +698,7 @@ fun PlayerScreen(
     // PlayerGlass.
     val stillCover = !showingClip && !coverMoving
     val wantsClear = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.clearPlayer
-    // On the way open or shut a moving cover stands still too, so the glass is
-    // clear over it until the player has arrived.
-    val travelling by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() < ARRIVED }
-    }
-    androidx.compose.runtime.SideEffect {
-        dev.lelonio.square.ui.glass.PlayerGlass.steady =
-            wantsClear && (panelOpen || stillCover)
-        dev.lelonio.square.ui.glass.PlayerGlass.clear =
-            wantsClear &&
-                (panelOpen || stillCover || travelling)
-        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
-    }
+    ClearWhere(wanted = wantsClear, panelOpen = panelOpen, stillCover = stillCover)
 
     // On its side: the stage and the controls side by side; see stageBlock.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -970,13 +978,7 @@ fun PlayerScreen(
                     artworkUrl = coverHeroUrl
                         ?: coverSquareUrl
                         ?: state.artworkUrl.takeIf { !coverPending },
-                    // The moving cover only while the player is standing
-                    // still. Otherwise its TextureView goes black for the
-                    // length of the closing animation and is the last thing
-                    // left on screen — see LocalPlayerSettled. The still
-                    // picture underneath is what the travel shows instead, and
-                    // at that size and speed the swap is invisible.
-                    motionUrl = coverMotionUrl.takeIf { LocalPlayerSettled.current },
+                    motionUrl = coverMotionUrl,
                     // And still behind a panel, as a Canvas is, where it stands
                     // rather than taken away; see MotionCover's playing.
                     motionPlaying = !panelOpen,

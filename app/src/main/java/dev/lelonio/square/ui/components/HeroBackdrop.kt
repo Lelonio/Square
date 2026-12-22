@@ -155,6 +155,15 @@ fun HeroBackdrop(
     /** How much of the picture itself to show, asked as it is drawn. */
     pictureShown: () -> Float = { 1f },
 ) {
+    // The moving cover only while the player is standing still. Otherwise its
+    // TextureView goes black for the length of the closing animation and is the
+    // last thing left on screen; see LocalPlayerSettled, which outside the
+    // player always says yes. The still picture underneath is what the travel
+    // shows instead, and at that size and speed the swap is invisible. Asked
+    // here, and only with such a cover, so that what changes with the answer
+    // is this and not the whole player.
+    @Suppress("NAME_SHADOWING")
+    val motionUrl = motionUrl?.takeIf { dev.lelonio.square.ui.player.LocalPlayerSettled.current }
     // Black over a dark page and white over a light one; see scrimColor.
     val scrim = dev.lelonio.square.ui.theme.scrimColor()
     // What the moving cover is showing now, for the blur and the extension;

@@ -1250,6 +1250,8 @@ fun SquareApp(
     artBackdrop.flat = true
     // The page stands while the player opens or shuts over it.
     pageBackdrop.standsStill = remember { { expand.value != 0f && expand.value < 0.999f } }
+    // And is not looked at while the player is over all of it.
+    pageBackdrop.unseen = remember { { expand.value >= 0.999f } }
     // The player between shut and open is the heaviest thing on screen: on a
     // mid-range phone the screen is held at 60 Hz for it; see FrameRate.
     LaunchedEffect(expand) {
@@ -1951,11 +1953,13 @@ fun SquareApp(
                 ) {
                 // Same trade for the page layer: the only things that read it
                 // are the tab bar and the mini player, and a fully open player
-                // covers both. Derived so it flips once at the end of the
-                // animation rather than recomposing on every frame of it.
+                // covers both. Asked while drawing and not while composing: the
+                // bars and the player are composed in this same scope, and it
+                // was all of them again in the first frame of the player closing.
                 val barsVisible by remember {
                     derivedStateOf { expand.value < 0.999f }
                 }
+                val pageKept: () -> Boolean = remember { { !barsVisible } }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1980,11 +1984,7 @@ fun SquareApp(
                                 androidx.compose.ui.graphics.CompositingStrategy.Auto
                             }
                         }
-                        .then(
-                            if (barsVisible) Modifier.layerBackdrop(pageBackdrop)
-                            else Modifier,
-                        )
-                        ,
+                        .layerBackdrop(pageBackdrop, frozen = pageKept),
                 ) {
                     Box(
                         Modifier
@@ -2032,8 +2032,10 @@ fun SquareApp(
                     androidx.compose.runtime.CompositionLocalProvider(LocalTabShared provides this) {
                     // Back from a tab other than the first goes to the first, and is
                     // made like a tap on it; not while the player is over the page.
-                    val tabBack: (() -> Unit)? =
-                        if (expand.value > 0.5f) null else ({ navController.switchTab(Routes.HOME) })
+                    // Asked by the page itself: how far the player is open, read
+                    // here, had the navigation composed again on every frame of it.
+                    val tabBack: () -> Unit = { navController.switchTab(Routes.HOME) }
+                    val playerCovers: () -> Boolean = remember { { expand.value > 0.5f } }
                     NavHost(
                         navController,
                         startDestination = Routes.HOME,
@@ -2227,7 +2229,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.NEW) {
-                            TabPage(Routes.NEW, back = tabBack) {
+                            TabPage(Routes.NEW, back = tabBack, covered = playerCovers) {
                             // A source that lays out its own page of what is new
                             // gets that page; the one below is built out of
                             // Spotify's gateway and has nothing to show for any
@@ -2288,7 +2290,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.RADIO) {
-                            TabPage(Routes.RADIO, back = tabBack) {
+                            TabPage(Routes.RADIO, back = tabBack, covered = playerCovers) {
                             // The same for the stations; see the New tab above.
                             if (backend != dev.lelonio.square.backend.BackendId.SPOTIFY) {
                                 LaunchedEffect(backend) { viewModel.loadSourceRadio() }
@@ -2426,7 +2428,7 @@ fun SquareApp(
                         }
 
                         composable(Routes.LIBRARY) {
-                            TabPage(Routes.LIBRARY, back = tabBack) {
+                            TabPage(Routes.LIBRARY, back = tabBack, covered = playerCovers) {
                             LaunchedEffect(backend, state is MainViewModel.UiState.Ready) { viewModel.syncListeningHistory() }
                             LibraryScreen(
                                 state = state,
@@ -2501,7 +2503,8 @@ fun SquareApp(
                         composable(Routes.SETTINGS) {
                             TabPage(
                                 Routes.SETTINGS,
-                                back = if (expand.value > 0.5f) null else ({ navController.closeSettings() }),
+                                back = { navController.closeSettings() },
+                                covered = playerCovers,
                                 blocksWhileMoving = true,
                             ) {
                             SettingsScreen(
@@ -3764,17 +3767,15 @@ fun SquareApp(
                             }
                           }
                         },
+                        // The player is the largest glass surface in the app by
+                        // a wide margin, so the settings' switch for it is the
+                        // one that buys the most. Off leaves the film every
+                        // pane falls back to, not a hole.
+                        glass = glassConfig.playerEnabled,
                         expandedContent = {
-                          // The player is the largest glass surface in the app by
-                          // a wide margin, so the settings' switch for it is the
-                          // one that buys the most. Off leaves the film every
-                          // pane falls back to, not a hole.
                           RecordFilm(settledAccent) {
                           androidx.compose.runtime.CompositionLocalProvider(
                               dev.lelonio.square.ui.player.LocalSheetDrag provides sheetDrag,
-                              dev.lelonio.square.ui.player.LocalGlassEnabled provides
-                                  (glassConfig.playerEnabled &&
-                                      dev.lelonio.square.ui.player.LocalGlassEnabled.current),
                               // Light ink on every surface of the player, and
                               // through it the dark film on its glass; see
                               // playerInk above and GlassEffect.

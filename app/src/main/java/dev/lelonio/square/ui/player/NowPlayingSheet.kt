@@ -11,9 +11,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -80,6 +80,8 @@ fun NowPlayingSheet(
      * Canvas to cover it.
      */
     background: @Composable () -> Unit,
+    /** The listener's switch for the glass on the player; see [LocalGlassEnabled]. */
+    glass: Boolean = true,
     expandedContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -97,9 +99,38 @@ fun NowPlayingSheet(
     // happens when the answer *changes*, not when the number does.
     val expandedVisible by remember { derivedStateOf { progress.value > 0.001f } }
 
-    // True only at the two ends of the travel; see LocalGlassEnabled.
-    val settled by remember {
-        derivedStateOf { progress.value <= 0.001f || progress.value >= AT_REST }
+    // Kept made while shut, on a phone where making the whole player on
+    // the first frame of its opening held that frame for a fifth of a
+    // second: the touch seemed not to have been heard. Shut, its layer is
+    // at nothing and not drawn at all.
+    //
+    // Not as the app opens, though, with everything else to make: made
+    // once the app is left alone for a moment, since making it holds a
+    // few frames wherever it falls. Opened before that, it is made then,
+    // as on any other phone.
+    var warmed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        kotlinx.coroutines.delay(PLAYER_WARM_AFTER_MS)
+        dev.lelonio.square.ui.perf.LastTouch.awaitQuiet(PLAYER_WARM_QUIET_MS)
+        androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }.first { !it }
+        warmed = true
+    }
+    val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+        dev.lelonio.square.ui.perf.FrameRate.keepPlayer && warmed
+    // Elsewhere it goes a moment after it has shut, and not in the frame it
+    // does: taking all of it apart is more than a frame's work, and it was
+    // done in the last one of the movement.
+    var lingers by remember { mutableStateOf(false) }
+    LaunchedEffect(expandedVisible) {
+        if (!expandedVisible) kotlinx.coroutines.delay(LINGER_MS)
+        lingers = expandedVisible
+    }
+
+    // True only at the two ends of the travel; see LocalGlassEnabled. Shut,
+    // only where it is kept: one about to be taken away starts nothing again.
+    val settled by remember(keep) {
+        derivedStateOf { progress.value >= AT_REST || (keep && progress.value <= 0.001f) }
     }
     // The same, asked while a frame is drawn: every pane on the player holds
     // its capture for the length of the travel; see LocalGlassHeldWhileMoving.
@@ -144,26 +175,7 @@ fun NowPlayingSheet(
         // screen with a video surface and a stack of glass in it. What grows out
         // of the pill is only an outline clipping one layer, with the player
         // carried up inside it on another, both on the render thread.
-        // Kept made while shut, on a phone where making the whole player on
-        // the first frame of its opening held that frame for a fifth of a
-        // second: the touch seemed not to have been heard. Shut, its layer is
-        // at nothing and not drawn at all.
-        //
-        // Not as the app opens, though, with everything else to make: made
-        // once the app is left alone for a moment, since making it holds a
-        // few frames wherever it falls. Opened before that, it is made then,
-        // as on any other phone.
-        var warmed by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            androidx.compose.runtime.withFrameNanos { }
-            kotlinx.coroutines.delay(PLAYER_WARM_AFTER_MS)
-            dev.lelonio.square.ui.perf.LastTouch.awaitQuiet(PLAYER_WARM_QUIET_MS)
-            androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }.first { !it }
-            warmed = true
-        }
-        val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-            dev.lelonio.square.ui.perf.FrameRate.keepPlayer && warmed
-        if (expandedVisible || keep) {
+        if (expandedVisible || lingers || keep) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -274,7 +286,7 @@ fun NowPlayingSheet(
                         background()
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
-                        LocalGlassEnabled provides settled,
+                        LocalGlassEnabled provides (glass && settled),
                         LocalPlayerSettled provides settled,
                         LocalGlassFrozen provides glassHeld,
                     ) {
@@ -301,6 +313,9 @@ fun NowPlayingSheet(
 
 /** From here on the player counts as open, swinging about or not. */
 private const val AT_REST = 0.985f
+
+/** How long the player stays made after it has shut. */
+private const val LINGER_MS = 250L
 
 /** Too faint to be seen, and enough to be drawn. */
 private const val HARDLY = 0.004f

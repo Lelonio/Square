@@ -60,6 +60,13 @@ class LayerBackdrop internal constructor(
     var standsStill: () -> Boolean = { false }
 
     /**
+     * True while something lies over all of it: no pane that reads it is to be
+     * seen, and no picture of it is made. The first one after is a new one, as
+     * what is on it may have changed meanwhile.
+     */
+    var unseen: () -> Boolean = { false }
+
+    /**
      * Whether this is one colour from edge to edge and nothing else. A pane over
      * it looks the same wherever it goes, for as long as [contentVersion] stays.
      */

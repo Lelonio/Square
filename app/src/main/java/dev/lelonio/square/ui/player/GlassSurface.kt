@@ -46,8 +46,12 @@ import dev.lelonio.square.ui.glass.liquidGlass
  * into glass a frame after the player stopped. Holding the recording gets the
  * saving without the change of material — what is behind the player barely
  * moves anyway, being the artwork it is opening over.
+ *
+ * Not a static one: it changes as the player starts to close, and a static one
+ * has everything under it composed again when it does. That was the whole
+ * player, in the first frames of the movement, where it was seen to hang.
  */
-val LocalGlassEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
+val LocalGlassEnabled = androidx.compose.runtime.compositionLocalOf { true }
 
 /**
  * Whether the player is standing still.
@@ -63,7 +67,7 @@ val LocalGlassEnabled = androidx.compose.runtime.staticCompositionLocalOf { true
  * player with the glass turned off had no moving cover either — two unrelated
  * things behind one flag.
  */
-val LocalPlayerSettled = androidx.compose.runtime.staticCompositionLocalOf { true }
+val LocalPlayerSettled = androidx.compose.runtime.compositionLocalOf { true }
 
 @Composable
 fun GlassSurface(

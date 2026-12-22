@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -201,11 +202,15 @@ fun tabChangeApart(): Boolean = LocalPage.current != null && TabMotion.moving
 /** The layer the pieces travel in; around the pages' host. */
 val LocalTabShared = compositionLocalOf<SharedTransitionScope?> { null }
 
+private val NotCovered: () -> Boolean = { false }
+
 /** One of the tab pages. */
 @Composable
 fun AnimatedVisibilityScope.TabPage(
     route: String,
     back: (() -> Unit)? = null,
+    /** Whether something lies over the page, which has back first then. */
+    covered: () -> Boolean = NotCovered,
     /** Taps are held back while the page comes or goes, so nothing is pressed half way. */
     blocksWhileMoving: Boolean = false,
     content: @Composable () -> Unit,
@@ -228,7 +233,8 @@ fun AnimatedVisibilityScope.TabPage(
     // change is made, as a tap on the first tab would make it. Given up, it
     // was never begun. Registered before what the page itself registers, so
     // that a sheet or a mode of the page still has back first.
-    androidx.activity.compose.PredictiveBackHandler(enabled = back != null && staying) { progress ->
+    val under by remember(covered) { derivedStateOf(covered) }
+    androidx.activity.compose.PredictiveBackHandler(enabled = back != null && staying && !under) { progress ->
         try {
             progress.collect { }
             // Not while a change is under way: answered in the middle of one, the
