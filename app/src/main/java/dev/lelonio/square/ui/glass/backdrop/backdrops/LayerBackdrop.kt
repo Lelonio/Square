@@ -103,7 +103,7 @@ class LayerBackdrop internal constructor(
     internal var damage: android.graphics.RenderNode? = null
 
     internal fun touch() {
-        if (android.os.Build.VERSION.SDK_INT >= 34) damage?.let { dev.lelonio.square.ui.glass.backdrop.touch(it) }
+        if (dev.lelonio.square.ui.glass.backdrop.SharedCaptures.possible) damage?.let { dev.lelonio.square.ui.glass.backdrop.touch(it) }
     }
 
     /**

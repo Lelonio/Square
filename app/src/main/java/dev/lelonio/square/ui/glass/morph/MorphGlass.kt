@@ -33,7 +33,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
-import dev.lelonio.square.ui.glass.backdrop.drawTouch
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -322,23 +321,25 @@ class LiquidGlassCapture internal constructor(
 
     /** The program over the page's shared picture, where the menu can read one; see SharedCapture. */
     internal fun shared(backdrop: Backdrop, blurPx: Float): android.graphics.RuntimeShader? {
-        if (Build.VERSION.SDK_INT < 34 || blurPx <= 0f) return null
+        if (Build.VERSION.SDK_INT < 33 || blurPx <= 0f) return null
         if (backdrop.captureSources.isNullOrEmpty()) return null
         if (!dev.lelonio.square.ui.glass.backdrop.SharedCaptures.availableTo(view)) return null
         return sharedShader ?: LiquidGlassRenderer.sharedGroupShader()?.also { sharedShader = it }
     }
 
-    @androidx.annotation.RequiresApi(34)
+    @androidx.annotation.RequiresApi(33)
     internal fun readPage(shader: android.graphics.RuntimeShader, backdrop: Backdrop, blurPx: Float): Boolean {
         val reader = reader ?: dev.lelonio.square.ui.glass.backdrop.SharedCaptureReader().also { reader = it }
         return reader.read(shader, backdrop.captureSources ?: return false, coordinates, blurPx, 0f, 1f)
     }
 
-    @get:androidx.annotation.RequiresApi(34)
-    internal val damage: android.graphics.RenderNode? get() = reader?.damage
+    @androidx.annotation.RequiresApi(33)
+    internal fun drawPage(scope: androidx.compose.ui.graphics.drawscope.DrawScope, shader: android.graphics.RuntimeShader, area: Rect) {
+        reader?.draw(scope, shader, area)
+    }
 
     private fun leave() {
-        if (Build.VERSION.SDK_INT >= 34) reader?.leave()
+        if (Build.VERSION.SDK_INT >= 33) reader?.leave()
     }
 
     override fun onRemembered() = Unit
@@ -379,12 +380,11 @@ fun Modifier.liquidGlassGroup(
 
         val blurPx = blurRadiusForSigma(settings.effectiveBlur * density)
         val shared = capture.shared(backdrop, blurPx)
-        if (shared != null && Build.VERSION.SDK_INT >= 34) {
+        if (shared != null) {
             val covers = writeUniforms(shared, capture, settings, darkPage, current, density, size.width, size.height)
                 .intersect(Rect(0f, 0f, size.width, size.height))
             if (covers.isEmpty || !capture.readPage(shared, backdrop, blurPx)) return@drawBehind
-            drawRect(androidx.compose.ui.graphics.ShaderBrush(shared), covers.topLeft, covers.size)
-            capture.damage?.let { drawTouch(it, pixels.width, pixels.height) }
+            capture.drawPage(this, shared, covers)
             return@drawBehind
         }
         writeUniforms(shader, capture, settings, darkPage, current, density, size.width, size.height)

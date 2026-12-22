@@ -584,7 +584,7 @@ fun Modifier.liquidGlass(
     }
     // Frosted without a bend, it reads the page's shared picture where there is
     // one, which is small already.
-    val sharedBlur = !upstreamCapable && Build.VERSION.SDK_INT >= 34 &&
+    val sharedBlur = !upstreamCapable && Build.VERSION.SDK_INT >= 33 &&
         (config.style == GlassStyle.BLUR || !applyEdgeEffects) &&
         dev.lelonio.square.ui.glass.backdrop.SharedCaptures.availableTo(androidx.compose.ui.platform.LocalView.current)
     val resolutionScale = (if (upstreamCapable || sharedBlur) 1f else backdropScale.coerceIn(0.05f, 1f)) * travelScale
@@ -853,7 +853,7 @@ fun Modifier.liquidGlass(
             }
         } else {
         {
-            if (sharedBlur && sharesCapture && chainBlurPx > 0f && Build.VERSION.SDK_INT >= 34) {
+            if (sharedBlur && sharesCapture && chainBlurPx > 0f && Build.VERSION.SDK_INT >= 33) {
                 val shader = obtainRuntimeShader("SharedBlur", dev.lelonio.square.ui.glass.morph.LiquidGlassShader.SOURCE_SHARED_PLAIN)
                 shader.setFloatUniform("uSaturation", chainSaturation)
                 shared = dev.lelonio.square.ui.glass.backdrop.SharedGlass(shader, radius = chainBlurPx)

@@ -953,7 +953,7 @@ private class DrawBackdropNode(
     private var layerReads: dev.lelonio.square.ui.glass.backdrop.internal.InverseLayerScope? = null
 
     /** The glass straight onto the screen, over the picture every pane shares. */
-    @androidx.annotation.RequiresApi(34)
+    @androidx.annotation.RequiresApi(33)
     private fun DrawScope.drawShared(glass: SharedGlass) {
         val shown = effectScope.backdropShown?.invoke() ?: 1f
         if (shown < 1f) effectScope.backdropGround?.let { drawRect(it) }
@@ -983,12 +983,15 @@ private class DrawBackdropNode(
             SharedCaptures.watch(reader)
         }
         shader.setFloatUniform("uOpacity", shown)
-        drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))
-        if (!glass.clear) drawTouch(reader.damage, size.width.toInt(), size.height.toInt())
+        if (glass.clear) {
+            drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))
+        } else {
+            reader.draw(this, shader, Rect(Offset.Zero, size))
+        }
     }
 
     private fun leaveCapture() {
-        if (android.os.Build.VERSION.SDK_INT < 34) return
+        if (!SharedCaptures.possible) return
         val reader = captureReader ?: return
         reader.leave()
         SharedCaptures.unwatch(reader)
@@ -1020,7 +1023,7 @@ private class DrawBackdropNode(
             // The layer is as it was left; taken again as the glass wakes up.
             surfaceDirty = true
             true
-        } else if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) {
+        } else if (shared != null && SharedCaptures.possible) {
             drawShared(shared)
             true
         } else {
@@ -1035,7 +1038,7 @@ private class DrawBackdropNode(
             if (surfaceDirty || contentRecorded) {
                 recordLayer(this@DrawBackdropNode, layer) {
                     onDrawBehind?.invoke(this)
-                    if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) drawShared(shared) else drawBackdropLayer()
+                    if (shared != null && SharedCaptures.possible) drawShared(shared) else drawBackdropLayer()
                     onDrawSurface?.invoke(this)
                     onDrawFront?.invoke(this)
                 }

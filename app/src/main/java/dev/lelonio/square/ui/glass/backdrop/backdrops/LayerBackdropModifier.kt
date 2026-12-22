@@ -131,7 +131,7 @@ private class LayerBackdropNode(
     }
 
     private fun ContentDrawScope.drawDamage() {
-        if (android.os.Build.VERSION.SDK_INT < 34) return
+        if (!dev.lelonio.square.ui.glass.backdrop.SharedCaptures.possible) return
         val damage = backdrop.damage ?: android.graphics.RenderNode("BackdropDamage").also { backdrop.damage = it }
         drawTouch(damage, size.width.toInt(), size.height.toInt())
     }

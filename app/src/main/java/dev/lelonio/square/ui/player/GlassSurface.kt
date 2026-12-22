@@ -147,11 +147,11 @@ fun GlassSurface(
 
     // Kept in its group on the way too where the panes look at a picture of
     // what is behind them (see FreezeBackdrop, and SharedCapture from Android
-    // 14 on): the group's glass is then made once and kept, and the panes do
+    // 13 on): the group's glass is then made once and kept, and the panes do
     // not change material as they arrive. Changing it, the group learned of a
     // pane a frame after the pane had given its own glass up, and the title
     // stood bare for that frame.
-    val stillGroup = android.os.Build.VERSION.SDK_INT >= 34 ||
+    val stillGroup = android.os.Build.VERSION.SDK_INT >= 33 ||
         dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
     val group = if (blend && (stillGroup || LocalGlassEnabled.current)) {
         dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current

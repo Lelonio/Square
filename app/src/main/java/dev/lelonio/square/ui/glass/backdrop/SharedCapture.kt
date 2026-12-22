@@ -1,15 +1,11 @@
 package dev.lelonio.square.ui.glass.backdrop
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.HardwareBufferRenderer
-import android.graphics.PixelFormat
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
-import android.hardware.HardwareBuffer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +13,7 @@ import android.os.Message
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -66,7 +64,8 @@ import kotlin.math.floor
  * focus as it is. Where there is no such moment the panes keep the picture they
  * have a little longer. Only one that cannot wait, the first or one of a page
  * that has come to a stand, is made in the frame it is for, into a buffer the
- * panes already point at. See [SharedCaptureHost].
+ * panes already point at. See [SharedCaptureHost] and, for Android 13,
+ * [SharedPicture].
  */
 internal object SharedCaptures {
 
@@ -91,10 +90,14 @@ internal object SharedCaptures {
     var frame = 0L
         private set
 
+    /** Whether there can be a shared picture at all: it takes a runtime shader to read one. */
+    @get:ChecksSdkIntAtLeast(api = 33)
+    val possible: Boolean get() = Build.VERSION.SDK_INT >= 33
+
     /** Whether a pane in [view]'s window can read a shared picture. */
     fun availableTo(view: View): Boolean {
-        if (Build.VERSION.SDK_INT < 34 || broken) return false
-        // Dev builds, from adb: every pane from a layer of its own, as below Android 14.
+        if (!possible || broken) return false
+        // Dev builds, from adb: every pane from a layer of its own, as below Android 13.
         if (dev.lelonio.square.ui.perf.FrameRate.diag == "oldglass") return false
         val host = host?.get() ?: return false
         return host.rootView === view.rootView && view.isHardwareAccelerated
@@ -111,12 +114,12 @@ internal object SharedCaptures {
     /** Whether anything is waiting for a picture, or to be told that a frame was drawn. */
     val wanted: Boolean get() = captures.isNotEmpty() || clear.isNotEmpty()
 
-    @RequiresApi(34)
+    @RequiresApi(33)
     fun obtain(sources: List<LayerBackdrop>, shrink: Int): SharedCapture =
         captures.firstOrNull { it.shrink == shrink && it.reads(sources) }
             ?: SharedCapture(sources, shrink).also { captures.add(it) }
 
-    @RequiresApi(34)
+    @RequiresApi(33)
     fun drop(capture: SharedCapture) {
         if (captures.remove(capture)) capture.release()
     }
@@ -127,7 +130,7 @@ internal object SharedCaptures {
      * ones then draws nothing, without a word.
      */
     fun renew() {
-        if (Build.VERSION.SDK_INT >= 34) for (capture in captures) capture.renew()
+        if (possible) for (capture in captures) capture.renew()
     }
 
     /** Off for good where a picture will not come, however often it is asked for. */
@@ -140,12 +143,20 @@ internal object SharedCaptures {
         host?.get()?.askAgain(millis)
     }
 
+    /** Whether a picture has been finished that no pane shows yet. */
+    val waits: Boolean get() = possible && captures.any { it.waits }
+
+    /** Has the panes show it [millis] from now, should no frame come along until then. */
+    fun showAgain(millis: Long) {
+        host?.get()?.showAgain(millis)
+    }
+
     /**
      * Makes every picture somebody reads. True if any was made. Not [changed],
      * the frame is only there for the panes to show the last one.
      */
     fun take(changed: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 34) return false
+        if (!possible) return false
         frame++
         for (pane in clear) pane.unchanged()
         var any = false
@@ -162,14 +173,14 @@ internal object SharedCaptures {
 
     /** Whether a picture may be put off in a frame that is [changed], or has been already. */
     fun mayBeLate(changed: Boolean): Boolean =
-        Build.VERSION.SDK_INT >= 34 && if (changed) captures.isNotEmpty() else captures.any { it.isPutOff }
+        possible && if (changed) captures.isNotEmpty() else captures.any { it.isPutOff }
 
     /**
      * Makes the pictures that were put off, the frame they were put off in
      * having been drawn. True if the next frame has to be asked for to show one.
      */
     fun takeLate(): Boolean {
-        if (Build.VERSION.SDK_INT < 34) return false
+        if (!possible) return false
         var any = false
         try {
             for (i in captures.indices.reversed()) if (captures[i].takeLate()) any = true
@@ -192,6 +203,9 @@ internal interface SharedCaptureUser {
     /** Redrawn over the pane when the picture under it is new; see [touch]. */
     val damage: RenderNode
 
+    /** Drawn over again with [texture], its picture having come in another one. */
+    fun show(texture: BitmapShader)
+
     /** The frame showed the picture of the one before, and will go on doing so. */
     fun unchanged()
 
@@ -200,7 +214,7 @@ internal interface SharedCaptureUser {
 }
 
 /** What a pane reads its [SharedCapture] with: one to a pane. */
-@RequiresApi(34)
+@RequiresApi(33)
 internal class SharedCaptureReader(
     private val onUnchanged: () -> Unit = {},
     private val onChanging: () -> Unit = {},
@@ -211,6 +225,49 @@ internal class SharedCaptureReader(
 
     override val damage = RenderNode("PaneDamage")
     override var coveredThen: Rect? = null
+
+    /** The glass itself, where it is drawn over again for each picture; see [draw]. */
+    private var glass: android.graphics.RuntimeShader? = null
+    private var glassArea = Rect.Zero
+    private val glassPaint by lazy(LazyThreadSafetyMode.NONE) { android.graphics.Paint() }
+
+    /**
+     * Draws [shader], which has been through [read], over [area]. Where a
+     * picture comes in a texture of its own, into the pane's empty node: that
+     * one can be recorded again with the next, and nothing else is.
+     */
+    fun draw(scope: DrawScope, shader: android.graphics.RuntimeShader, area: Rect) {
+        if (capture?.immediate != false) {
+            glass = null
+            scope.drawRect(ShaderBrush(shader), area.topLeft, area.size)
+            scope.drawTouch(damage, scope.size.width.toInt(), scope.size.height.toInt())
+            return
+        }
+        val canvas = scope.drawContext.canvas.nativeCanvas
+        if (!canvas.isHardwareAccelerated) return
+        glass = shader
+        glassArea = area
+        damage.setPosition(0, 0, ceil(scope.size.width).toInt(), ceil(scope.size.height).toInt())
+        record(capture?.texture != null)
+        canvas.drawRenderNode(damage)
+    }
+
+    private fun record(filled: Boolean) {
+        val canvas = damage.beginRecording()
+        try {
+            if (!filled) return
+            glassPaint.shader = glass
+            canvas.drawRect(glassArea.left, glassArea.top, glassArea.right, glassArea.bottom, glassPaint)
+        } finally {
+            damage.endRecording()
+        }
+    }
+
+    override fun show(texture: BitmapShader) {
+        val glass = glass ?: return
+        glass.setInputShader("content", texture)
+        record(true)
+    }
 
     override fun unchanged() = onUnchanged()
 
@@ -259,7 +316,7 @@ internal class SharedCaptureReader(
         height: Float,
     ) {
         val shrink = place.shrink
-        shader.setInputShader("content", place.texture)
+        place.texture?.let { shader.setInputShader("content", it) }
         shader.setFloatUniform(
             "uPageMap",
             (b.x - a.x) / width / shrink,
@@ -274,6 +331,7 @@ internal class SharedCaptureReader(
     fun leave() {
         capture?.leave(this)
         capture = null
+        glass = null
     }
 
     override fun coveredBySource(): Rect? {
@@ -319,7 +377,7 @@ internal fun DrawScope.drawTouch(node: RenderNode, width: Int, height: Int) {
     canvas.drawRenderNode(node)
 }
 
-@RequiresApi(34)
+@RequiresApi(33)
 internal class SharedCapture(
     private val sources: List<LayerBackdrop>,
     /** The page's pixels to one of the picture's, along each side. */
@@ -340,8 +398,7 @@ internal class SharedCapture(
     private var width = 0
     private var height = 0
     private var capacity = 0
-    private var buffer: HardwareBuffer? = null
-    private var renderer: HardwareBufferRenderer? = null
+    private var picture: SharedPicture? = null
     private val root = RenderNode("SharedCapture")
     private val scope = CanvasDrawScope()
 
@@ -358,21 +415,23 @@ internal class SharedCapture(
     /** When it was made. */
     private var madeAt = 0L
 
+    /** Whether it is one a clip plays on, with another to come soon. */
+    private var playing = false
+
     /** For how many frames the next one has been put off; see [takeLate]. */
     private var putOff = 0
 
     /** Whether the last one was made after its frame, and only has to be shown. */
     private var late = false
 
-    /** The buffer, as the panes read it. State: a new one has them draw again. */
-    private var texture by mutableStateOf<BitmapShader?>(null, referentialEqualityPolicy())
+    /** Counts the buffers it has had. State: over a new one, the panes draw again. */
     private var layout by mutableIntStateOf(0)
 
     fun reads(other: List<LayerBackdrop>): Boolean =
         sources.size == other.size && sources.indices.all { sources[it] === other[it] }
 
     /** Where a pane finds its blurs. */
-    class Place(val texture: BitmapShader, val shrink: Int, val width: Int, val height: Int, val top: Int, val cloudTop: Int)
+    class Place(val texture: BitmapShader?, val shrink: Int, val width: Int, val height: Int, val top: Int, val cloudTop: Int)
 
     /**
      * The picture for [user], blurred by [radius] (in the page's pixels) and,
@@ -393,7 +452,10 @@ internal class SharedCapture(
         cloud?.users?.add(user)
         if (w != width || h != height || levels.size > capacity) allocate(w, h)
         layout
-        val texture = texture ?: return null
+        val picture = picture ?: return null
+        val texture = picture.texture
+        // The next one is waited for where there has been none; see SharedPicture.
+        if (texture == null && picture.immediate) return null
         val top = levels.indexOf(level) * h
         return Place(texture, shrink, w, h, top, if (cloud != null) levels.indexOf(cloud) * h else top)
     }
@@ -422,27 +484,18 @@ internal class SharedCapture(
         capacity = levels.size
         whole = false
         for (level in levels) level.has = emptyList()
-        val made = HardwareBuffer.create(
-            w, h * capacity, PixelFormat.RGBA_8888, 1,
-            HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
-        )
-        buffer = made
         root.setPosition(0, 0, w, h * capacity)
-        renderer = HardwareBufferRenderer(made).also { it.setContentRoot(root) }
-        texture = Bitmap.wrapHardwareBuffer(made, null)?.let { bitmap ->
-            BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                filterMode = BitmapShader.FILTER_MODE_LINEAR
-            }
-        }
+        picture = SharedPicture.of(
+            root, w, h * capacity,
+            made = { failures = if (it) 0 else failures + 1 },
+            arrived = { SharedCaptures.showAgain(if (playing) PLAYS_AFTER_MS else 0L) },
+        )
         layout++
     }
 
     private fun close() {
-        renderer?.close()
-        renderer = null
-        // The bitmap keeps the memory for as long as a pane still draws it.
-        buffer?.close()
-        buffer = null
+        picture?.close()
+        picture = null
     }
 
     fun renew() {
@@ -451,17 +504,30 @@ internal class SharedCapture(
 
     fun release() {
         close()
-        texture = null
         root.discardDisplayList()
+    }
+
+    /** Whether the panes show a picture in the frame it is made; see [SharedPicture.immediate]. */
+    val immediate: Boolean get() = picture?.immediate != false
+
+    /** What they read it from. */
+    val texture: BitmapShader? get() = picture?.texture
+
+    val waits: Boolean get() = picture?.waits == true
+
+    private fun show() {
+        val texture = texture ?: return
+        for (level in levels) for (user in level.users) user.show(texture)
     }
 
     fun take(changed: Boolean): Boolean {
         if (failures > 0) {
             if (failures > MOST_FAILURES) SharedCaptures.giveUp() else renew()
         }
-        if (renderer == null) return false
+        val picture = picture ?: return false
+        if (picture.update()) show()
         // Only there to show it: a picture of this frame would ask for another.
-        val showing = !changed && late
+        val showing = !changed && (late || !picture.immediate) && picture.texture != null
         late = false
         if (showing) return false
         if (sources.first().unseen()) {
@@ -480,6 +546,7 @@ internal class SharedCapture(
         // behind, out of focus as it is, and they stay as they are in between.
         val plays = !flat && !rests && sources.all { it.flat || it.rests() || it.plays() }
         val still = flat || rests || plays || sources.all { it.standsStill() }
+        playing = plays
         if (flat) {
             val now = sources.sumOf { it.contentVersion }
             if (now != wholeOf) whole = false
@@ -523,11 +590,11 @@ internal class SharedCapture(
 
     val isPutOff: Boolean get() = putOff > 0
 
-    /** Makes the picture [take] put off. True if there is one to be shown now. */
+    /** Makes the picture [take] put off. True if it can be shown now; the others say so when they come. */
     fun takeLate(): Boolean {
         if (!isPutOff || sources.first().unseen()) return false
         late = make(still = false, after = true)
-        return late
+        return late && picture?.immediate == true
     }
 
     private fun shownSources(): List<LayerBackdrop> {
@@ -539,7 +606,7 @@ internal class SharedCapture(
 
     /** Has the page drawn as it is recorded, all of it or what the panes see: now, or [after] the frame. */
     private fun make(still: Boolean, after: Boolean = false): Boolean {
-        val renderer = renderer ?: return false
+        val picture = picture ?: return false
         val shown = shownSources()
         if (shown.isEmpty()) return false
         val first = sources.first().layerCoordinates ?: return false
@@ -551,7 +618,8 @@ internal class SharedCapture(
                 val bands = if (still && level.users.isNotEmpty()) {
                     listOf(Rect(0f, 0f, width.toFloat(), height.toFloat()))
                 } else {
-                    bandsOf(level, after)
+                    // A frame from now, when it is shown, they may be elsewhere.
+                    bandsOf(level, after).let { if (picture.immediate || it.isEmpty()) it else listOf(Rect(0f, 0f, width.toFloat(), height.toFloat())) }
                 }
                 level.has = bands
                 bands.forEachIndexed { i, band ->
@@ -592,15 +660,18 @@ internal class SharedCapture(
         if (!drawn) return false
         whole = still
         madeAt = android.os.SystemClock.uptimeMillis()
-        renderer.obtainRenderRequest().draw(Runnable::run) {
-            failures = if (it.status == HardwareBufferRenderer.RenderResult.SUCCESS) 0 else failures + 1
-            it.fence.close()
+        if (!picture.draw()) {
+            whole = false
+            SharedCaptures.askAgain(TRY_AGAIN_MS)
         }
         for (source in sources) source.touch()
         for (level in levels) for (user in level.users) {
             if (!still) user.changing()
-            touch(user.damage)
+            // The others are drawn over again when it comes.
+            if (picture.immediate) touch(user.damage)
         }
+        // The first one has been waited for.
+        if (picture.texture == null && picture.update()) show()
         return true
     }
 
@@ -670,6 +741,10 @@ internal class SharedCapture(
 
         /** The same for one a clip is playing on; see [LayerBackdrop.plays]. */
         private const val PLAYS_AFTER_MS = 55L
+
+        /** How soon one the renderer had no time for is asked for again. */
+        private const val TRY_AGAIN_MS = 20L
+
         /** For how many frames running a picture is put off, should the render thread never be done in time. */
         private const val MOST_PUT_OFF = 3
 
@@ -733,6 +808,14 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
         afterContent.invalidate()
     }
 
+    private val shows = Runnable { if (SharedCaptures.waits) afterContent.invalidate() }
+
+    /** For the panes alone; see [SharedCaptures.take]. */
+    internal fun showAgain(millis: Long) {
+        removeCallbacks(shows)
+        postDelayed(shows, millis)
+    }
+
     internal fun askAgain(millis: Long) {
         if (asked) return
         asked = true
@@ -747,7 +830,7 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
     /** Asked for before the frame is drawn, as after that it would be told of the next. */
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
         val frame = ++frames
-        if (Build.VERSION.SDK_INT >= 29 && SharedCaptures.mayBeLate(changed)) {
+        if (Build.VERSION.SDK_INT >= 33 && SharedCaptures.mayBeLate(changed)) {
             viewTreeObserver.registerFrameCommitCallback {
                 main.sendMessageAtFrontOfQueue(
                     Message.obtain(main) {
