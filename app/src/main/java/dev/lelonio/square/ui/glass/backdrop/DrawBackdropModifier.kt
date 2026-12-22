@@ -454,9 +454,9 @@ private class DrawBackdropNode(
 
     /**
      * Whether the renderer keeps this pane as the picture it came out as. For
-     * one over a page that is flat or at rest, and that nothing has touched for
-     * a while: the shader would work out the same pixels again on every frame
-     * anything else moves.
+     * one of clear glass, or over a page that is flat or at rest, that nothing
+     * has touched for a while: the shader would work out the same pixels again
+     * on every frame anything else moves.
      */
     private var kept by mutableStateOf(false)
     private var drawnOn = 0L
@@ -977,8 +977,10 @@ private class DrawBackdropNode(
             }
             val sources = backdrop.captureSources ?: return
             if (!reader.read(shader, sources, layoutCoordinates, glass.radius, glass.cloudRadius, glass.weight)) return
+            SharedCaptures.unwatch(reader)
         } else {
             reader.leave()
+            SharedCaptures.watch(reader)
         }
         shader.setFloatUniform("uOpacity", shown)
         drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))
@@ -986,7 +988,10 @@ private class DrawBackdropNode(
     }
 
     private fun leaveCapture() {
-        if (android.os.Build.VERSION.SDK_INT >= 34) captureReader?.leave()
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val reader = captureReader ?: return
+        reader.leave()
+        SharedCaptures.unwatch(reader)
     }
 
     override fun MeasureScope.measure(

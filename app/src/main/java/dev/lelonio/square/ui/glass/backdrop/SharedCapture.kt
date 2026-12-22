@@ -67,6 +67,17 @@ internal object SharedCaptures {
 
     private val captures = ArrayList<SharedCapture>()
 
+    /** The panes of clear glass, which read nothing and only change with themselves. */
+    private val clear = LinkedHashSet<SharedCaptureUser>()
+
+    fun watch(pane: SharedCaptureUser) {
+        clear.add(pane)
+    }
+
+    fun unwatch(pane: SharedCaptureUser) {
+        clear.remove(pane)
+    }
+
     /** Counts the frames something in the window was drawn on. */
     var frame = 0L
         private set
@@ -88,8 +99,8 @@ internal object SharedCaptures {
         if (host?.get() === from) host = null
     }
 
-    /** Whether anything is waiting for a picture. */
-    val wanted: Boolean get() = captures.isNotEmpty()
+    /** Whether anything is waiting for a picture, or to be told that a frame was drawn. */
+    val wanted: Boolean get() = captures.isNotEmpty() || clear.isNotEmpty()
 
     @RequiresApi(34)
     fun obtain(sources: List<LayerBackdrop>, shrink: Int): SharedCapture =
@@ -124,6 +135,7 @@ internal object SharedCaptures {
     fun take(): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
         frame++
+        for (pane in clear) pane.unchanged()
         var any = false
         try {
             // The newest first: a page inside a page has panes of its own,
