@@ -41,6 +41,17 @@ fun rememberLayerBackdrop(
     }
 }
 
+/**
+ * True once none of [changes] has changed for [millis], the time what follows from
+ * them takes to come and to settle. Asked while a frame is made; it composes nothing.
+ */
+@Composable
+fun rememberCalm(millis: Long, vararg changes: Any?): () -> Boolean {
+    val since = remember(*changes) { android.os.SystemClock.uptimeMillis() }
+    val latest = androidx.compose.runtime.rememberUpdatedState(since)
+    return remember(millis) { { android.os.SystemClock.uptimeMillis() - latest.value > millis } }
+}
+
 @Stable
 class LayerBackdrop internal constructor(
     val graphicsLayer: GraphicsLayer,
@@ -58,6 +69,15 @@ class LayerBackdrop internal constructor(
      * Read as a frame is made: one picture of it then does for all of them.
      */
     var standsStill: () -> Boolean = { false }
+
+    /**
+     * Whether nothing on it is moving, for as long as that may last. Read as a
+     * frame is made: the panes over it keep the picture they have while other
+     * things on the screen go on. As a cover that was slow to load may still
+     * turn up on it unannounced, that picture is renewed once a second.
+     * See [rememberCalm].
+     */
+    var rests: () -> Boolean = { false }
 
     /**
      * True while something lies over all of it: no pane that reads it is to be

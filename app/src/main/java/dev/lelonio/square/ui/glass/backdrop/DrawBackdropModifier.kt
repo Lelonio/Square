@@ -102,7 +102,7 @@ private val NeverResting: () -> RestingGlass = { RestingGlass.None }
 /** Defensive cap on a loop-bucket pool's size — see [DrawBackdropNode.drawBucketedLayer]. */
 private const val LoopPoolMaxSize = 64
 
-/** How many frames a pane over a flat page has to stay as it is to be kept. */
+/** How many frames a pane over a page that stands still has to stay as it is to be kept. */
 private const val KEEP_AFTER_FRAMES = 6
 
 fun Modifier.drawPlainBackdrop(
@@ -454,14 +454,19 @@ private class DrawBackdropNode(
 
     /**
      * Whether the renderer keeps this pane as the picture it came out as. For
-     * one over a flat page that nothing has touched for a while: the shader
-     * would work out the same pixels again on every frame anything else moves.
+     * one over a page that is flat or at rest, and that nothing has touched for
+     * a while: the shader would work out the same pixels again on every frame
+     * anything else moves.
      */
     private var kept by mutableStateOf(false)
     private var drawnOn = 0L
 
     private fun unchanged() {
         if (!kept && SharedCaptures.frame - drawnOn > KEEP_AFTER_FRAMES) kept = true
+    }
+
+    private fun changing() {
+        if (kept) kept = false
     }
 
     private val plainShape = object : Shape {
@@ -953,7 +958,7 @@ private class DrawBackdropNode(
         val shown = effectScope.backdropShown?.invoke() ?: 1f
         if (shown < 1f) effectScope.backdropGround?.let { drawRect(it) }
         val shader = glass.shader.asAndroidRuntimeShader()
-        val reader = captureReader ?: SharedCaptureReader(::unchanged).also { captureReader = it }
+        val reader = captureReader ?: SharedCaptureReader(::unchanged, ::changing).also { captureReader = it }
         // Drawn twice running, something on it moves: a picture kept of it
         // would be made again each time, and then drawn as well.
         val frame = SharedCaptures.frame

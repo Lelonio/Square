@@ -209,6 +209,12 @@ private val PANEL_BLUR = 26.dp
 
 private const val CANVAS_HANDOVER = 500
 
+/** How long after a change of song its picture and its colours have all come; see rememberCalm. */
+internal const val SONG_SETTLES_MS = 3_500L
+
+/** The same for a panel opening or the song being paused. */
+private const val VIEW_SETTLES_MS = 700L
+
 /** The shape the catalogue files an extended cover in: three by four. */
 private const val DETAIL_ASPECT = 3f / 4f
 
@@ -809,6 +815,32 @@ fun PlayerScreen(
     // The tone the cover fades into, worked out the same way the pages do it.
     val coverAccent by dev.lelonio.square.ui.theme.rememberArtworkColor(state.artworkUrl)
     val coverTone = dev.lelonio.square.ui.theme.pageColorFor(coverAccent)
+
+    // When nothing behind the glass moves: the panes then keep what they show of
+    // it while the words run, the seek bar moves or a list is scrolled over it.
+    // A clip and a moving cover play on while no panel is open and stand still
+    // behind one; the DJ's light never does. The sleeve's stand-in moves too.
+    val songCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
+        SONG_SETTLES_MS,
+        state.artworkUrl, coverHeroUrl, coverSquareUrl, coverMotionUrl, coverPending, coverTone, auraColors,
+        canvas?.url, canvasReady, videoOn, ambient, djSpeaking, sideways,
+    )
+    val viewCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
+        VIEW_SETTLES_MS, panelOpen, state.isPlaying,
+    )
+    val pictureMoves = androidx.compose.runtime.rememberUpdatedState(
+        djSpeaking ||
+            (canvas?.isVideo == true || coverMotionUrl != null) && !panelOpen ||
+            canvas == null && coverHeroUrl == null && coverSquareUrl == null && state.artworkUrl == null,
+    )
+    lightBackdrop.rests = remember(songCalm) { { !pictureMoves.value && songCalm() } }
+    canvasBackdrop.rests = remember(songCalm, viewCalm) {
+        {
+            !pictureMoves.value && songCalm() && viewCalm() &&
+                PlayerMorph.progress() == 1f && PlayerMorph.ownCover() >= 1f &&
+                coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
+        }
+    }
 
     // The glass keeps its frost under a panel too. It used to give way as
     // the room behind blurred, and the transport, the title and the tab bar

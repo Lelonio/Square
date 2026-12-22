@@ -115,6 +115,11 @@ internal object SharedCaptures {
         broken = true
     }
 
+    /** Has the pictures looked at once more [millis] from now, should nothing be drawn until then. */
+    fun askAgain(millis: Long) {
+        host?.get()?.askAgain(millis)
+    }
+
     /** Makes every picture somebody reads. True if any was made. */
     fun take(): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
@@ -142,11 +147,17 @@ internal interface SharedCaptureUser {
 
     /** The frame showed the picture of the one before, and will go on doing so. */
     fun unchanged()
+
+    /** The picture is a new one, and the next frame's will be another. */
+    fun changing()
 }
 
 /** What a pane reads its [SharedCapture] with: one to a pane. */
 @RequiresApi(34)
-internal class SharedCaptureReader(private val onUnchanged: () -> Unit = {}) : SharedCaptureUser {
+internal class SharedCaptureReader(
+    private val onUnchanged: () -> Unit = {},
+    private val onChanging: () -> Unit = {},
+) : SharedCaptureUser {
     private var capture: SharedCapture? = null
     private var source: LayerBackdrop? = null
     private var self: LayoutCoordinates? = null
@@ -154,6 +165,8 @@ internal class SharedCaptureReader(private val onUnchanged: () -> Unit = {}) : S
     override val damage = RenderNode("PaneDamage")
 
     override fun unchanged() = onUnchanged()
+
+    override fun changing() = onChanging()
 
     /**
      * Points [shader] (one of LiquidGlassShader's shared programs) at the
@@ -291,6 +304,9 @@ internal class SharedCapture(
     /** What the sources had recorded then, where they are flat. */
     private var wholeOf = 0
 
+    /** When it was made. */
+    private var madeAt = 0L
+
     /** The buffer, as the panes read it. State: a new one has them draw again. */
     private var texture by mutableStateOf<BitmapShader?>(null, referentialEqualityPolicy())
     private var layout by mutableIntStateOf(0)
@@ -398,15 +414,23 @@ internal class SharedCapture(
         // Nothing moves in the page while something opens over it: one picture
         // of all of it, wherever the panes get to on the way.
         val flat = sources.all { it.flat }
-        val still = flat || sources.all { it.standsStill() }
+        // Nothing moves in it while something else on the screen does, words
+        // running over a cover: the picture made last is the one it would be.
+        val rests = !flat && sources.all { it.flat || it.rests() }
+        val still = flat || rests || sources.all { it.standsStill() }
         if (flat) {
             val now = sources.sumOf { it.contentVersion }
             if (now != wholeOf) whole = false
             wholeOf = now
         }
         if (still && whole) {
-            if (flat) for (level in levels) for (user in level.users) user.unchanged()
-            return false
+            if (flat || rests) for (level in levels) for (user in level.users) user.unchanged()
+            if (!rests) return false
+            val age = android.os.SystemClock.uptimeMillis() - madeAt
+            if (age < RENEW_AFTER_MS) {
+                SharedCaptures.askAgain(RENEW_AFTER_MS - age)
+                return false
+            }
         }
 
         val canvas = root.beginRecording(width, height * capacity)
@@ -455,12 +479,16 @@ internal class SharedCapture(
         }
         if (!drawn) return false
         whole = still
+        madeAt = android.os.SystemClock.uptimeMillis()
         renderer.obtainRenderRequest().draw(Runnable::run) {
             failures = if (it.status == HardwareBufferRenderer.RenderResult.SUCCESS) 0 else failures + 1
             it.fence.close()
         }
         for (source in sources) source.touch()
-        for (level in levels) for (user in level.users) touch(user.damage)
+        for (level in levels) for (user in level.users) {
+            if (!still) user.changing()
+            touch(user.damage)
+        }
         return true
     }
 
@@ -518,6 +546,9 @@ internal class SharedCapture(
     }
 
     companion object {
+        /** How old a picture of something at rest may get; see [LayerBackdrop.rests]. */
+        private const val RENEW_AFTER_MS = 1000L
+
         /** Pictures that may fail one after the other before it is taken as never working. */
         private const val MOST_FAILURES = 8
 
@@ -555,6 +586,18 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
             if (!canvas.isHardwareAccelerated) return
             SharedCaptures.take()
         }
+    }
+
+    private var asked = false
+    private val again = Runnable {
+        asked = false
+        afterContent.invalidate()
+    }
+
+    internal fun askAgain(millis: Long) {
+        if (asked) return
+        asked = true
+        postDelayed(again, millis)
     }
 
     private val onDraw = ViewTreeObserver.OnDrawListener {

@@ -3697,6 +3697,11 @@ fun SquareApp(
                               Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop).background(Color(0xFF402020)))
                               return@NowPlayingSheet
                           }
+                          // Its colours and its picture follow from these.
+                          playerBackdrop.rests = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
+                              dev.lelonio.square.ui.player.SONG_SETTLES_MS,
+                              ambientArt, playerTone, clipColumns, playback.isPlaying,
+                          )
                           Box(
                               Modifier.fillMaxSize().layerBackdrop(
                                   playerBackdrop,
