@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
@@ -54,6 +55,13 @@ private class SoftenedElement(val radius: () -> Float) : ModifierNodeElement<Sof
 private class SoftenedNode(var radius: () -> Float) : DrawModifierNode, Modifier.Node() {
     private var layer: GraphicsLayer? = null
 
+    /**
+     * The blurred picture, kept. A blur is worked out for the part of the screen
+     * that is being drawn and again when that is another one, so words running
+     * over it had it made anew on every frame, though nothing in it had changed.
+     */
+    private var kept: GraphicsLayer? = null
+
     override fun ContentDrawScope.draw() {
         val soft = radius()
         if (soft <= 0f || size.minDimension < 1f) {
@@ -80,12 +88,19 @@ private class SoftenedNode(var radius: () -> Float) : DrawModifierNode, Modifier
         // pixel of spread on top; at a quarter of the size that would be two.
         val extra = SPREAD_ON_TOP * (1f - across)
         into.renderEffect = BlurEffect(soft * across - extra, soft * down - extra, TileMode.Clamp)
-        scale(1f / across, 1f / down, Offset.Zero) { drawLayer(into) }
+        val picture = kept ?: requireGraphicsContext().createGraphicsLayer().also {
+            it.compositingStrategy = CompositingStrategy.Offscreen
+            kept = it
+        }
+        picture.record(size = small) { drawLayer(into) }
+        scale(1f / across, 1f / down, Offset.Zero) { drawLayer(picture) }
     }
 
     private fun release() {
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
+        kept?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
+        kept = null
     }
 
     override fun onDetach() = release()
