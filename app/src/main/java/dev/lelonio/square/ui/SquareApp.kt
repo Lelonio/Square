@@ -158,6 +158,7 @@ import com.adamglin.phosphoricons.regular.User
 import com.adamglin.phosphoricons.regular.VinylRecord
 import dev.lelonio.square.data.RemoteConnect
 import dev.lelonio.square.ui.player.asPlaybackState
+import dev.lelonio.square.ui.player.drawUncovered
 import dev.lelonio.square.ui.player.rememberRemotePositionMs
 import kotlinx.coroutines.Dispatchers
 import dev.lelonio.square.ui.player.FloatingMiniPlayer
@@ -1963,7 +1964,12 @@ fun SquareApp(
                         // afresh under the player on every frame: nothing on it
                         // moves meanwhile, and a buffer of its own is drawn
                         // again only when something in it does. See FrameRate.
+                        .drawUncovered()
                         .graphicsLayer {
+                            // Not drawn under a player that covers all of it. It
+                            // was, for every frame of the player's own: a clip,
+                            // the lyrics, the bar that runs with the song.
+                            if (!barsVisible && playback.hasItem && chrome >= 1f) alpha = 0f
                             compositingStrategy = if (
                                 dev.lelonio.square.ui.perf.DeviceTier.midRange &&
                                 dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
@@ -3688,7 +3694,14 @@ fun SquareApp(
                               Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop).background(Color(0xFF402020)))
                               return@NowPlayingSheet
                           }
-                          Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
+                          Box(
+                              Modifier.fillMaxSize().layerBackdrop(
+                                  playerBackdrop,
+                                  hidden = remember {
+                                      { dev.lelonio.square.ui.player.PlayerMorph.roomHidden() }
+                                  },
+                              ),
+                          ) {
                             // The player's own room, out of the record it is
                             // playing: see AmbientArtworkBackground. The tone
                             // is the catalogue's where it gave one and the

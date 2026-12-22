@@ -910,6 +910,28 @@ fun PlayerScreen(
                 label = "coverPausedDim",
             )
             val coverFadeOn by remember { derivedStateOf { coverFade > 0f } }
+            // Whether it covers the room behind it, asked as that is drawn.
+            val coverThere = remember { mutableStateOf(false) }
+            val coverWhole = remember { mutableStateOf(false) }
+            val coming = rememberUpdatedState(
+                !coverPending && !djSpeaking && (coverHeroUrl ?: coverSquareUrl ?: state.artworkUrl) != null,
+            )
+            DisposableEffect(Unit) {
+                val hides = {
+                    // On the way there is a plain ground under it, one colour,
+                    // for as long as it takes to come on.
+                    (coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) &&
+                        coverFade >= 1f &&
+                        coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
+                }
+                val comes = { coming.value && coverFade >= 1f }
+                PlayerMorph.coverHides = hides
+                PlayerMorph.coverComes = comes
+                onDispose {
+                    if (PlayerMorph.coverHides === hides) PlayerMorph.coverHides = { false }
+                    if (PlayerMorph.coverComes === comes) PlayerMorph.coverComes = { false }
+                }
+            }
             // The cover travelling here from the pill, or back: upright only,
             // where the picture it is bound for is this one. Under the picture,
             // and under a Canvas, so either takes over from it where it lands.
@@ -1025,10 +1047,15 @@ fun PlayerScreen(
                     } else {
                         1f
                     },
+                    onCovers = { there, whole ->
+                        coverThere.value = there
+                        coverWhole.value = whole
+                    },
+                    onTheWay = { coverFlies && PlayerMorph.progress() < 0.999f },
                     // Held back while its copy is still on the way.
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .morphPicture(coverFlies),
+                    modifier = Modifier.fillMaxSize(),
+                    ground = Modifier.morphGround(coverFlies),
+                    pictureShown = { if (coverFlies) PlayerMorph.ownCover() else 1f },
                 )
                 if (coverHeroUrl == null && coverSquareUrl == null &&
                     state.artworkUrl == null
@@ -1092,6 +1119,11 @@ fun PlayerScreen(
                         // the pill.
                         alpha = (if (canvas?.isVideo == true) clipAlpha else 1f) *
                             PlayerMorph.ground()
+                        // A buffer of the window's size only where the video is
+                        // drawn, which is at rest.
+                        if (canvas?.isVideo != true || PlayerMorph.progress() < 0.999f) {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                     },
             ) { clip ->
                 when {
@@ -1175,7 +1207,10 @@ fun PlayerScreen(
                         .fillMaxSize()
                         // With the clip it shades: on the way out of the pill
                         // it lay on the pill's glass and turned it dark.
-                        .graphicsLayer { alpha = PlayerMorph.ground() }
+                        .graphicsLayer {
+                            alpha = PlayerMorph.ground()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -1206,7 +1241,10 @@ fun PlayerScreen(
                     Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { shadeTop = it.positionInWindow().y }
-                        .graphicsLayer { alpha = PlayerMorph.ground() }
+                        .graphicsLayer {
+                            alpha = PlayerMorph.ground()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .drawBehind {
                             val shown = footShade
                             if (shown <= 0f) return@drawBehind

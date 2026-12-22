@@ -260,6 +260,9 @@ fun NowPlayingSheet(
                                     progress.value < 0.999f
                                 ) {
                                     CompositingStrategy.Offscreen
+                                } else if (PlayerMorph.roomHidden()) {
+                                    // Nothing in it to be drawn; see roomHidden.
+                                    CompositingStrategy.ModulateAlpha
                                 } else {
                                     CompositingStrategy.Auto
                                 }
@@ -283,7 +286,12 @@ fun NowPlayingSheet(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = PlayerMorph.wordsAlpha() }
+                        .graphicsLayer {
+                            alpha = PlayerMorph.wordsAlpha()
+                            // One layer in it, drawn faint, and not a buffer
+                            // of the whole window made for it.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .drawBehind { drawPillWords(progress.value.coerceIn(0f, 1f)) },
                 )
             }

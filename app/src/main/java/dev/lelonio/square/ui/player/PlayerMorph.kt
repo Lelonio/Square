@@ -2,10 +2,10 @@ package dev.lelonio.square.ui.player
 
 import android.content.Context
 import android.graphics.BitmapShader
+import android.graphics.ComposeShader
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.util.LruCache
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FloatAnimationSpec
@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -148,6 +149,9 @@ private const val OPEN_MS = 520
 private const val GLASS_UNTIL = 0.375f
 private const val GLASS_HANDOVER = 0.18f
 
+/** How far the player is open when its room comes on without a picture over it. */
+private const val ROOM_FROM = 0.5f
+
 /** Below this the player counts as standing shut, not as on its way. */
 private const val FROM_REST = 0.01f
 
@@ -221,6 +225,49 @@ internal object PlayerMorph {
      * grown with the opening for about a third of the way.
      */
     fun ground(): Float = eased((progress() - GLASS_UNTIL + GLASS_HANDOVER) / GLASS_HANDOVER)
+
+    /**
+     * Whether the player's cover, and what runs on below it, hide the blurred
+     * room behind it. The room is still what the glass over a panel looks at,
+     * but drawing it on the screen was five full screens of it under a picture
+     * that lets nothing through. On the way, the plain ground stands in for it.
+     */
+    var coverHides by mutableStateOf<() -> Boolean>({ false })
+
+    /**
+     * Whether a picture is on its way that will hide it: the record has one, and
+     * neither a clip nor the DJ is in its place.
+     */
+    var coverComes by mutableStateOf<() -> Boolean>({ false })
+
+    /**
+     * Whether the room can stay off the screen on this frame. Under the picture
+     * it can; and while the player opens, for as long as the plain ground has
+     * not come, and then until half the way is done, by which time the picture
+     * is there. Where it is not, the room comes on, in the thick of the travel
+     * and not at its end.
+     */
+    fun roomHidden(): Boolean = coverHides() || thumbnail != null && pill != null &&
+        (ground() <= 0f || coverComes() && progress() < ROOM_FROM)
+
+    /**
+     * The part of the window that has nothing but the player in it on this
+     * frame, [size] being the window's; null where the page shows everywhere.
+     * Short of the corners, which are round.
+     */
+    fun covered(size: Size, density: Density): Rect? {
+        val pill = pill ?: return null
+        val f = progress().coerceIn(0f, 1f)
+        if (thumbnail == null || f >= 0.999f || ground() < 1f) return null
+        val radius = lerp(pill.height / 2f, corner(density), f)
+        val rect = Rect(
+            kotlin.math.ceil(lerp(pill.left, 0f, f)),
+            kotlin.math.ceil(lerp(pill.top, 0f, f) + radius),
+            kotlin.math.floor(lerp(pill.right, size.width, f)),
+            kotlin.math.floor(lerp(pill.bottom, size.height, f) - radius),
+        )
+        return rect.takeIf { it.width > 0f && it.height > 0f }
+    }
 
     /** The player's own colour, for the plain ground it opens on. */
     var tone by mutableStateOf(Color.Black)
@@ -398,39 +445,55 @@ private fun CachedMorphPane(config: GlassEffectConfig, behind: Backdrop, locals:
 }
 
 /**
- * The player's own large picture while its copy is on the way.
- *
- * What runs on below the picture is part of the ground, and comes on with it,
- * stuck to the copy; see [withGround]. The picture itself stays away until the
- * two are standing on each other; see [PlayerMorph.ownCover].
+ * What runs on below the player's large picture, while the copy of that picture
+ * is on the way: part of the ground, it comes on with that, stuck to the copy;
+ * see [withGround]. The picture itself stays away until the two are standing on
+ * each other; see [PlayerMorph.ownCover].
  */
-internal fun Modifier.morphPicture(flies: Boolean): Modifier = graphicsLayer {
-    // A buffer of its own only for as long as there is something to mask.
-    compositingStrategy = if (flies && PlayerMorph.ownCover() < 1f) {
-        CompositingStrategy.Offscreen
-    } else {
-        CompositingStrategy.Auto
-    }
-}.drawWithContent {
+internal fun Modifier.morphGround(flies: Boolean): Modifier = drawWithContent {
     val whole = PlayerMorph.ownCover()
     if (!flies || whole >= 1f || PlayerMorph.thumbnail == null) {
         drawContent()
         return@drawWithContent
     }
-    // Where the picture will end. Anything above is the picture itself, which
-    // would show as a second one round the copy.
-    val foot = size.width / COVER_ASPECT
     val below = max(whole, PlayerMorph.ground())
+    if (below <= 0f) return@drawWithContent
+    // Where the picture will end, and from where on the copy gives way to this.
+    val foot = size.width / COVER_ASPECT
+    val from = foot * (1f - FOOT_FADE)
     withGround {
-        this@drawWithContent.drawContent()
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(Color.Black.copy(alpha = whole), Color.Black.copy(alpha = below)),
-                startY = foot * (1f - FOOT_FADE),
-                endY = foot,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
+        // All of it masked only where it is see-through all the way down.
+        val masked = if (whole > 0f) size.height else if (below < 1f) size.height else foot + 2f
+        val top = if (whole > 0f) 0f else from
+        apart(Rect(0f, top, size.width, masked)) {
+            clipRect(top = top, bottom = masked) { this@drawWithContent.drawContent() }
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = whole), Color.Black.copy(alpha = below)),
+                    startY = from,
+                    endY = foot,
+                ),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, masked - top),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (masked < size.height) clipRect(top = foot) { this@drawWithContent.drawContent() }
+    }
+}
+
+/**
+ * Draws [block] into a buffer of its own, as large as [bounds] and no larger,
+ * for what is masked in it to be masked by itself. A layer would have one of
+ * the window's size for it.
+ */
+internal inline fun DrawScope.apart(bounds: Rect, block: DrawScope.() -> Unit) {
+    val canvas = drawContext.canvas
+    canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
+    try {
+        block()
+    } finally {
+        canvas.restore()
     }
 }
 
@@ -515,6 +578,29 @@ internal fun DrawScope.drawRunOut() {
 internal fun eased(t: Float): Float {
     val x = t.coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
+}
+
+/**
+ * Draws the page only where the player lying over it leaves it to be seen, in
+ * up to four pieces round it. The page is one layer by then and stands still,
+ * so a piece is that layer once more, cut to where it shows.
+ */
+internal fun Modifier.drawUncovered(): Modifier = drawWithContent {
+    val covered = PlayerMorph.covered(size, this)
+    if (covered == null) {
+        drawContent()
+        return@drawWithContent
+    }
+    clipRect(bottom = covered.top) { this@drawWithContent.drawContent() }
+    if (covered.left > 0f) {
+        clipRect(top = covered.top, right = covered.left, bottom = covered.bottom) { this@drawWithContent.drawContent() }
+    }
+    if (covered.right < size.width) {
+        clipRect(left = covered.right, top = covered.top, bottom = covered.bottom) { this@drawWithContent.drawContent() }
+    }
+    if (covered.bottom < size.height) {
+        clipRect(top = covered.bottom) { this@drawWithContent.drawContent() }
+    }
 }
 
 internal fun Modifier.morphPill(): Modifier = onGloballyPositioned {
@@ -607,19 +693,6 @@ internal fun FlyingCover(
     val softSleeve = rememberSoft(sleeveUrl)
     val softPicture = rememberSoft(pictureUrl)
     val soft = softPicture ?: softSleeve
-    // Goes under what is already drawn, which is the cover.
-    val beyond = remember(soft) {
-        soft?.let {
-            Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                shader = BitmapShader(
-                    it.asAndroidBitmap(),
-                    android.graphics.Shader.TileMode.CLAMP,
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
-            }
-        }
-    }
     // The large print, as the player itself is about to ask for it.
     val picture = rememberPicture(pictureUrl?.let(::spotifyLargeUrl), fallback = pictureUrl)
 
@@ -653,7 +726,9 @@ internal fun FlyingCover(
                 // Asked while drawing: the first frame of the way shut has to
                 // have it, before anything has had a chance to recompose.
                 alpha = if (PlayerMorph.progress() >= 0.999f) presence else 1f
-                compositingStrategy = CompositingStrategy.Offscreen
+                // Faint only at rest, on its way out, and with nothing in it
+                // that is not the same picture.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
     ) {
         val pill = PlayerMorph.pill ?: return@Canvas
@@ -681,79 +756,55 @@ internal fun FlyingCover(
             bottomRight = open,
             bottomLeft = open,
         )
-        clipPath(Path().apply { addRoundRect(outline) }) {
-            drawCropped(front, rect, zoom = 1f, alpha = 1f)
-            if (picture != null && picture !== front) {
-                // Changed over while still small, where two pictures lying on
-                // each other cannot be told apart.
-                drawCropped(picture, rect, zoom = lerp(1f, pictureZoom, c), alpha = eased(c / 0.3f))
-            }
-        }
-        if (soft != null && beyond != null) {
-            drawBeside(soft, beyond, rect, PlayerMorph.beside())
+        val beside = PlayerMorph.beside()
+        // What it gives way to on the right, under it and as tall as it is.
+        val side = if (soft != null && beside > 0f && rect.right < size.width) {
+            rect.width * SIDE_FADE
+        } else {
+            0f
         }
         // The foot gives way as it does where it is going, coming on with the
-        // size: a small cover with a soft bottom edge only looks broken. What
-        // runs on beside it goes with it, into the ground below.
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to Color.Black,
-                1f - FOOT_FADE to Color.Black,
-                // Right out where the ground lies under it: what was left of the
-                // cover stopped in a line across it.
-                1f to Color.Black.copy(alpha = (1f - c) * (1f - PlayerMorph.beside())),
-                startY = rect.top,
-                endY = rect.bottom,
-            ),
-            blendMode = BlendMode.DstIn,
+        // size: a small cover with a soft bottom edge only looks broken. Right
+        // out where the ground lies under it: what was left of the cover stopped
+        // in a line across it.
+        val foot = LinearGradientShader(
+            from = Offset(0f, rect.bottom - rect.height * FOOT_FADE),
+            to = Offset(0f, rect.bottom),
+            colors = listOf(Color.Black, Color.Black.copy(alpha = (1f - c) * (1f - beside))),
         )
-    }
-}
-
-/**
- * The cover carried on to the right while it is narrower than the window: a
- * blurred copy lying exactly under it, its outermost pixels run on. Without it
- * the ground stood right against the cover, which paused is far darker than it.
- *
- * Only as tall as the cover: below it is the ground itself, which stays.
- * Beside it is nothing once the copy has arrived, so this never has to match
- * anything but the cover it comes from.
- */
-private fun DrawScope.drawBeside(
-    soft: ImageBitmap,
-    paint: Paint,
-    rect: Rect,
-    strength: Float,
-) {
-    if (strength <= 0f || rect.right >= size.width) return
-    val scale = max(rect.width / soft.width, rect.height / soft.height)
-    paint.shader.setLocalMatrix(
-        Matrix().apply {
-            setScale(scale, scale)
-            postTranslate(
-                rect.center.x - soft.width * scale / 2f,
-                rect.center.y - soft.height * scale / 2f,
+        if (side > 0f) {
+            drawMasked(
+                image = soft!!,
+                rect = rect,
+                zoom = 1f,
+                alpha = beside,
+                mask = foot,
+                topLeft = Offset(rect.right - side, rect.top),
+                size = Size(size.width - rect.right + side, rect.height),
             )
-        },
-    )
-    // The cover's own edge gives way into it, so there is no line between.
-    val band = rect.width * SIDE_FADE
-    val give = strength * ((size.width - rect.right) / band).coerceIn(0f, 1f)
-    drawRect(
-        brush = Brush.horizontalGradient(
-            listOf(Color.Black, Color.Black.copy(alpha = 1f - give)),
-            startX = rect.right - band,
-            endX = rect.right,
-        ),
-        topLeft = Offset(rect.right - band, rect.top),
-        // Past the edge: its last pixel is only partly the cover's, and left
-        // out of this it stayed behind as a line.
-        size = Size(band + 2f, rect.height),
-        blendMode = BlendMode.DstIn,
-    )
-    paint.alpha = (strength * 255f).roundToInt()
-    drawIntoCanvas {
-        it.nativeCanvas.drawRect(rect.right - band, rect.top, size.width, rect.bottom, paint)
+        }
+        val mask = if (side <= 0f) {
+            foot
+        } else {
+            // The cover's own edge gives way into it, so there is no line between.
+            val give = beside * ((size.width - rect.right) / side).coerceIn(0f, 1f)
+            ComposeShader(
+                foot,
+                LinearGradientShader(
+                    from = Offset(rect.right - side, 0f),
+                    to = Offset(rect.right, 0f),
+                    colors = listOf(Color.Black, Color.Black.copy(alpha = 1f - give)),
+                ),
+                PorterDuff.Mode.DST_IN,
+            )
+        }
+        clipPath(Path().apply { addRoundRect(outline) }) {
+            // Changed over while still small, where two pictures lying on each
+            // other cannot be told apart.
+            val over = if (picture != null && picture !== front) eased(c / 0.3f) else 0f
+            if (over < 1f) drawMasked(front, rect, zoom = 1f, alpha = 1f, mask = mask)
+            if (over > 0f) drawMasked(picture!!, rect, zoom = lerp(1f, pictureZoom, c), alpha = over, mask = mask)
+        }
     }
 }
 
@@ -782,19 +833,40 @@ private fun rememberSoft(url: String?): ImageBitmap? {
     return soft
 }
 
-/** Centre-cropped into [rect], then enlarged from its top, as the player does. */
-private fun DrawScope.drawCropped(image: ImageBitmap, rect: Rect, zoom: Float, alpha: Float) {
+/**
+ * [image] centre-cropped into [rect], then enlarged from its top, as the player
+ * does, and as far as [mask] has any left of it. Both in the one paint: masked
+ * afterwards, the picture needed a buffer of its own first.
+ */
+private fun DrawScope.drawMasked(
+    image: ImageBitmap,
+    rect: Rect,
+    zoom: Float,
+    alpha: Float,
+    mask: android.graphics.Shader,
+    topLeft: Offset = rect.topLeft,
+    size: Size = rect.size,
+) {
     val scale = max(rect.width / image.width, rect.height / image.height) * zoom
-    val width = image.width * scale
-    val height = image.height * scale
-    val left = rect.center.x - width / 2f
-    val top = if (zoom > 1f) rect.top else rect.center.y - height / 2f
-    drawImage(
-        image = image,
-        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-        dstSize = IntSize(width.roundToInt(), height.roundToInt()),
-        alpha = alpha,
+    val left = rect.center.x - image.width * scale / 2f
+    val top = if (zoom > 1f) rect.top else rect.center.y - image.height * scale / 2f
+    val picture = BitmapShader(
+        image.asAndroidBitmap(),
+        android.graphics.Shader.TileMode.CLAMP,
+        android.graphics.Shader.TileMode.CLAMP,
     )
+    picture.setLocalMatrix(
+        Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(left, top)
+        },
+    )
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    paint.shader = ComposeShader(picture, mask, PorterDuff.Mode.DST_IN)
+    paint.alpha = (alpha * 255f).roundToInt()
+    drawIntoCanvas {
+        it.nativeCanvas.drawRect(topLeft.x, topLeft.y, topLeft.x + size.width, topLeft.y + size.height, paint)
+    }
 }
 
 /**
@@ -855,7 +927,7 @@ private const val LANDING_MS = 200
 /** The shape the player shows its picture at; see PlayerScreen's DETAIL_ASPECT. */
 internal const val COVER_ASPECT = 3f / 4f
 
-private const val FOOT_FADE = 0.18f
+private const val FOOT_FADE = dev.lelonio.square.ui.components.SLOT_FADE
 
 private const val PICTURE_PX = 1080
 private const val PICTURES_KEPT = 4
