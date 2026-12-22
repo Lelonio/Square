@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.rememberCoroutineScope
@@ -224,6 +225,9 @@ private const val DETAIL_ASPECT = 3f / 4f
  * ramp has a corner at each end, and a corner across a moving picture is a band.
  */
 private val CLIP_FOOT_EDGE = 72.dp
+
+/** How long after its first frame a clip has faded in, crossfade and all. */
+private const val CLIP_WHOLE_AFTER_MS = 600L
 
 /** How dark a Canvas is at the foot of the screen, under the controls. */
 private const val CLIP_FOOT_SHADE = 0.62f
@@ -962,12 +966,23 @@ fun PlayerScreen(
             val coming = rememberUpdatedState(
                 !coverPending && !djSpeaking && (coverHeroUrl ?: coverSquareUrl ?: state.artworkUrl) != null,
             )
+            // A clip covers it just as well, once it has faded in.
+            val clipUp = canvas?.url.takeIf { canvas?.isVideo == true && canvasReady && clipAllowed }
+            val clipOn = rememberUpdatedState(clipUp)
+            val clipWhole = remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(clipUp) {
+                clipWhole.value = null
+                if (clipUp == null) return@LaunchedEffect
+                kotlinx.coroutines.delay(CLIP_WHOLE_AFTER_MS)
+                clipWhole.value = clipUp
+            }
             DisposableEffect(Unit) {
                 val hides = {
                     // On the way there is a plain ground under it, one colour,
                     // for as long as it takes to come on.
-                    (coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) &&
-                        coverFade >= 1f &&
+                    ((coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) && coverFade >= 1f ||
+                        clipOn.value != null && clipWhole.value == clipOn.value &&
+                        PlayerMorph.progress() >= 0.999f) &&
                         coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
                 }
                 val comes = { coming.value && coverFade >= 1f }
@@ -1302,7 +1317,14 @@ fun PlayerScreen(
                                     y.coerceIn(0f, 1f) to Color.Black.copy(alpha = CLIP_FOOT_SHADE * 0.8f * eased * shown)
                                 }
                             }
-                            drawRect(Brush.verticalGradient(*stops))
+                            // Only where there is any: above it the shade was
+                            // worked out for the rest of the screen as well.
+                            val top = from.coerceIn(0f, size.height)
+                            drawRect(
+                                Brush.verticalGradient(*stops, startY = 0f, endY = size.height),
+                                topLeft = Offset(0f, top),
+                                size = Size(size.width, size.height - top),
+                            )
                         },
                 )
             }
