@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun FreezeBackdrop(backdrop: LayerBackdrop, key: Any?, progress: () -> Float, name: String = "") {
     if (!DeviceTier.midRange) return
+    // Nothing to spare where every pane reads the one picture: there is no
+    // effect of its own to be made again, and reading the page back costs.
+    if (dev.lelonio.square.ui.glass.backdrop.SharedCaptures.availableTo(androidx.compose.ui.platform.LocalView.current)) return
     val currentKey = rememberUpdatedState(key)
     val kept = remember(backdrop) { arrayOfNulls<Any?>(2) } // [picture, its key]
     suspend fun take(): ImageBitmap? {
