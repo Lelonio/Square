@@ -162,10 +162,13 @@ fun GlassSurface(
             val density = LocalDensity.current
             Box(
                 modifier.onGloballyPositioned {
-                    member.coordinates = it
-                    member.cornerRadiusPx = cornerShape.topStart.toPx(
-                        androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
-                        density,
+                    member.placed(
+                        at = it,
+                        within = group.surface,
+                        cornerRadius = cornerShape.topStart.toPx(
+                            androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                            density,
+                        ),
                     )
                 },
             ) {
