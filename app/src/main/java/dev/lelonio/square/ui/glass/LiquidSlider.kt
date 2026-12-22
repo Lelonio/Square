@@ -88,6 +88,9 @@ fun LiquidSlider(
     // half the pane it sits in is what hangs the refraction shader.
     thumbRestScale: Float = 1f,
     thumbPressedScale: Float = 1.5f,
+    // LOCAL CHANGE: false puts the thumb where the value is however far that
+    // is, for a value caught up with before anybody has seen it.
+    springs: () -> Boolean = { true },
 ) {
 
     val trackBackdrop = rememberLayerBackdrop()
@@ -114,6 +117,7 @@ fun LiquidSlider(
         // given: a progress bar whose song turned into its video kept drawing
         // the thumb against the song's length, well past where the video was.
         val latestValue by rememberUpdatedState(value)
+        val latestSprings by rememberUpdatedState(springs)
         val animationScope = rememberCoroutineScope()
         var didDrag by remember { mutableStateOf(false) }
         val dampedDragAnimation = remember(animationScope) {
@@ -151,7 +155,9 @@ fun LiquidSlider(
                         // song) still springs. See snapValue.
                         val span = valueRange.endInclusive - valueRange.start
                         val step = kotlin.math.abs(value - dampedDragAnimation.targetValue)
-                        if (dampedDragAnimation.pressProgress <= 0f && step <= span * 0.02f) {
+                        if (dampedDragAnimation.pressProgress <= 0f &&
+                            (step <= span * 0.02f || !latestSprings())
+                        ) {
                             dampedDragAnimation.snapValue(value)
                         } else {
                             dampedDragAnimation.updateValue(value)

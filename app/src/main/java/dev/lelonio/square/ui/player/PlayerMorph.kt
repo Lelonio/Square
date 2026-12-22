@@ -180,6 +180,12 @@ internal object PlayerMorph {
     /** The [NowPlayingSheet]'s progress, 0 closed to 1 open. */
     var progress by mutableStateOf<() -> Float>({ 0f })
 
+    /** Whether any of the player is to be seen: shut, it stays made. */
+    fun open(): Boolean = progress() > 0.001f
+
+    /** Whether it is open altogether, and not on its way. */
+    fun arrivedWhole(): Boolean = progress() >= 0.999f
+
     /**
      * How far the copy of the cover has got to where the player shows it: as
      * far as the player itself, so that the two are one movement.

@@ -747,6 +747,15 @@ fun SquareApp(
     val localPosition = rememberPositionMs(player, local.isPlaying)
     val remotePosition = rememberRemotePositionMs(remote)
     val positionMs = if (remote != null) remotePosition else localPosition
+    // What the player is given: nothing new while it is shut, for four times a
+    // second it drew its bar and its clock where nobody sees them.
+    val playerPositionMs = remember(positionMs) {
+        var last = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { positionMs.value }
+        derivedStateOf {
+            if (dev.lelonio.square.ui.player.PlayerMorph.open()) last = positionMs.value
+            last
+        }
+    }
     val queueSource = rememberQueue(player)
     val videoOn by YouTubeVideoMode.enabled.collectAsStateWithLifecycle()
     val videoUnavailable by YouTubeVideoMode.unavailable.collectAsStateWithLifecycle()
@@ -3824,7 +3833,7 @@ fun SquareApp(
                                             Unit
                                         }
                                     },
-                                positionMs = positionMs,
+                                positionMs = playerPositionMs,
                                 videoFileId = videoFileId,
                                 videoMode = spotifyVideoOn,
                                 onToggleVideo = {

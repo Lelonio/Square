@@ -3,9 +3,11 @@ package dev.lelonio.square.ui.player
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import dev.lelonio.square.ui.glass.LocalGlassFrozen
+import android.content.res.Configuration
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
@@ -99,39 +101,43 @@ fun NowPlayingSheet(
     // happens when the answer *changes*, not when the number does.
     val expandedVisible by remember { derivedStateOf { progress.value > 0.001f } }
 
-    // Kept made while shut, on a phone where making the whole player on
-    // the first frame of its opening held that frame for a fifth of a
-    // second: the touch seemed not to have been heard. Shut, its layer is
-    // at nothing and not drawn at all.
-    //
+    // Kept made while shut, once it has been: every opening after that only
+    // moves it. On a mid-range phone, where making the whole player held the
+    // first frame of its opening for a fifth of a second and the touch seemed
+    // not to have been heard, it is made before anyone opens it. Shut, its
+    // layer is at nothing and not drawn at all, and nothing in it carries on;
+    // see PlayerScreen. Not on its side, where the lyrics are on the page
+    // itself.
+    var made by remember { mutableStateOf(false) }
     // Not as the app opens, though, with everything else to make: made
     // once the app is left alone for a moment, since making it holds a
     // few frames wherever it falls. Opened before that, it is made then,
     // as on any other phone.
-    var warmed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.withFrameNanos { }
-        kotlinx.coroutines.delay(PLAYER_WARM_AFTER_MS)
-        dev.lelonio.square.ui.perf.LastTouch.awaitQuiet(PLAYER_WARM_QUIET_MS)
-        androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }.first { !it }
-        warmed = true
+    if (dev.lelonio.square.ui.perf.DeviceTier.midRange) {
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.withFrameNanos { }
+            kotlinx.coroutines.delay(PLAYER_WARM_AFTER_MS)
+            dev.lelonio.square.ui.perf.LastTouch.awaitQuiet(PLAYER_WARM_QUIET_MS)
+            androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }.first { !it }
+            made = true
+        }
     }
-    val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-        dev.lelonio.square.ui.perf.FrameRate.keepPlayer && warmed
+    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val keep = made && upright && dev.lelonio.square.ui.perf.FrameRate.keepPlayer
     // Elsewhere it goes a moment after it has shut, and not in the frame it
     // does: taking all of it apart is more than a frame's work, and it was
     // done in the last one of the movement.
     var lingers by remember { mutableStateOf(false) }
     LaunchedEffect(expandedVisible) {
+        if (expandedVisible) made = true
         if (!expandedVisible) kotlinx.coroutines.delay(LINGER_MS)
         lingers = expandedVisible
     }
 
-    // True only at the two ends of the travel; see LocalGlassEnabled. Shut,
-    // only where it is kept: one about to be taken away starts nothing again.
-    val settled by remember(keep) {
-        derivedStateOf { progress.value >= AT_REST || (keep && progress.value <= 0.001f) }
-    }
+    // True only once it is open; see LocalGlassEnabled. Not while it is shut
+    // either: a clip would start again where nobody sees it, and the first
+    // frame of the next opening had to take it all back.
+    val settled by remember { derivedStateOf { progress.value >= AT_REST } }
     // The same, asked while a frame is drawn: every pane on the player holds
     // its capture for the length of the travel; see LocalGlassHeldWhileMoving.
     val travelling: () -> Boolean = remember(progress) {
@@ -314,8 +320,8 @@ fun NowPlayingSheet(
 /** From here on the player counts as open, swinging about or not. */
 private const val AT_REST = 0.985f
 
-/** How long the player stays made after it has shut. */
-private const val LINGER_MS = 250L
+/** How long the player is left as it was after it has shut. */
+internal const val LINGER_MS = 250L
 
 /** Too faint to be seen, and enough to be drawn. */
 private const val HARDLY = 0.004f

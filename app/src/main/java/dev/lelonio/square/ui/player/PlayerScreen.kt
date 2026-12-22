@@ -596,6 +596,11 @@ fun PlayerScreen(
         }.collectLatest { open ->
             if (open == false) {
                 clipAllowed = false
+                // And no panel: it opens on the song, and lyrics left open
+                // would run on out of sight. A moment later, for the pill
+                // swings a little as it lands.
+                kotlinx.coroutines.delay(LINGER_MS)
+                panel = PlayerPanel.NONE
             } else if (open == true) {
                 // A moment after landing, so the last frame of the opening does
                 // not wait on the decoder and its surface being set up.
@@ -876,7 +881,7 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djShown",
             )
-            val djShownOn by remember { derivedStateOf { djShown > 0f } }
+            val djShownOn by remember { derivedStateOf { djShown > 0f && PlayerMorph.open() } }
             if (djShownOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djShown })
             }
@@ -1108,7 +1113,8 @@ fun PlayerScreen(
                                 )
                             },
                     ) {
-                        CoverAura(colors = auraColors, playing = state.isPlaying)
+                        val open by remember { derivedStateOf { PlayerMorph.open() } }
+                        if (open) CoverAura(colors = auraColors, playing = state.isPlaying)
                     }
                 }
                 }
@@ -1312,7 +1318,7 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djOver",
             )
-            val djOverOn by remember { derivedStateOf { djOver > 0f } }
+            val djOverOn by remember { derivedStateOf { djOver > 0f && PlayerMorph.open() } }
             if (djOverOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
@@ -3057,6 +3063,8 @@ internal fun Controls(
             // Ringed while a playlist plays as a Spotify Mix, as the official
             // player's button is; see Mixes.playing.
             val mixPlaying by dev.lelonio.square.playback.Mixes.playing.collectAsStateWithLifecycle()
+            // Neither light nor ring turns while the player is shut.
+            val open by remember { derivedStateOf { PlayerMorph.open() } }
             Box {
             RoundGlassButton(backdrop = backdrop, size = 76.dp, onClick = onTogglePlay) {
                 // A ring around the icon while the track is still being fetched.
@@ -3070,8 +3078,8 @@ internal fun Controls(
                 // ring belongs *around* the icon rather than beside it.
                 Box(contentAlignment = Alignment.Center) {
                     // A Mix playing: light moving inside the glass, with the music.
-                    if (mixPlaying) MixAurora(Modifier.size(76.dp))
-                    if (state.isBuffering) {
+                    if (mixPlaying && open) MixAurora(Modifier.size(76.dp))
+                    if (state.isBuffering && open) {
                         CircularProgressIndicator(
                             color = LocalContentColor.current.copy(alpha = 0.5f),
                             strokeWidth = 2.dp,
