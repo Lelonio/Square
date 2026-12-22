@@ -18,6 +18,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import dev.lelonio.square.ui.glass.backdrop.drawTouch
 import dev.lelonio.square.ui.glass.backdrop.internal.recordLayer
 
 /**
@@ -104,13 +105,21 @@ private class LayerBackdropNode(
         // bump is what keeps the glass surfaces on their existing captures.
         if (frozen() && backdrop.hasRecording) {
             backdrop.onDraw(this@draw)
+            drawDamage()
             return
         }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
         drawLayer(backdrop.graphicsLayer)
+        drawDamage()
         // Notify sampling glass surfaces that the source pixels changed, so they
         // re-record their own layers. When the source is static they skip it.
         backdrop.contentRecorded()
+    }
+
+    private fun ContentDrawScope.drawDamage() {
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val damage = backdrop.damage ?: android.graphics.RenderNode("BackdropDamage").also { backdrop.damage = it }
+        drawTouch(damage, size.width.toInt(), size.height.toInt())
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {

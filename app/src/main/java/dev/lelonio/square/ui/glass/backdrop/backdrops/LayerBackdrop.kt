@@ -51,6 +51,21 @@ class LayerBackdrop internal constructor(
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
+    override val captureSources: List<LayerBackdrop> = listOf(this)
+
+    /**
+     * Whether what is recorded stands still for now, whatever moves over it.
+     * Read as a frame is made: one picture of it then does for all of them.
+     */
+    var standsStill: () -> Boolean = { false }
+
+    /** Drawn over the page on the screen; see [dev.lelonio.square.ui.glass.backdrop.touch]. */
+    internal var damage: android.graphics.RenderNode? = null
+
+    internal fun touch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) damage?.let { dev.lelonio.square.ui.glass.backdrop.touch(it) }
+    }
+
     /**
      * Monotonic counter bumped by [LayerBackdropModifier]'s node each time this
      * backdrop's content is re-recorded. Glass surfaces read it during their draw

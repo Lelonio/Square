@@ -102,6 +102,72 @@ internal object LiquidGlassShader {
             )
     }
 
+    /**
+     * [SOURCE_SINGLE] over a SharedCapture: the page, small and blurred already,
+     * in a buffer the pane finds itself in by uPageMap. The buffer is read
+     * smoothed, so what took four taps takes one, and the frost's cloud is a
+     * picture of its own in it rather than every other row of one.
+     */
+    val SOURCE_SHARED: String by lazy { shared(SOURCE_SINGLE) }
+
+    /** [SOURCE_SINGLE_ONE] over a SharedCapture; see [SOURCE_SHARED]. */
+    val SOURCE_SHARED_ONE: String by lazy {
+        // One outline has its normal in closed form, so the four taps round
+        // the pixel that measure it are not needed.
+        replaceBetween(
+            shared(SOURCE_SINGLE_ONE),
+            "        float sdPX = sceneSDF(",
+            "        // In a group the blend's necks flatten the field",
+            """        float3 outline = grad0(fragCoord);
+        gdx = outline.y;
+        gdy = outline.z;
+        gradMag = 1.0;
+""",
+        )
+    }
+
+    private fun shared(single: String): String {
+        val read = single
+            .replace("uniform shader content;", SHARED_PAGE)
+            .replace("float4(content.eval(p)); }", "pageAt(p); }")
+        val smooth = replaceBetween(
+            read,
+            "float4 textureBilinear(float2 uv, float2 size, float2 invSize) {",
+            "// Nearest texel at pixel [p] (whole pixels) as straight RGB.",
+            "float4 textureBilinear(float2 uv, float2 size, float2 invSize) { return pageAt(uv * size); }\n",
+        )
+        return replaceBetween(
+            smooth,
+            "    float2 qb = floor(q);",
+            "    float k = uFrost.y;",
+            SHARED_FROST,
+        )
+    }
+
+    private const val SHARED_PAGE = """uniform shader content;
+// The pane's pixels to the picture's: scale, then offset.
+uniform float4 uPageMap;
+// The picture's own part of the buffer, half a pixel in.
+uniform float4 uPageClip;
+// How far below it the frost's cloud is.
+uniform float uCloudTop;
+float4 pageAt(float2 p) {
+    return float4(content.eval(clamp(p * uPageMap.xy + uPageMap.zw, uPageClip.xy, uPageClip.zw)));
+}
+float4 cloudAt(float2 p) {
+    return float4(content.eval(clamp(p * uPageMap.xy + uPageMap.zw, uPageClip.xy, uPageClip.zw) + float2(0.0, uCloudTop)));
+}
+"""
+
+    private const val SHARED_FROST = """    float4 c = cloudAt(q);
+    float3 cloud = c.a > 0.001 ? c.rgb / c.a : c.rgb;
+    if (uFrost.x >= 1.0) {
+        return cloud;
+    }
+    float4 g = pageAt(p);
+    float3 ghost = g.a > 0.001 ? g.rgb / g.a : g.rgb;
+"""
+
     /** Between [from] and [to], exclusive of [to], [with] in place. */
     private fun replaceBetween(text: String, from: String, to: String, with: String): String {
         val a = text.indexOf(from)

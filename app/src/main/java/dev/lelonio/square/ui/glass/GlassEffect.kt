@@ -817,7 +817,8 @@ fun Modifier.liquidGlass(
     ) {
         if (upstream) {
             {
-                if (upstreamBlurPx > 0f) blur(upstreamBlurPx)
+                val share = sharesCapture
+                if (upstreamBlurPx > 0f && !share) blur(upstreamBlurPx)
                 if (group != null) {
                     val frame = group()
                     liquidGlassMaterial(
@@ -827,10 +828,16 @@ fun Modifier.liquidGlass(
                         groupShapes = frame.shapes,
                         blendPx = frame.blendPx,
                         groupShadow = lightPage,
+                        sharedBlurPx = upstreamBlurPx,
                     )
                 } else {
                     val pressed = touch?.invoke()
-                    liquidGlassMaterial(upstreamSettings, pressed?.position, pressed?.intensity ?: 0f)
+                    liquidGlassMaterial(
+                        upstreamSettings,
+                        pressed?.position,
+                        pressed?.intensity ?: 0f,
+                        sharedBlurPx = upstreamBlurPx,
+                    )
                 }
                 // After the material, which sets a hold of its own.
                 if (eased) holdRefreshMillis = EASED_FRAME_MS

@@ -39,6 +39,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -404,8 +405,44 @@ private class DrawBackdropNode(
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
-        shape = shapeProvider.shape
-        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        if (sharing) {
+            // The shader has cut the glass out already, along the plain rounded
+            // rectangle this cuts what is drawn on it by. That one the renderer
+            // does as it draws, where the other outlines need a mask, and the
+            // pane a buffer to put it on.
+            shape = plainShape
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
+        } else {
+            shape = shapeProvider.shape
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        }
+    }
+
+    /** Whether the glass is drawn from a [SharedCapture]. */
+    private var sharing by mutableStateOf(false)
+
+    private val plainShape = object : Shape {
+        override fun createOutline(
+            size: androidx.compose.ui.geometry.Size,
+            layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+            density: androidx.compose.ui.unit.Density,
+        ): androidx.compose.ui.graphics.Outline {
+            val corners = shapeProvider.innerShape as? androidx.compose.foundation.shape.CornerBasedShape
+            val half = size.minDimension / 2f
+            fun corner(of: androidx.compose.foundation.shape.CornerSize?) = androidx.compose.ui.geometry.CornerRadius(
+                of?.toPx(size, density)?.coerceIn(0f, half) ?: half,
+            )
+            val ltr = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr
+            return androidx.compose.ui.graphics.Outline.Rounded(
+                androidx.compose.ui.geometry.RoundRect(
+                    Rect(Offset.Zero, size),
+                    topLeft = corner(if (ltr) corners?.topStart else corners?.topEnd),
+                    topRight = corner(if (ltr) corners?.topEnd else corners?.topStart),
+                    bottomRight = corner(if (ltr) corners?.bottomEnd else corners?.bottomStart),
+                    bottomLeft = corner(if (ltr) corners?.bottomStart else corners?.bottomEnd),
+                ),
+            )
+        }
     }
 
     private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
@@ -863,6 +900,42 @@ private class DrawBackdropNode(
         }
     }
 
+    private var captureReader: SharedCaptureReader? = null
+
+    private var layerReads: dev.lelonio.square.ui.glass.backdrop.internal.InverseLayerScope? = null
+
+    /** The glass straight onto the screen, over the picture every pane shares. */
+    @androidx.annotation.RequiresApi(34)
+    private fun DrawScope.drawShared(glass: SharedGlass) {
+        val shown = effectScope.backdropShown?.invoke() ?: 1f
+        if (shown < 1f) effectScope.backdropGround?.let { drawRect(it) }
+        val shader = glass.shader.asAndroidRuntimeShader()
+        val reader = captureReader ?: SharedCaptureReader().also { captureReader = it }
+        if (!glass.clear) {
+            // The scale a press puts on the surface is read here, so the page
+            // stays where it is while the surface grows over it.
+            layerBlock?.let { block ->
+                val reads = layerReads ?: dev.lelonio.square.ui.glass.backdrop.internal.InverseLayerScope().also { layerReads = it }
+                reads.reset()
+                reads.size = size
+                reads.density = density
+                reads.fontScale = fontScale
+                reads.block()
+            }
+            val sources = backdrop.captureSources ?: return
+            if (!reader.read(shader, sources, layoutCoordinates, glass.radius, glass.cloudRadius, glass.weight)) return
+        } else {
+            reader.leave()
+        }
+        shader.setFloatUniform("uOpacity", shown)
+        drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))
+        if (!glass.clear) drawTouch(reader.damage, size.width.toInt(), size.height.toInt())
+    }
+
+    private fun leaveCapture() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) captureReader?.leave()
+    }
+
     override fun MeasureScope.measure(
         measurable: Measurable,
         constraints: Constraints
@@ -879,7 +952,15 @@ private class DrawBackdropNode(
         }
 
         onDrawBehind?.invoke(this)
-        val contentRecorded = drawBackdropLayer()
+        sharedVersion
+        val shared = effectScope.shared
+        val contentRecorded = if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) {
+            drawShared(shared)
+            true
+        } else {
+            leaveCapture()
+            drawBackdropLayer()
+        }
         onDrawSurface?.invoke(this)
         drawContent()
         onDrawFront?.invoke(this)
@@ -888,7 +969,7 @@ private class DrawBackdropNode(
             if (surfaceDirty || contentRecorded) {
                 recordLayer(this@DrawBackdropNode, layer) {
                     onDrawBehind?.invoke(this)
-                    drawBackdropLayer()
+                    if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) drawShared(shared) else drawBackdropLayer()
                     onDrawSurface?.invoke(this)
                     onDrawFront?.invoke(this)
                 }
@@ -921,12 +1002,25 @@ private class DrawBackdropNode(
 
     private fun observeEffects() {
         observeReads { updateEffects() }
+        // A layer takes a new effect as it is. The shared glass is drawn with
+        // its values as they were then, so new ones have to be drawn.
+        if (sharing) sharedVersion++
     }
+
+    /**
+     * Counts the changes of the shared glass, read as it is drawn. Not
+     * invalidateDraw: that is for the layer round this node, and the pane is
+     * drawn in the one it puts its content on.
+     */
+    private var sharedVersion by androidx.compose.runtime.mutableIntStateOf(0)
 
     private fun updateEffects() {
         if (!isRenderEffectSupported()) return
 
+        effectScope.sharesCapture = backdropScale == 1f && loopBucket == null &&
+            backdrop.captureSources != null && SharedCaptures.availableTo(requireView())
         effectScope.apply(effects)
+        sharing = effectScope.shared != null
         graphicsLayer?.renderEffect = effectScope.renderEffect
         val newPadding = effectScope.padding
         if (newPadding != padding) {
@@ -954,6 +1048,7 @@ private class DrawBackdropNode(
             handoverLayer = null
         }
         clearLoopPool()
+        leaveCapture()
 
         effectScope.reset()
         layoutCoordinates = null
