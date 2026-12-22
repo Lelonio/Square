@@ -362,7 +362,7 @@ class SoloistPlayer(
         val voice = voice ?: return
         startedFile = uri
         tail?.cancel()
-        val skip = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs()?.toLong() ?: 0
+        val skip = skipFade()
         if (voice.uri != uri) voice.load(uri, wantPlay, position, contextUri)
         if (wantPlay && skip > 0 && state.playing && !SoloistAudio.hushed) {
             // The streamed song left behind, under it: Soloist lets go of it
@@ -510,6 +510,10 @@ class SoloistPlayer(
 
     /** The file come in over the end of the streamed song, Soloist still to go on to it; see [leadInto]. */
     private var lead: String? = null
+
+    /** The fade between songs skipped by hand, 0 for none. */
+    private fun skipFade(): Long =
+        (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs()?.toLong() ?: 0
     private var leadUntil = 0L
 
     /**
@@ -534,6 +538,11 @@ class SoloistPlayer(
 
     /** The dissolve called off: paused, sought or skipped in the middle of it, or another song came. */
     private fun dropLead() {
+        // The other way round: the file's end still under the streamed song.
+        if (tail?.isActive == true && voice?.uri == null) {
+            tail?.cancel()
+            fileOutput?.fadeOutThen(SHORT_FADE_MS) { main.post { if (voice?.uri == null) voice?.stop() } }
+        }
         lead ?: return
         android.util.Log.i("SoloistPlayer", "crossfade into a file called off")
         lead = null
@@ -635,6 +644,10 @@ class SoloistPlayer(
                     }
                 } else if (!command.heard && over >= OVERLAP_MIN_MS && turns.want) {
                     fadeOutUnderFile(over)
+                } else if (!command.heard && turns.want && !SoloistAudio.hushed && skipFade() > 0) {
+                    // Skipped by hand into a file: the streamed song goes as it
+                    // does into another, and was cut off.
+                    fadeOutUnderFile(minOf(skipFade(), FILE_SKIP_FADE_MS))
                 } else {
                     SoloistAudio.hush(!command.heard)
                 }
@@ -674,7 +687,7 @@ class SoloistPlayer(
     private fun endFile() {
         val voice = voice ?: return
         if (voice.uri == null) return
-        val skip = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs()?.toLong() ?: 0
+        val skip = skipFade()
         val ended = !voice.playing
         val fade = if (ended) crossfadeMs() else skip
         val out = fileOutput
@@ -691,15 +704,17 @@ class SoloistPlayer(
         tail = scope.launch {
             kotlinx.coroutines.withTimeoutOrNull(FILE_TAIL_MS) { SoloistAudio.sounding.first { it != before } }
             out.fadeOutThen(fade) { main.post { if (voice.uri == null) voice.stop() } }
+            // Going for as long as the fade is: what [dropLead] asks of it.
+            kotlinx.coroutines.delay(fade)
         }
     }
 
     /** What the file's voice says, on its output and on the badge. */
     private fun fileHeard() {
         val voice = voice ?: return
-        if (voice.playing != filePlaying) {
-            filePlaying = voice.playing
-            fileOutput?.setPlaybackActive(voice.playing)
+        if (voice.sounding != filePlaying) {
+            filePlaying = voice.sounding
+            fileOutput?.setPlaybackActive(filePlaying)
         }
         if (!voice.playing) return
         if (fileOutput?.isDiscarding() == true) fileOutput.finishTrackChange()

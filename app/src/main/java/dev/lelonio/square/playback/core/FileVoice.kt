@@ -48,6 +48,17 @@ class FileVoice(
     var playing = false
         private set
 
+    /** Its end has been announced and is still going out: over for the queue, not for the ear. */
+    private var ending = false
+
+    /**
+     * Whether anything of it is to be heard. Its output is kept open by this
+     * and not by [playing]: closed at the word that the song had ended, which
+     * comes a crossfade early, it cut the song there and there was nothing
+     * left to dissolve out of.
+     */
+    val sounding: Boolean get() = playing || ending
+
     /** Whether it was last told to play, and where Soloist has the song from. */
     private var wanted = false
     private var contextUri: String? = null
@@ -64,6 +75,7 @@ class FileVoice(
         this.contextUri = contextUri
         wanted = play
         playing = false
+        ending = false
         place(positionMs)
         val load = ++loads
         send("load", { if (load == loads) failed(uri) }) { engine.load(uri, play, positionMs, contextUri.orEmpty()) }
@@ -75,6 +87,7 @@ class FileVoice(
         this.contextUri = contextUri
         wanted = true
         playing = true
+        ending = false
         loads++
         place(positionMs)
     }
@@ -98,6 +111,7 @@ class FileVoice(
 
     fun stop() {
         leave()
+        ending = false
         send("stop") { engine.stop() }
     }
 
@@ -140,6 +154,7 @@ class FileVoice(
             }
             "position", "seeked", "position_correction" -> place(positionMs)
             "end_of_track" -> {
+                ending = playing
                 playing = false
                 heard(Turns.Event.FileEnded(about))
             }

@@ -49,6 +49,26 @@ class FileVoiceTest {
         assertEquals(listOf<Turns.Event>(Turns.Event.FileEnded("b")), said)
     }
 
+    /** Its end is said a crossfade early: its output shut then, there was no crossfade. */
+    @Test fun itIsHeardToItsEndAfterSayingItIsOver() {
+        voice.load("a", true, 0, null)
+        voice.onEngine("playing", "a", 0)
+        voice.onEngine("end_of_track", "a", 0)
+        assertFalse(voice.playing)
+        assertTrue(voice.sounding)
+        voice.leave()
+        assertTrue(voice.sounding)
+        voice.stop()
+        assertFalse(voice.sounding)
+    }
+
+    @Test fun pausedItIsNotHeard() {
+        voice.load("a", true, 0, null)
+        voice.onEngine("playing", "a", 0)
+        voice.onEngine("paused", "a", 10)
+        assertFalse(voice.sounding)
+    }
+
     /** The network gone and back in the middle of a song: another was loaded in its place. */
     @Test fun aRebuiltEngineGoesOnWithTheSongFromWhereItWas() {
         voice.load("a", true, 0, "list")
