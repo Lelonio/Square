@@ -16,6 +16,8 @@ class FileVoice(
     private val main: Handler,
     private val heard: (Turns.Event) -> Unit,
     private val changed: () -> Unit,
+    /** How fast the song goes: its place between two words of the engine's. */
+    private val rate: () -> Float = { 1f },
     private val engine: Engine = Native,
 ) {
     /** What the voice needs of the engine; [Native] is librespot. */
@@ -62,6 +64,13 @@ class FileVoice(
     fun play() = send("play") { engine.play() }
     fun pause() = send("pause") { engine.pause() }
 
+    /** The song is over for everyone but the ear: its last seconds go on until [stop]. */
+    fun leave() {
+        uri = null
+        playing = false
+        loads++
+    }
+
     fun stop() {
         uri = null
         playing = false
@@ -75,7 +84,7 @@ class FileVoice(
     }
 
     /** Where the song is now. */
-    fun position(now: Long): Long = if (playing) positionMs + (now - positionAt).coerceAtLeast(0) else positionMs
+    fun position(now: Long): Long = if (playing) positionMs + ((now - positionAt).coerceAtLeast(0) * rate()).toLong() else positionMs
 
     /** The engine's word, from its own thread. */
     fun onEngine(type: String, about: String, positionMs: Long) {
@@ -100,6 +109,18 @@ class FileVoice(
             }
             changed()
         }
+    }
+
+    companion object {
+        /** What the engine says about playing, all of it this voice's while there is one. */
+        val WORDS = setOf(
+            "playing", "paused", "position", "seeked", "position_correction",
+            "end_of_track", "unavailable", "loading", "stopped", "progress",
+        )
+
+        /** The voice in use: the engine has one listener, and it passes these on. */
+        @Volatile
+        var current: FileVoice? = null
     }
 
     private fun failed(about: String) {

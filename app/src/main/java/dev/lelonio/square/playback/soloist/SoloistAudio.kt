@@ -212,6 +212,26 @@ object SoloistAudio {
         pauseNow()
     }
 
+    /**
+     * Soloist waiting on a song played from its file: nothing it sends is
+     * heard, whatever it says of flushes and resumes, until it is let again.
+     */
+    @Volatile
+    var hushed = false
+        private set
+
+    fun hush(on: Boolean) {
+        if (hushed == on) return
+        if (on) {
+            hushed = true
+            pauseNow()
+        } else {
+            hushed = false
+            awaitingSound = true
+            if (SoloistEngine.state.value.playing) resumeNow()
+        }
+    }
+
     fun pauseNow() {
         val generation = synchronized(gate) {
             if (stopped) return
@@ -241,6 +261,7 @@ object SoloistAudio {
      * under way is waited for, and that at most the fade it is in.
      */
     fun resumeNow() {
+        if (hushed) return
         val start = synchronized(gate) {
             if (!stopped) return
             stopped = false
@@ -402,7 +423,7 @@ object SoloistAudio {
                 'A' -> {
                     // Let go of for another player: thrown away, not queued
                     // in the stopped output to be heard when it starts again.
-                    if (letGo) {
+                    if (letGo || hushed) {
                         input.skipBytes(length)
                         continue
                     }

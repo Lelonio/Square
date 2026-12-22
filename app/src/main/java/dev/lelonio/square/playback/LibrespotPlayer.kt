@@ -1773,6 +1773,14 @@ class LibrespotPlayer(
             }
             return
         }
+        // One song of Soloist's queue played from its file: that voice's to
+        // hear about, not this player's, which is behind and has no part in it.
+        dev.lelonio.square.playback.core.FileVoice.current?.let { voice ->
+            if (type in dev.lelonio.square.playback.core.FileVoice.WORDS) {
+                voice.onEngine(type, uri, positionMs)
+                return
+            }
+        }
         handler.post { applyEvent(type, uri, positionMs) }
     }
 

@@ -57,6 +57,11 @@ class SquareApplication : Application(), ImageLoaderFactory {
                                 android.util.Log.i("SquareProbe", "$body: ${said.exceptionOrNull()?.message ?: "sent"}")
                             }
                         }
+                        // From the app's next start; see PlaybackService.oneQueue.
+                        if (intent.hasExtra("onequeue")) {
+                            getSharedPreferences("soloist", MODE_PRIVATE).edit()
+                                .putBoolean("one_queue", intent.getBooleanExtra("onequeue", false)).apply()
+                        }
                         intent.getStringExtra("locals")?.let { context ->
                             kotlin.concurrent.thread {
                                 val uris = runCatching {

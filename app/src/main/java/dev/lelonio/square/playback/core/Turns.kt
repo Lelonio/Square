@@ -81,8 +81,16 @@ object Turns {
                     if (state.want) listOf(Command.SoloistPlay) else emptyList(),
             )
         }
-        Event.Play -> Step(state.copy(want = true), listOf(if (state.file) Command.FilePlay else Command.SoloistPlay))
-        Event.Pause -> Step(state.copy(want = false), listOf(if (state.file) Command.FilePause else Command.SoloistPause))
+        // Between two songs there is nothing to play or pause yet: what is
+        // wanted is told to the next one as it comes.
+        Event.Play -> Step(
+            state.copy(want = true),
+            if (state.moving) emptyList() else listOf(if (state.file) Command.FilePlay else Command.SoloistPlay),
+        )
+        Event.Pause -> Step(
+            state.copy(want = false),
+            if (state.moving) emptyList() else listOf(if (state.file) Command.FilePause else Command.SoloistPause),
+        )
         // Soloist starts the song it skips to, paused before or not, as
         // Spotify's app does: a skip is a play.
         Event.Next -> skip(state, Command.SoloistNext)
@@ -122,16 +130,23 @@ object Turns {
             return Step(
                 next,
                 listOf(Command.FileStop, Command.SoloistHeard(true)) +
-                    if (want && !said.playing) listOf(Command.SoloistPlay) else emptyList(),
+                    when {
+                        // It starts by itself after a skip, once loaded.
+                        !want -> listOf(Command.SoloistPause)
+                        !said.playing -> listOf(Command.SoloistPlay)
+                        else -> emptyList()
+                    },
             )
         }
         // The same song. Streamed, its play and pause are the listener's, from
         // whatever device.
         if (!state.file) return Step(state.copy(want = said.playing))
+        // On its way to the next song: it says it plays before it says what.
+        if (state.moving) return Step(state)
         if (!said.playing) return Step(state.copy(held = true))
         // Soloist playing on a file's song: still starting when it was told to
         // wait, or, once it was waiting, a play pressed on another device.
-        return if (state.held && !state.moving) {
+        return if (state.held) {
             Step(state.copy(held = false, want = true), listOf(Command.SoloistPause, Command.FilePlay))
         } else {
             Step(state, listOf(Command.SoloistPause))

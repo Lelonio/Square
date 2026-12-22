@@ -212,7 +212,7 @@ class PlaybackService : MediaLibraryService() {
         if (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:") &&
             !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(next)
         ) return
-        val target = if (downloadedHere(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
+        val target = if (handedOver(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
         if (target == playerKind) return
         val duration = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: return
         val cross = dev.lelonio.square.data.CrossfadeStore(this).durationMs().toLong()
@@ -567,7 +567,7 @@ class PlaybackService : MediaLibraryService() {
                 } else if (!offline && leftSoloistOffline) {
                     leftSoloistOffline = false
                     if (soloistWanted() && playerKind == PlayerKind.SPOTIFY &&
-                        !downloadedHere(player.currentMediaItem?.mediaId)
+                        !handedOver(player.currentMediaItem?.mediaId)
                     ) {
                         android.util.Log.i(TAG, "online again: the queue goes back to Soloist")
                         swapPlayer(PlayerKind.SOLOIST, restore = true)
@@ -1040,7 +1040,7 @@ class PlaybackService : MediaLibraryService() {
                 // downloads and would stream it again, which is the traffic a
                 // download is made to save. A queue started on one plays on
                 // librespot, from the files.
-                if (kind == PlayerKind.SPOTIFY && soloistWanted() && !downloadedHere(firstUri)) {
+                if (kind == PlayerKind.SPOTIFY && soloistWanted() && !handedOver(firstUri)) {
                     PlayerKind.SOLOIST
                 } else if (kind == PlayerKind.SPOTIFY && webPlaybackNeeded()) {
                     if (dev.lelonio.square.playback.websdk.WebSdkRecovery.isConfigured(this)) {
@@ -1136,8 +1136,8 @@ class PlaybackService : MediaLibraryService() {
         // to librespot with the old queue.
         if ((player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.showsOwnQueue == false) return
         val wanted = when {
-            playerKind == PlayerKind.SPOTIFY && !downloadedHere(uri) -> PlayerKind.SOLOIST
-            playerKind == PlayerKind.SOLOIST && downloadedHere(uri) -> PlayerKind.SPOTIFY
+            playerKind == PlayerKind.SPOTIFY && !handedOver(uri) -> PlayerKind.SOLOIST
+            playerKind == PlayerKind.SOLOIST && handedOver(uri) -> PlayerKind.SPOTIFY
             else -> return
         }
         val playing = player.playWhenReady
@@ -1282,6 +1282,18 @@ class PlaybackService : MediaLibraryService() {
         return runCatching { container.downloads.isDownloaded(track) }.getOrDefault(false)
     }
 
+    /**
+     * One queue, Soloist's, with the songs of this phone played from their
+     * files inside it; see docs/playback-core.md. Off, the queue is handed to
+     * librespot at each of them. Dev builds, from adb: `--ez onequeue true`.
+     */
+    private val oneQueue: Boolean by lazy {
+        getSharedPreferences("soloist", MODE_PRIVATE).getBoolean("one_queue", false)
+    }
+
+    /** Whether [uri] takes the queue to librespot with it. */
+    private fun handedOver(uri: String?): Boolean = !oneQueue && downloadedHere(uri)
+
     private fun soloistWanted(): Boolean =
         container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY &&
             dev.lelonio.square.playback.soloist.SoloistEngine.isEnabled(this)
@@ -1409,8 +1421,10 @@ class PlaybackService : MediaLibraryService() {
                 this,
                 playbackHost.looper,
                 ::soloistContext,
-                playsElsewhere = { uri -> !dev.lelonio.square.playback.OfflineMode.active.value && downloadedHere(uri) },
+                playsElsewhere = { uri -> !dev.lelonio.square.playback.OfflineMode.active.value && handedOver(uri) },
                 elsewhere = ::playElsewhere,
+                fromFile = if (oneQueue) ::downloadedHere else null,
+                fileOutput = audioOutput,
             ).also { made ->
                 // What another device is playing already, mirrored from the
                 // start rather than from its next change.
@@ -1436,7 +1450,7 @@ class PlaybackService : MediaLibraryService() {
             built.playsElsewhere = { uri ->
                 (uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:")) &&
                     !restoringQueue && !handingOver && engineStarted && soloistWanted() &&
-                    !dev.lelonio.square.playback.OfflineMode.active.value && !downloadedHere(uri)
+                    !dev.lelonio.square.playback.OfflineMode.active.value && !handedOver(uri)
             }
             built.elsewhere = { items, index, position, playing ->
                 if (playerKind == PlayerKind.SPOTIFY && items.isNotEmpty()) {
@@ -2105,7 +2119,7 @@ class PlaybackService : MediaLibraryService() {
             // Not when the song put back is a downloaded one, which plays
             // from its file on librespot.
             if (soloistWanted() && playerKind == PlayerKind.SPOTIFY &&
-                !downloadedHere(player.currentMediaItem?.mediaId)
+                !handedOver(player.currentMediaItem?.mediaId)
             ) {
                 swapPlayer(PlayerKind.SOLOIST, restore = true)
                 (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.preload()

@@ -185,4 +185,23 @@ class TurnsTest {
         phone.send(Event.FileEnded(song(1)))
         assertEquals(song(2), phone.state.uri)
     }
+
+    /** Soloist says it plays before it says what: not a play to be undone. */
+    @Test fun soloistStartingItsNextSongIsNotPaused() {
+        val phone = Phone(songs, setOf(song(1)))
+        phone.start()
+        val moving = Turns.step(phone.state, Event.FileEnded(song(1))) { it == song(1) }.state
+        val step = Turns.step(moving, Event.Soloist(song(1), moving.serial, playing = true)) { it == song(1) }
+        assertEquals(emptyList<Command>(), step.commands)
+    }
+
+    @Test fun aPauseBetweenTwoSongsHoldsTheNext() {
+        val phone = Phone(songs, setOf(song(1)))
+        phone.start()
+        val moving = Turns.step(phone.state, Event.FileEnded(song(1))) { it == song(1) }.state
+        val paused = Turns.step(moving, Event.Pause) { it == song(1) }
+        assertEquals(emptyList<Command>(), paused.commands)
+        val next = Turns.step(paused.state, Event.Soloist(song(2), moving.serial + 1, playing = false)) { it == song(1) }
+        assertTrue(Command.SoloistPause in next.commands)
+    }
 }

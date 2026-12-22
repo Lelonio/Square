@@ -36,9 +36,15 @@ and moved along here, file by file, until it is back.
 | Part | What it is |
 |---|---|
 | `Turns` | The rule above as a pure function: state and event in, state and commands out. No Android, all of it under test. |
-| `SoloistLink` | Soloist's process, socket and Connect commands. From `SoloistEngine`, without the queue mending. |
+| `Changes` | Soloist's changes of song, each counted once, whichever of its two messages comes first. |
 | `FileVoice` | librespot's player alone, never through Connect. |
-| `SpotifyPlayer` | The one Media3 player, for as long as the app plays Spotify. Shows the state of `Turns`, sends it events. |
+| `SoloistPlayer` | The one Media3 player while Soloist is the engine. It shows Soloist's queue as before, sends `Turns` what Soloist says, and does what it answers. |
+
+`SoloistPlayer` was to be written again. What was wrong in it was the handover,
+and that is what goes: the mirror of the queue, the place on the music clock,
+the edits and the other devices are kept, since they work. The switch is
+`one_queue`, off: `am broadcast -a dev.lelonio.square.GLASS --ez onequeue true`
+in dev builds, from the app's next start.
 
 ## What stays as it is
 
@@ -83,7 +89,11 @@ gives the song.
 1. Done: `Turns` and its tests, with every fault of December 2026 as a case: the
    shuffle lost after a download, two songs going round, the same download
    twice, one queued by hand, the hand queue emptied.
-2. `FileVoice`: written, not yet heard on a phone. `SoloistLink`.
-3. `SpotifyPlayer`, behind a switch in dev builds, beside the old one.
-4. Dissolves, restoring at start, offline, another device playing.
-5. The old path taken out once this one has been used for some days.
+2. Done, not yet heard on a phone: `FileVoice`, and `SoloistPlayer` with it.
+3. On a phone, with the switch on: a file's start, pause, seek, end, a skip
+   out of it, two in a row, one queued by hand, the history, repeat, and what
+   Soloist fetches of a song it only waits on.
+4. A dissolve from a streamed song into a file, which is a cut for now; the
+   other way round and from file to file there is one.
+5. The handover taken out, once this has been used for some days. Offline it
+   stays: there Soloist cannot play, and librespot has the queue.
