@@ -144,8 +144,8 @@ upload, in a playlist:
 
 ### How a file is uploaded
 
-Read in Spotify for Android 9.2.14, and what `SpotifyUploads` does; not yet
-tried with a file from Square. On the access point, under `/library-user-customization/api/v1/`, protobuf both ways:
+Read in Spotify for Android 9.2.14, and what `SpotifyUploads` does: a
+6.5 MB m4a was ready 67 seconds after it was sent. On the access point, under `/library-user-customization/api/v1/`, protobuf both ways:
 
 1. `GET quota`: { 5: int64, 6: int64 }, the time used and allowed, in an order
    and a unit not yet seen.
@@ -167,3 +167,6 @@ With no `Accept`, the answers are JSON.
 
 That list is the only place found that says what a file was: each row has a
 `local_file_uri`, `spotify:local:artist:album:title:seconds`.
+A file uploaded from Square has none there: Spotify's app must write it some
+other way, not found yet (its `swap-temp-library-user-customization-item`
+signal, perhaps). Square remembers what it uploaded, on that phone alone.
