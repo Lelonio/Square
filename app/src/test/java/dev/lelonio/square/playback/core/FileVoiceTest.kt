@@ -78,4 +78,14 @@ class FileVoiceTest {
         assertNull(voice.uri)
         assertTrue(sent.isEmpty())
     }
+
+    /** librespot's song made this voice's as it plays: no load, and its words heard. */
+    @Test fun anAdoptedSongIsNotLoaded() {
+        voice.adopt("a", 40_000, "list")
+        assertTrue(sent.isEmpty())
+        clock += 1_000
+        assertEquals(41_000, voice.position())
+        voice.onEngine("end_of_track", "a", 0)
+        assertEquals(listOf<Turns.Event>(Turns.Event.FileEnded("a")), said)
+    }
 }

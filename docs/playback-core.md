@@ -40,6 +40,20 @@ That is not another device taking the music, unless one is known to have it:
   the phone go to librespot, from the one playing. Back online, the queue goes
   to Soloist again at the next song.
 - Soloist that cannot sign in for want of a network has not failed.
+- Soloist is never waited for by a file: it starts as its list is sent, and
+  one librespot is playing already is taken up as it plays.
+
+## What waiting costs
+
+Seen on 22 December 2026: Soloist, made to wait on a 7 MB song, fetched all of
+it within nine seconds. A downloaded song costs its data again, once, until it
+leaves Soloist's cache. What a download is for is lost on mobile data.
+
+To do: Soloist is not to be put on a song that has a file. It is left paused at
+the end of the song before; the files that follow, known from its queue, are
+played here; and it is sent on to the first song after them that has none, the
+ones queued by hand among them taken out of its queue. Whether it fetches the
+next song ahead by itself, near the end of one, is to be seen first.
 
 ## Parts
 

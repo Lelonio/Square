@@ -69,6 +69,16 @@ class FileVoice(
         send("load", { if (load == loads) failed(uri) }) { engine.load(uri, play, positionMs, contextUri.orEmpty()) }
     }
 
+    /** The song is playing in the engine already, from before this voice: taken up as it is. */
+    fun adopt(uri: String, positionMs: Long, contextUri: String?) {
+        this.uri = uri
+        this.contextUri = contextUri
+        wanted = true
+        playing = true
+        loads++
+        place(positionMs)
+    }
+
     fun play() {
         wanted = true
         send("play") { engine.play() }

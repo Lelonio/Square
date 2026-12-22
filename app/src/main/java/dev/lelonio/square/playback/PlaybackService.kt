@@ -576,7 +576,9 @@ class PlaybackService : MediaLibraryService() {
                         if (oneQueue && player.mediaItemCount > 0) {
                             // Playing: at the next song, not in the middle of
                             // this one; see followEngineFor.
-                            if (!player.isPlaying) {
+                            // Loading counts: it is what the song is doing as
+                            // the engine is built again under it.
+                            if (!player.playWhenReady) {
                                 handOver(
                                     PlayerKind.SOLOIST, (0 until player.mediaItemCount).map(player::getMediaItemAt),
                                     player.currentMediaItemIndex, player.currentPosition, playing = false,
@@ -1223,6 +1225,11 @@ class PlaybackService : MediaLibraryService() {
             wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY &&
             // Into a song from its file, which is the same engine's to play.
             !(oneQueue && downloadedHere(items.getOrNull(index)?.mediaId))
+        // That song, playing already, goes on as it is under the new player.
+        val adopted = items.getOrNull(index)?.mediaId?.takeIf {
+            oneQueue && playing && wanted == PlayerKind.SOLOIST && downloadedHere(it) &&
+                player is LibrespotPlayer && player.currentMediaItem?.mediaId == it
+        }
         val fadeMs = if (natural) null else skipFade
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         // The shuffle goes with the queue, and the list's own order for when
@@ -1248,7 +1255,7 @@ class PlaybackService : MediaLibraryService() {
                 // Soloist's queue, with this song librespot's to play: see
                 // LibrespotPlayer.interlude and SoloistPlayer.goingOn.
                 val back = leaving is LibrespotPlayer && (leaving.interlude || oneQueue)
-                swapPlayer(wanted, restore = false, keepSounding = overlap)
+                swapPlayer(wanted, restore = false, keepSounding = overlap || adopted != null)
                 // Over once its song is paused: here, or let go of below.
                 if (back && !overlap) (leaving as? LibrespotPlayer)?.interlude = false
                 (player as? LibrespotPlayer)?.let {
@@ -1256,7 +1263,14 @@ class PlaybackService : MediaLibraryService() {
                     it.handedOver = LibrespotPlayer.HandedOver(shuffled, original)
                 }
                 (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.goingOn = back
-                player.setMediaItems(items, index, position)
+                val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer
+                if (adopted != null) {
+                    val at = leaving.currentPosition.coerceAtLeast(position)
+                    player.setMediaItems(items, index, at)
+                    soloist?.adoptFile(adopted, at)
+                } else {
+                    player.setMediaItems(items, index, position)
+                }
                 if (shuffled) (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.takeOwnOrder(original)
                 player.prepare()
                 if (playing) player.play()
