@@ -598,6 +598,12 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
             if (!canvas.isHardwareAccelerated) return
             SharedCaptures.take()
         }
+    }.apply {
+        // Drawn again on every frame, it counted as changed each time, up in
+        // its corner of the window, and everything between there and what did
+        // change was drawn again too. Of no size on the screen, it is neither.
+        scaleX = 0f
+        scaleY = 0f
     }
 
     private var asked = false
