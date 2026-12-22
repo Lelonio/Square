@@ -135,6 +135,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- A file of the listener's on its way to their Spotify library; see UploadService. -->
+        <service
+            android:name=".data.UploadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".update.UpdateService"
             android:exported="false"

@@ -431,10 +431,6 @@
     <string name="local_file">ローカルファイル</string>
     <string name="imported_file">インポートしたファイル</string>
     <string name="upload_action">Spotifyライブラリにインポート</string>
-    <string name="upload_started">「%1$s」をSpotifyにインポート中…</string>
-    <string name="upload_done">「%1$s」をSpotifyライブラリに追加しました</string>
-    <string name="upload_pending">「%1$s」をアップロードしました。Spotifyで準備中です</string>
-    <string name="upload_already">「%1$s」はすでにSpotifyライブラリにあります</string>
     <string name="upload_no_room">Spotifyのインポート容量が残っていません</string>
     <string name="upload_failed">「%1$s」をインポートできませんでした</string>
     <string name="create_import">マイライブラリにインポート</string>
@@ -445,6 +441,16 @@
     <string name="only_this_device">このデバイスのみ</string>
     <string name="uploads_used">インポート %2$d時間中 %1$s時間を使用</string>
     <string name="uploads_running">インポート中: %1$d</string>
+    <string name="upload_channel">インポート</string>
+    <string name="upload_stage_prepare">ファイルを準備中…</string>
+    <string name="upload_stage_send">Spotifyにアップロード中 · %1$d%%</string>
+    <string name="upload_stage_ready">Spotifyが準備中…</string>
+    <string name="upload_count">%1$d / %2$d</string>
+    <string name="upload_over_done">Spotifyライブラリに追加しました</string>
+    <string name="upload_over_pending">アップロード済み。Spotifyが準備中です</string>
+    <string name="upload_over_already">すでにSpotifyライブラリにあります</string>
+    <string name="upload_over_failed">インポートできませんでした</string>
+    <string name="upload_batch_over">インポート済み: %1$d · 失敗: %2$d</string>
     <string name="import_info">インポートの仕組み</string>
     <string name="import_info_what">インポートすると、お手持ちの音声ファイルがSpotifyライブラリに追加されます。ファイルがないデバイスでも、同じアカウントならどこでも再生できます。</string>
     <string name="import_info_how">インポート方法</string>

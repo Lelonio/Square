@@ -433,10 +433,6 @@
     <string name="local_file">本地文件</string>
     <string name="imported_file">导入的文件</string>
     <string name="upload_action">导入到 Spotify 音乐库</string>
-    <string name="upload_started">正在将“%1$s”导入 Spotify…</string>
-    <string name="upload_done">“%1$s”已在你的 Spotify 音乐库中</string>
-    <string name="upload_pending">“%1$s”已上传，Spotify 仍在处理</string>
-    <string name="upload_already">“%1$s”已经在你的 Spotify 音乐库中</string>
     <string name="upload_no_room">Spotify 的导入空间已用完</string>
     <string name="upload_failed">无法导入“%1$s”</string>
     <string name="create_import">导入到你的音乐库</string>
@@ -447,6 +443,16 @@
     <string name="only_this_device">仅此设备</string>
     <string name="uploads_used">已使用 %1$s / %2$d 小时导入时长</string>
     <string name="uploads_running">正在导入：%1$d</string>
+    <string name="upload_channel">导入</string>
+    <string name="upload_stage_prepare">正在准备文件…</string>
+    <string name="upload_stage_send">正在上传到 Spotify · %1$d%%</string>
+    <string name="upload_stage_ready">Spotify 正在处理…</string>
+    <string name="upload_count">%1$d / %2$d</string>
+    <string name="upload_over_done">已在你的 Spotify 音乐库中</string>
+    <string name="upload_over_pending">已上传，Spotify 仍在处理</string>
+    <string name="upload_over_already">之前已在你的 Spotify 音乐库中</string>
+    <string name="upload_over_failed">导入失败</string>
+    <string name="upload_batch_over">已导入：%1$d · 未导入：%2$d</string>
     <string name="import_info">关于导入</string>
     <string name="import_info_what">导入会把你的音频文件添加到 Spotify 音乐库。之后，即使设备上没有该文件，你也可以在登录了同一账号的所有设备上收听。</string>
     <string name="import_info_how">如何导入</string>

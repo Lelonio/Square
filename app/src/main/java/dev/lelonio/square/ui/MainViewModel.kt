@@ -3115,16 +3115,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (dev.lelonio.square.playback.OfflineMode.active.value || !awaitEngine()) {
             return sayUpload(R.string.upload_failed, file.name)
         }
-        sayUpload(R.string.upload_started, file.name)
+        // How far it is, and how it went, are the bubble's and the notification's to say.
         val outcome = SpotifyUploads.upload(getApplication(), container.sharedHttpClient, source, file)
         android.util.Log.i(TAG, "upload of $source: $outcome")
-        when (outcome) {
-            is SpotifyUploads.Outcome.Done -> sayUpload(R.string.upload_done, file.name)
-            is SpotifyUploads.Outcome.Pending -> sayUpload(R.string.upload_pending, file.name)
-            SpotifyUploads.Outcome.AlreadyThere -> sayUpload(R.string.upload_already, file.name)
-            SpotifyUploads.Outcome.NoRoom -> sayUpload(R.string.upload_no_room)
-            is SpotifyUploads.Outcome.Failed -> sayUpload(R.string.upload_failed, file.name)
-        }
         val open = _playlist.value
         if (open.uri == LocalLibrary.CONTEXT_URI) {
             openLocalFiles(CatalogPlaylist(uri = LocalLibrary.CONTEXT_URI, name = open.name, artworkUrl = open.artworkUrl))

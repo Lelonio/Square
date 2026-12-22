@@ -3173,6 +3173,26 @@ fun SquareApp(
                     // were cut through the middle (#193, #197). Pages scale
                     // with the setting; the bar stops a little past default.
                     dev.lelonio.square.ui.theme.CappedFontScale {
+                    androidx.compose.foundation.layout.Column {
+                    val localFiles = stringResource(R.string.local_files)
+                    dev.lelonio.square.ui.components.ImportBubble(
+                        glass = pillGlass,
+                        film = GlassFilm,
+                        ink = barInk,
+                        modifier = Modifier.padding(horizontal = barMargin),
+                        onClick = {
+                            if (playlist.uri != dev.lelonio.square.data.LocalLibrary.CONTEXT_URI || !onDetail) {
+                                navController.openPlaylist(
+                                    viewModel,
+                                    dev.lelonio.square.data.CatalogPlaylist(
+                                        uri = dev.lelonio.square.data.LocalLibrary.CONTEXT_URI,
+                                        name = localFiles,
+                                        artworkUrl = dev.lelonio.square.data.LocalLibrary.COVER,
+                                    ),
+                                )
+                            }
+                        },
+                    )
                     FloatingTabBar(
                         // The page's own tab. The bar keeps this tab when it
                         // folds and finds it by matching this key.
@@ -3609,6 +3629,7 @@ fun SquareApp(
                                 },
                             )
                         }
+                    }
                     }
                     }
                     }

@@ -430,10 +430,6 @@
     <string name="local_file">स्थानीय फ़ाइल</string>
     <string name="imported_file">आयात की गई फ़ाइल</string>
     <string name="upload_action">Spotify लाइब्रेरी में आयात करें</string>
-    <string name="upload_started">“%1$s” को Spotify में आयात किया जा रहा है…</string>
-    <string name="upload_done">“%1$s” आपकी Spotify लाइब्रेरी में है</string>
-    <string name="upload_pending">“%1$s” अपलोड हो गया। Spotify इसे अभी तैयार कर रहा है</string>
-    <string name="upload_already">“%1$s” पहले से आपकी Spotify लाइब्रेरी में है</string>
     <string name="upload_no_room">Spotify पर आयात के लिए जगह नहीं बची</string>
     <string name="upload_failed">“%1$s” आयात नहीं हो सका</string>
     <string name="create_import">अपनी लाइब्रेरी में आयात करें</string>
@@ -444,6 +440,16 @@
     <string name="only_this_device">केवल यह डिवाइस</string>
     <string name="uploads_used">आयात के %2$d में से %1$s घंटे इस्तेमाल हुए</string>
     <string name="uploads_running">आयात हो रहा है: %1$d</string>
+    <string name="upload_channel">आयात</string>
+    <string name="upload_stage_prepare">फ़ाइल तैयार हो रही है…</string>
+    <string name="upload_stage_send">Spotify पर अपलोड हो रहा है · %1$d%%</string>
+    <string name="upload_stage_ready">Spotify इसे तैयार कर रहा है…</string>
+    <string name="upload_count">%2$d में से %1$d</string>
+    <string name="upload_over_done">आपकी Spotify लाइब्रेरी में है</string>
+    <string name="upload_over_pending">अपलोड हो गया। Spotify अभी तैयार कर रहा है</string>
+    <string name="upload_over_already">पहले से आपकी Spotify लाइब्रेरी में था</string>
+    <string name="upload_over_failed">आयात नहीं हो सका</string>
+    <string name="upload_batch_over">आयात हुए: %1$d · नहीं हुए: %2$d</string>
     <string name="import_info">आयात कैसे काम करता है</string>
     <string name="import_info_what">आयात करने पर आपकी ऑडियो फ़ाइल आपकी Spotify लाइब्रेरी में जुड़ जाती है। फिर आप उसे अपने खाते वाले हर डिवाइस पर सुन सकते हैं, भले ही फ़ाइल वहाँ न हो।</string>
     <string name="import_info_how">आयात कैसे करें</string>

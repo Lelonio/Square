@@ -430,10 +430,6 @@
     <string name="local_file">Yerel dosya</string>
     <string name="imported_file">İçe aktarılan dosya</string>
     <string name="upload_action">Spotify kitaplığına aktar</string>
-    <string name="upload_started">“%1$s” Spotify\'a aktarılıyor…</string>
-    <string name="upload_done">“%1$s” Spotify kitaplığında</string>
-    <string name="upload_pending">“%1$s” yüklendi. Spotify hâlâ hazırlıyor</string>
-    <string name="upload_already">“%1$s” zaten Spotify kitaplığında</string>
     <string name="upload_no_room">Spotify\'da içe aktarma için yer kalmadı</string>
     <string name="upload_failed">“%1$s” içe aktarılamadı</string>
     <string name="create_import">Kitaplığına aktar</string>
@@ -444,6 +440,16 @@
     <string name="only_this_device">Yalnızca bu cihaz</string>
     <string name="uploads_used">%2$d içe aktarma saatinin %1$s saati kullanıldı</string>
     <string name="uploads_running">İçe aktarılıyor: %1$d</string>
+    <string name="upload_channel">İçe aktarmalar</string>
+    <string name="upload_stage_prepare">Dosya hazırlanıyor…</string>
+    <string name="upload_stage_send">Spotify\'a yükleniyor · %%%1$d</string>
+    <string name="upload_stage_ready">Spotify hazırlıyor…</string>
+    <string name="upload_count">%1$d / %2$d</string>
+    <string name="upload_over_done">Spotify kitaplığında</string>
+    <string name="upload_over_pending">Yüklendi. Spotify hâlâ hazırlıyor</string>
+    <string name="upload_over_already">Zaten Spotify kitaplığındaydı</string>
+    <string name="upload_over_failed">İçe aktarılamadı</string>
+    <string name="upload_batch_over">İçe aktarılan: %1$d · Aktarılamayan: %2$d</string>
     <string name="import_info">İçe aktarma nasıl çalışır</string>
     <string name="import_info_what">İçe aktarma, bir ses dosyanı Spotify kitaplığına ekler. Sonra onu, dosyanın olmadığı yerlerde bile, hesabının açık olduğu tüm cihazlarda dinleyebilirsin.</string>
     <string name="import_info_how">Nasıl içe aktarılır</string>

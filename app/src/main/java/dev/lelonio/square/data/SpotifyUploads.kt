@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import dev.lelonio.square.R
 import dev.lelonio.square.nativecore.NativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,6 +45,94 @@ object SpotifyUploads {
     /** How many files are on their way, or waiting to be. */
     val running: kotlinx.coroutines.flow.StateFlow<Int> = _running
 
+    enum class Stage { PREPARING, SENDING, READYING, OVER }
+
+    /**
+     * Where the files being imported have got to, for the bubble and the
+     * notification. [title] is of the one on its way, the [at]th of [total];
+     * [fraction] is how much of it is sent, while it is.
+     */
+    data class Progress(
+        val title: String,
+        val stage: Stage,
+        val fraction: Float = 0f,
+        val at: Int = 1,
+        val total: Int = 1,
+        val failed: Int = 0,
+        val outcome: Outcome? = null,
+    ) {
+        val over: Boolean get() = stage == Stage.OVER
+
+        /** How much of the file is sent; null while there is no telling how long is left. */
+        val sent: Float? get() = if (stage == Stage.SENDING) fraction else null
+
+        fun says(context: Context): String {
+            fun text(id: Int, vararg with: Any) = context.getString(id, *with)
+            if (over) {
+                if (total > 1) return text(R.string.upload_batch_over, total - failed, failed)
+                return when (outcome) {
+                    is Outcome.Pending -> text(R.string.upload_over_pending)
+                    Outcome.AlreadyThere -> text(R.string.upload_over_already)
+                    Outcome.NoRoom -> text(R.string.upload_no_room)
+                    is Outcome.Failed -> text(R.string.upload_over_failed)
+                    else -> text(R.string.upload_over_done)
+                }
+            }
+            val doing = when (stage) {
+                Stage.PREPARING -> text(R.string.upload_stage_prepare)
+                Stage.SENDING -> text(R.string.upload_stage_send, (fraction * 100).toInt())
+                else -> text(R.string.upload_stage_ready)
+            }
+            return if (total > 1) text(R.string.upload_count, at, total) + " · " + doing else doing
+        }
+    }
+
+    private val _progress = kotlinx.coroutines.flow.MutableStateFlow<Progress?>(null)
+
+    /** The import under way, and for a few seconds how it went; null otherwise. */
+    val progress: kotlinx.coroutines.flow.StateFlow<Progress?> = _progress
+
+    /** Files asked for, finished and failed since there was last nothing to do. */
+    private var asked = 0
+    private var finished = 0
+    private var failed = 0
+    private val counts = Any()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+
+    private fun show(title: String, stage: Stage, fraction: Float = 0f) = synchronized(counts) {
+        _progress.value = Progress(title, stage, fraction, finished + 1, asked, failed)
+    }
+
+    /** One more to send, said at once: the first, and how many, are on screen before anything is read. */
+    private fun begin(context: Context, title: String) {
+        val first = synchronized(counts) {
+            if (_running.value == 0) {
+                asked = 0
+                finished = 0
+                failed = 0
+            }
+            _running.value++
+            asked++
+            _progress.value = _progress.value?.takeIf { !it.over }?.copy(total = asked) ?: Progress(title, Stage.PREPARING)
+            _running.value == 1
+        }
+        if (first) UploadService.start(context)
+    }
+
+    private fun end(title: String, outcome: Outcome?) {
+        val last = synchronized(counts) {
+            finished++
+            if (outcome !is Outcome.Done && outcome !is Outcome.Pending && outcome != Outcome.AlreadyThere) failed++
+            _running.value--
+            if (_running.value > 0) return
+            Progress(title, Stage.OVER, at = finished, total = asked, failed = failed, outcome = outcome).also { _progress.value = it }
+        }
+        scope.launch {
+            delay(OVER_FOR_MS)
+            _progress.compareAndSet(last, null)
+        }
+    }
+
     /** The uploaded files, as songs; null when they could not be read. */
     suspend fun tracks(): List<CatalogTrack>? {
         refresh()
@@ -71,7 +161,8 @@ object SpotifyUploads {
 
     /** The file at [source], which [track] describes; see [LocalLibrary.tagged]. */
     suspend fun upload(context: Context, client: okhttp3.OkHttpClient, source: Uri, track: CatalogTrack): Outcome {
-        _running.value++
+        begin(context, track.name)
+        var outcome: Outcome? = null
         try {
             return one.withLock {
                 withContext(Dispatchers.IO) {
@@ -81,13 +172,14 @@ object SpotifyUploads {
                         Outcome.Failed(it.message.orEmpty())
                     }
                 }
-            }
+            }.also { outcome = it }
         } finally {
-            _running.value--
+            end(track.name, outcome)
         }
     }
 
     private suspend fun send(context: Context, client: okhttp3.OkHttpClient, source: Uri, track: CatalogTrack): Outcome {
+        show(track.name, Stage.PREPARING)
         val local = LocalLibrary.spotifyUri(track)
         // Known for certain only from the list itself.
         val there = checkNotNull(tracks()) { "the uploaded files could not be read" }
@@ -119,8 +211,10 @@ object SpotifyUploads {
         )
         val uri = entry.getString("uri")
         android.util.Log.i(TAG, "uploading $size bytes of $mime as $uri, cover=${cover != null}")
-        put(context, client, entry.getString("url"), source, mime, size)
+        show(track.name, Stage.SENDING)
+        put(context, client, entry.getString("url"), source, mime, size) { show(track.name, Stage.SENDING, it) }
         ImportedFiles.learn(mapOf(uri to local), all = false)
+        show(track.name, Stage.READYING)
 
         val until = System.currentTimeMillis() + READY_WITHIN_MS
         while (System.currentTimeMillis() < until) {
@@ -139,12 +233,38 @@ object SpotifyUploads {
     }
 
     /** The bytes, to the address the entry was answered with: signed, and wanting nothing of the account. */
-    private fun put(context: Context, client: okhttp3.OkHttpClient, url: String, source: Uri, mime: String, size: Long) {
+    private fun put(
+        context: Context,
+        client: okhttp3.OkHttpClient,
+        url: String,
+        source: Uri,
+        mime: String,
+        size: Long,
+        /** How much is sent, 0 to 1, a hundredth at a time. */
+        sent: (Float) -> Unit,
+    ) {
         val body = object : okhttp3.RequestBody() {
             override fun contentType() = mime.toMediaTypeOrNull()
             override fun contentLength() = size
             override fun writeTo(sink: okio.BufferedSink) {
-                context.contentResolver.openInputStream(source)!!.use { it.copyTo(sink.outputStream()) }
+                var said = 0
+                var done = 0L
+                val piece = ByteArray(32 * 1024)
+                context.contentResolver.openInputStream(source)!!.use { input ->
+                    while (true) {
+                        val read = input.read(piece)
+                        if (read < 0) break
+                        sink.write(piece, 0, read)
+                        // Out as it goes, or it is only counted into a buffer.
+                        sink.flush()
+                        done += read
+                        val percent = (done * 100 / size).toInt().coerceAtMost(100)
+                        if (percent != said) {
+                            said = percent
+                            sent(percent / 100f)
+                        }
+                    }
+                }
             }
         }
         val patient = client.newBuilder()
@@ -188,6 +308,9 @@ object SpotifyUploads {
 
     private const val TAG = "SpotifyUploads"
     private const val COVER_SIDE = 1_000
+
+    /** How long the bubble stays to say how it went. */
+    private const val OVER_FOR_MS = 4_000L
     private const val READY_WITHIN_MS = 5 * 60_000L
     private const val READY_EVERY_MS = 2_500L
 }

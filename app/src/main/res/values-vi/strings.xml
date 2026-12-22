@@ -431,10 +431,6 @@
     <string name="local_file">Tệp trên máy</string>
     <string name="imported_file">Tệp đã nhập</string>
     <string name="upload_action">Nhập vào thư viện Spotify</string>
-    <string name="upload_started">Đang nhập “%1$s” vào Spotify…</string>
-    <string name="upload_done">“%1$s” đã có trong thư viện Spotify của bạn</string>
-    <string name="upload_pending">Đã tải “%1$s” lên. Spotify vẫn đang chuẩn bị</string>
-    <string name="upload_already">“%1$s” đã có sẵn trong thư viện Spotify của bạn</string>
     <string name="upload_no_room">Spotify không còn chỗ cho tệp nhập</string>
     <string name="upload_failed">Không thể nhập “%1$s”</string>
     <string name="create_import">Nhập vào thư viện của bạn</string>
@@ -445,6 +441,16 @@
     <string name="only_this_device">Chỉ trên thiết bị này</string>
     <string name="uploads_used">Đã dùng %1$s trong %2$d giờ nhập</string>
     <string name="uploads_running">Đang nhập: %1$d</string>
+    <string name="upload_channel">Tệp nhập</string>
+    <string name="upload_stage_prepare">Đang chuẩn bị tệp…</string>
+    <string name="upload_stage_send">Đang tải lên Spotify · %1$d%%</string>
+    <string name="upload_stage_ready">Spotify đang chuẩn bị…</string>
+    <string name="upload_count">%1$d/%2$d</string>
+    <string name="upload_over_done">Đã có trong thư viện Spotify của bạn</string>
+    <string name="upload_over_pending">Đã tải lên. Spotify vẫn đang chuẩn bị</string>
+    <string name="upload_over_already">Đã có sẵn trong thư viện Spotify của bạn</string>
+    <string name="upload_over_failed">Không thể nhập</string>
+    <string name="upload_batch_over">Đã nhập: %1$d · Chưa nhập: %2$d</string>
     <string name="import_info">Cách hoạt động của tính năng nhập</string>
     <string name="import_info_what">Khi nhập, tệp âm thanh của bạn được thêm vào thư viện Spotify. Sau đó bạn có thể nghe trên mọi thiết bị dùng tài khoản của mình, kể cả nơi không có tệp.</string>
     <string name="import_info_how">Cách nhập</string>

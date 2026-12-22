@@ -434,10 +434,6 @@
     <string name="local_file">Lokale Datei</string>
     <string name="imported_file">Importierte Datei</string>
     <string name="upload_action">In Spotify-Bibliothek importieren</string>
-    <string name="upload_started">„%1$s“ wird zu Spotify importiert…</string>
-    <string name="upload_done">„%1$s“ ist in deiner Spotify-Bibliothek</string>
-    <string name="upload_pending">„%1$s“ ist hochgeladen. Spotify bereitet den Titel noch vor</string>
-    <string name="upload_already">„%1$s“ ist bereits in deiner Spotify-Bibliothek</string>
     <string name="upload_no_room">Kein Platz mehr für Importe bei Spotify</string>
     <string name="upload_failed">„%1$s“ konnte nicht importiert werden</string>
     <string name="create_import">In deine Bibliothek importieren</string>
@@ -448,6 +444,16 @@
     <string name="only_this_device">Nur dieses Gerät</string>
     <string name="uploads_used">%1$s von %2$d Importstunden genutzt</string>
     <string name="uploads_running">Wird importiert: %1$d</string>
+    <string name="upload_channel">Importe</string>
+    <string name="upload_stage_prepare">Datei wird vorbereitet…</string>
+    <string name="upload_stage_send">Upload zu Spotify · %1$d %%</string>
+    <string name="upload_stage_ready">Spotify bereitet den Titel vor…</string>
+    <string name="upload_count">%1$d von %2$d</string>
+    <string name="upload_over_done">In deiner Spotify-Bibliothek</string>
+    <string name="upload_over_pending">Hochgeladen. Spotify bereitet den Titel noch vor</string>
+    <string name="upload_over_already">War schon in deiner Spotify-Bibliothek</string>
+    <string name="upload_over_failed">Import fehlgeschlagen</string>
+    <string name="upload_batch_over">Importiert: %1$d · Nicht importiert: %2$d</string>
     <string name="import_info">So funktioniert der Import</string>
     <string name="import_info_what">Beim Import kommt eine deiner Audiodateien in deine Spotify-Bibliothek. Danach hörst du sie auf allen Geräten mit deinem Konto, auch wenn die Datei dort nicht liegt.</string>
     <string name="import_info_how">So importierst du</string>

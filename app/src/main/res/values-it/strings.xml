@@ -439,10 +439,6 @@
     <string name="local_file">File locale</string>
     <string name="imported_file">File importato</string>
     <string name="upload_action">Importa nella libreria Spotify</string>
-    <string name="upload_started">Importo “%1$s” su Spotify…</string>
-    <string name="upload_done">“%1$s” è nella tua libreria Spotify</string>
-    <string name="upload_pending">“%1$s” è caricato. Spotify lo sta ancora preparando</string>
-    <string name="upload_already">“%1$s” è già nella tua libreria Spotify</string>
     <string name="upload_no_room">Spazio per le importazioni su Spotify esaurito</string>
     <string name="upload_failed">Non è stato possibile importare “%1$s”</string>
     <string name="create_import">Importa nella tua libreria</string>
@@ -453,6 +449,16 @@
     <string name="only_this_device">Solo questo dispositivo</string>
     <string name="uploads_used">%1$s di %2$d ore di importazione usate</string>
     <string name="uploads_running">Importazione in corso: %1$d</string>
+    <string name="upload_channel">Importazioni</string>
+    <string name="upload_stage_prepare">Preparo il file…</string>
+    <string name="upload_stage_send">Carico su Spotify · %1$d%%</string>
+    <string name="upload_stage_ready">Spotify lo sta preparando…</string>
+    <string name="upload_count">%1$d di %2$d</string>
+    <string name="upload_over_done">È nella tua libreria Spotify</string>
+    <string name="upload_over_pending">Caricato. Spotify lo sta ancora preparando</string>
+    <string name="upload_over_already">Era già nella tua libreria Spotify</string>
+    <string name="upload_over_failed">Importazione non riuscita</string>
+    <string name="upload_batch_over">Importati: %1$d · Non importati: %2$d</string>
     <string name="import_info">Come funziona l\'importazione</string>
     <string name="import_info_what">Importare un file audio lo aggiunge alla tua libreria Spotify. Poi puoi ascoltarlo su tutti i dispositivi con il tuo account, anche dove il file non c\'è.</string>
     <string name="import_info_how">Come si importa</string>

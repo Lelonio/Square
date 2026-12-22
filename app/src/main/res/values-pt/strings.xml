@@ -430,10 +430,6 @@
     <string name="local_file">Arquivo local</string>
     <string name="imported_file">Arquivo importado</string>
     <string name="upload_action">Importar para a biblioteca do Spotify</string>
-    <string name="upload_started">Importando “%1$s” para o Spotify…</string>
-    <string name="upload_done">“%1$s” está na sua biblioteca do Spotify</string>
-    <string name="upload_pending">“%1$s” foi enviado. O Spotify ainda está preparando</string>
-    <string name="upload_already">“%1$s” já está na sua biblioteca do Spotify</string>
     <string name="upload_no_room">Sem espaço para importações no Spotify</string>
     <string name="upload_failed">Não foi possível importar “%1$s”</string>
     <string name="create_import">Importar para sua biblioteca</string>
@@ -444,6 +440,16 @@
     <string name="only_this_device">Só neste dispositivo</string>
     <string name="uploads_used">%1$s de %2$d horas de importação usadas</string>
     <string name="uploads_running">Importando: %1$d</string>
+    <string name="upload_channel">Importações</string>
+    <string name="upload_stage_prepare">Preparando o arquivo…</string>
+    <string name="upload_stage_send">Enviando para o Spotify · %1$d%%</string>
+    <string name="upload_stage_ready">O Spotify está preparando…</string>
+    <string name="upload_count">%1$d de %2$d</string>
+    <string name="upload_over_done">Está na sua biblioteca do Spotify</string>
+    <string name="upload_over_pending">Enviado. O Spotify ainda está preparando</string>
+    <string name="upload_over_already">Já estava na sua biblioteca do Spotify</string>
+    <string name="upload_over_failed">Não foi possível importar</string>
+    <string name="upload_batch_over">Importados: %1$d · Não importados: %2$d</string>
     <string name="import_info">Como funciona a importação</string>
     <string name="import_info_what">Importar um arquivo de áudio o coloca na sua biblioteca do Spotify. Depois você pode ouvi-lo em todos os dispositivos com a sua conta, mesmo onde o arquivo não está.</string>
     <string name="import_info_how">Como importar</string>
