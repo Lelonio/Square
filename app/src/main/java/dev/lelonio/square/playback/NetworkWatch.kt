@@ -85,7 +85,7 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         settle?.cancel()
         settle = scope.launch {
             delay(SETTLE_MS)
-            evaluate()
+            evaluate(settled = true)
         }
         evaluate()
     }
@@ -94,8 +94,17 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
     private var lastReport: String? = null
     private var lastConnected: Boolean? = null
 
-    private fun evaluate() {
+    /**
+     * One at a time: the callbacks come on a thread of their own, and an
+     * answer worked out before another's but said after it stood in its place.
+     */
+    @Synchronized
+    private fun evaluate(settled: Boolean = false) {
         val connected = connected()
+        // As the app starts, the system may not have said yet which network
+        // there is: "none" then is no answer, and counted as one it started
+        // the app offline, on Wi-Fi. The second look says.
+        if (!connected && lastConnected == null && !settled) return
         // At once, unlike offline below: a handshake under way is given up on
         // the moment it can only hang, and the downloads play (see engine.rs,
         // NETWORK_GONE).
