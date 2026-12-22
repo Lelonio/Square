@@ -47,17 +47,40 @@ the effects, the downloads, the catalogue, and `LibrespotPlayer` for phones
 without Soloist (32-bit, or no key): that is a whole engine of its own there,
 with a queue and Connect, and has none of these troubles.
 
-## To find out first, on a phone
+## Found out on a phone (Soloist 2.1.1, 22 December 2026)
 
-1. Whether Soloist held on a song moves on with `skip_next` as it should, with
-   the shuffle on and with songs queued by hand.
-2. What Soloist does with a `spotify:local:` song in a playlist: whether it
-   says it as current, or passes over it without a word.
-3. How early the next song is known, for a dissolve between the two voices.
+1. Paused, Soloist goes on with `skip_next`, and starts the song it goes to by
+   itself. So the end of a file is `skip_next` and nothing more; and when the
+   next song is a file too, Soloist has to be paused again, and is not to be
+   heard meanwhile.
+2. A `play` with `player_options_override.shuffling_context` true is answered
+   with the shuffle off. The shuffle is a `set_options` of its own, after it.
+3. librespot refuses to play while the account has another device playing
+   (`elsewhere_active`), which Soloist rightly is. Not when it is the player
+   alone.
+4. A queue comes in pieces: three songs, ten, then all.
+
+Still to find out: what Soloist does with a `spotify:local:` song, and how
+early the next song is known, for a dissolve between the two voices.
+
+## The listening history
+
+What is heard from a file has to be in the account's history, offline or not.
+Soloist reports its own songs. For the files, `native/src/events.rs` does it:
+events 557, 558 and 12, kept on disk while there is no connection and sent
+when there is. The FileVoice keeps going through it, with the context Soloist
+gives the song.
+
+- 557 and 558 were accepted for a file, online. 12, the one that counts, and
+  the sending of what was heard offline are to be seen accepted on a phone
+  before this replaces anything.
+- One listen, once: Soloist waiting on a file's song has played none of it,
+  and has to be seen not to report it as well.
+- A `spotify:local:` song has no id of Spotify's and cannot be reported.
 
 ## In order
 
-1. `Turns` and its tests, with every fault of December 2026 as a case: the
+1. Done: `Turns` and its tests, with every fault of December 2026 as a case: the
    shuffle lost after a download, two songs going round, the same download
    twice, one queued by hand, the hand queue emptied.
 2. `FileVoice` and `SoloistLink`.
