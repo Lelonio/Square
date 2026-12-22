@@ -441,11 +441,16 @@ object SoloistAudio {
                     synchronized(speechAt) {
                         while (speechAt.isNotEmpty() && speechAt.peekFirst().first <= now) speaking = speechAt.pollFirst().second
                     }
+                    // Not an episode, all of which Soloist calls speech: a
+                    // podcast has its speed to be played at, and a file the
+                    // listener uploaded is a song, with the karaoke and the
+                    // rest to go through (see ImportedFiles).
+                    val narrated = speaking && SoloistEngine.state.value.uri?.startsWith("spotify:episode:") != true
                     val beforeTaken = output.takenMs()
                     when {
                         // The DJ's voice as it was recorded: no tempo, pitch or
                         // room on it, as on the Spotify engine.
-                        speaking -> {
+                        narrated -> {
                             val shorts = if (float) toShorts(direct, length) else direct
                             val bytes = if (float) length / 2 else length
                             output.writeVoice(shorts, bytes, rate, channels)
@@ -457,7 +462,7 @@ object SoloistAudio {
                     // When AudioOutput's PCM gate is closed (e.g. during a
                     // short skip fade), discarded packets must never advance
                     // the playback clock or mark a replacement track as heard.
-                    val accepted = speaking || output.takenMs() > beforeTaken
+                    val accepted = narrated || output.takenMs() > beforeTaken
                     if (accepted) {
                         if (awaitingSound) {
                             awaitingSound = false
@@ -465,7 +470,7 @@ object SoloistAudio {
                         }
                         audioBytes += length
                         val perSecond = rate * channels * (if (float) 4L else 2L)
-                        if (!speaking) playedUs.addAndGet(length * 1_000_000L / perSecond)
+                        if (!narrated) playedUs.addAndGet(length * 1_000_000L / perSecond)
                         noteHistory()
                         soundAfterGap(now)
                         if (audioBytes / (perSecond * 10) != (audioBytes - length) / (perSecond * 10)) {
