@@ -186,6 +186,7 @@ class SoloistPlayer(
     /** Another app has the sound for a moment: stopped, without letting go of the focus. */
     private fun pauseForFocus() {
         if (!wantPlay) return
+        dropLead()
         if (inFile || early) {
             wantPlay = false
             if (early) {
@@ -507,6 +508,42 @@ class SoloistPlayer(
         }
     }
 
+    /** The file come in over the end of the streamed song, Soloist still to go on to it; see [leadInto]. */
+    private var lead: String? = null
+    private var leadUntil = 0L
+
+    /**
+     * The next song's file starts now, [ms] before the streamed song's end,
+     * and the two dissolve. What is left of the streamed song is in libpulse
+     * already, so nothing is asked of Soloist: it goes on to the file's song by
+     * itself as this one ends, heard by nobody, and is stopped there. Left to
+     * that moment, which it says only as it comes, the file came in over the
+     * last half second.
+     */
+    private fun leadInto(uri: String, ms: Long) {
+        val voice = voice ?: return
+        android.util.Log.i("SoloistPlayer", "crossfade into a file: $uri over the last $ms ms")
+        lead = uri
+        leadUntil = android.os.SystemClock.elapsedRealtime() + ms
+        startedFile = uri
+        tail?.cancel()
+        fileOutput?.riseOver(ms)
+        voice.load(uri, true, 0L, state.contextUri)
+        output.fadeOutThen(ms) {}
+    }
+
+    /** The dissolve called off: paused, sought or skipped in the middle of it, or another song came. */
+    private fun dropLead() {
+        lead ?: return
+        android.util.Log.i("SoloistPlayer", "crossfade into a file called off")
+        lead = null
+        leadUntil = 0
+        startedFile = null
+        voice?.stop()
+        noFileQuality()
+        output.finishTrackChange()
+    }
+
     /** Soloist hushed and waiting, now. */
     private fun holdSoloist() {
         overlap?.cancel()
@@ -528,6 +565,18 @@ class SoloistPlayer(
     private fun turn(event: Turns.Event) {
         fromFile ?: return
         if (local != null) return earlyWord(event)
+        if (lead != null) {
+            when (event) {
+                is Turns.Event.Soloist -> when {
+                    event.uri == lead && event.serial != turns.serial -> Unit
+                    event.serial != turns.serial || !event.playing -> dropLead()
+                }
+                // The file's own word, Soloist not there yet.
+                is Turns.Event.FileFailed -> if (!turns.file) return dropLead()
+                is Turns.Event.FileEnded -> if (!turns.file) return
+                else -> dropLead()
+            }
+        }
         behind?.let { was ->
             val on = when {
                 event is Turns.Event.FileEnded && event.uri == turns.uri && !turns.repeatOne -> 1
@@ -544,6 +593,7 @@ class SoloistPlayer(
         }
         if (dev.lelonio.square.BuildConfig.GLASS_FLAGS && was.serial != turns.serial) noteTraffic()
         step.commands.forEach(::obey)
+        if (turns.file) lead = null
         if (turns.file) wantPlay = turns.want
         invalidateState()
     }
@@ -576,7 +626,14 @@ class SoloistPlayer(
                 overlapMs = 0
                 overlap?.cancel()
                 overlap = null
-                if (!command.heard && over >= OVERLAP_MIN_MS && turns.want) {
+                val leading = leadUntil - android.os.SystemClock.elapsedRealtime()
+                if (!command.heard && lead != null && leading > 0) {
+                    // Fading under the file already; see leadInto.
+                    overlap = scope.launch {
+                        kotlinx.coroutines.delay(leading)
+                        holdSoloist()
+                    }
+                } else if (!command.heard && over >= OVERLAP_MIN_MS && turns.want) {
                     fadeOutUnderFile(over)
                 } else {
                     SoloistAudio.hush(!command.heard)
@@ -626,6 +683,9 @@ class SoloistPlayer(
             return
         }
         voice.leave()
+        // A song that ended by itself dissolves into the next: that one comes
+        // up as this one goes.
+        if (ended) output.riseOver(fade)
         val before = SoloistAudio.sounding.value
         tail?.cancel()
         tail = scope.launch {
@@ -669,6 +729,8 @@ class SoloistPlayer(
     /** Everything about files forgotten: another list, another device, another player. */
     private fun dropFile() {
         if (fromFile == null) return
+        lead = null
+        leadUntil = 0
         tail?.cancel()
         overlap?.cancel()
         overlap = null
@@ -1605,6 +1667,7 @@ class SoloistPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (!playWhenReady) dropLead()
         if (inFile && mirrored() == null) {
             if (playWhenReady) focus.requestFocus() else focus.abandonFocus()
             stoppedForOther = false
@@ -1698,6 +1761,7 @@ class SoloistPlayer(
             return done()
         }
         val target = positionMs.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
+        dropLead()
         if (inFile && skipping == null && index == currentIndex()) {
             turn(Turns.Event.Seek(target))
             return done()
@@ -1913,6 +1977,7 @@ class SoloistPlayer(
     }
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        dropLead()
         remember(mediaItems)
         givenAt = android.os.SystemClock.elapsedRealtime()
         chosenHere = false
@@ -2297,6 +2362,7 @@ class SoloistPlayer(
     }
 
     override fun handleStop(): ListenableFuture<*> {
+        dropLead()
         focus.abandonFocus()
         dropFile()
         wantPlay = false
@@ -2468,7 +2534,6 @@ class SoloistPlayer(
                 frozen != null -> "the last title still held"
                 state.upcoming.isEmpty() -> "nothing up next"
                 SoloistEngine.ownCrossfade -> "Soloist's own crossfade"
-                hasFile(state.upcoming.first().song.uri) -> "the next song is played from its file, and comes in by itself"
                 // A playlist mixed in Spotify's app, played as itself: Soloist
                 // makes its transitions (see SoloistRuntime's audio.automix),
                 // and skipping ahead for a dissolve of Square's took the song
@@ -2577,6 +2642,9 @@ class SoloistPlayer(
             if (left < ahead) {
                 android.util.Log.i("SoloistPlayer", "crossfade missed: $left ms left (last look $lastLeft), Soloist has the next song already (libpulse ahead $ahead ms)")
                 return
+            }
+            state.upcoming.firstOrNull()?.song?.uri?.takeIf(::hasFile)?.let { nextUri ->
+                return leadInto(nextUri, (minOf(left, cross) / speed).toLong())
             }
             // The next song played from a download: librespot's, handed the
             // list here, at the same well-timed point, rather than Soloist
