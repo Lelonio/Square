@@ -1,7 +1,7 @@
 package dev.lelonio.square.playback.core
 
-import android.os.Handler
 import dev.lelonio.square.nativecore.NativeBridge
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /**
@@ -9,16 +9,20 @@ import java.util.concurrent.Executors
  * goes. No queue, no Connect. See docs/playback-core.md.
  *
  * Commands are sent in order on a thread of their own, and what the engine
- * says comes back on [main], for the song loaded last alone: a word about the
- * one before it is late, and says nothing.
+ * says comes back through [post], for the song loaded last alone: a word about
+ * the one before it is late, and says nothing.
  */
 class FileVoice(
-    private val main: Handler,
+    /** Runs something on the player's thread, where all of this is used. */
+    private val post: (() -> Unit) -> Unit,
     private val heard: (Turns.Event) -> Unit,
     private val changed: () -> Unit,
     /** How fast the song goes: its place between two words of the engine's. */
     private val rate: () -> Float = { 1f },
     private val engine: Engine = Native,
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val line: Executor =
+        Executors.newSingleThreadExecutor { Thread(it, "file-voice").apply { isDaemon = true } },
 ) {
     /** What the voice needs of the engine; [Native] is librespot. */
     interface Engine {
@@ -38,15 +42,17 @@ class FileVoice(
         override fun seek(positionMs: Long) = NativeBridge.fileSeek(positionMs)
     }
 
-    private val line = Executors.newSingleThreadExecutor { Thread(it, "file-voice").apply { isDaemon = true } }
-
     /** The song loaded, null when there is none. */
     var uri: String? = null
         private set
     var playing = false
         private set
 
-    /** Where the song is, true at [positionAt] (elapsed realtime). */
+    /** Whether it was last told to play, and where Soloist has the song from. */
+    private var wanted = false
+    private var contextUri: String? = null
+
+    /** Where the song is, true at [positionAt]. */
     private var positionMs = 0L
     private var positionAt = 0L
 
@@ -55,14 +61,23 @@ class FileVoice(
 
     fun load(uri: String, play: Boolean, positionMs: Long, contextUri: String?) {
         this.uri = uri
+        this.contextUri = contextUri
+        wanted = play
         playing = false
         place(positionMs)
         val load = ++loads
         send("load", { if (load == loads) failed(uri) }) { engine.load(uri, play, positionMs, contextUri.orEmpty()) }
     }
 
-    fun play() = send("play") { engine.play() }
-    fun pause() = send("pause") { engine.pause() }
+    fun play() {
+        wanted = true
+        send("play") { engine.play() }
+    }
+
+    fun pause() {
+        wanted = false
+        send("pause") { engine.pause() }
+    }
 
     /** The song is over for everyone but the ear: its last seconds go on until [stop]. */
     fun leave() {
@@ -72,9 +87,7 @@ class FileVoice(
     }
 
     fun stop() {
-        uri = null
-        playing = false
-        loads++
+        leave()
         send("stop") { engine.stop() }
     }
 
@@ -83,31 +96,65 @@ class FileVoice(
         send("seek") { engine.seek(positionMs) }
     }
 
+    /**
+     * The engine was built again (the network went and came back) and its new
+     * player has nothing: the song goes on in it from where it had got to.
+     */
+    fun rebuilt() {
+        val uri = uri ?: return
+        load(uri, wanted, position(), contextUri)
+    }
+
     /** Where the song is now. */
-    fun position(now: Long): Long = if (playing) positionMs + ((now - positionAt).coerceAtLeast(0) * rate()).toLong() else positionMs
+    fun position(): Long =
+        if (playing) positionMs + ((now() - positionAt).coerceAtLeast(0) * rate()).toLong() else positionMs
 
     /** The engine's word, from its own thread. */
-    fun onEngine(type: String, about: String, positionMs: Long) {
-        main.post {
-            if (about.isEmpty() || about != uri) return@post
-            when (type) {
-                "playing" -> {
-                    playing = true
-                    place(positionMs)
-                }
-                "paused" -> {
-                    playing = false
-                    place(positionMs)
-                }
-                "position", "seeked", "position_correction" -> place(positionMs)
-                "end_of_track" -> {
-                    playing = false
-                    heard(Turns.Event.FileEnded(about))
-                }
-                "unavailable" -> failed(about)
-                else -> return@post
+    fun onEngine(type: String, about: String, positionMs: Long) = post { word(type, about, positionMs) }
+
+    private fun word(type: String, about: String, positionMs: Long) {
+        if (about.isEmpty() || about != uri) return
+        when (type) {
+            "playing" -> {
+                playing = true
+                place(positionMs)
             }
-            changed()
+            "paused" -> {
+                playing = false
+                place(positionMs)
+            }
+            // Said with no place of its own: where the song had got to.
+            "stopped" -> {
+                place(position())
+                playing = false
+            }
+            "position", "seeked", "position_correction" -> place(positionMs)
+            "end_of_track" -> {
+                playing = false
+                heard(Turns.Event.FileEnded(about))
+            }
+            "unavailable" -> failed(about)
+            else -> return
+        }
+        changed()
+    }
+
+    private fun failed(about: String) {
+        playing = false
+        heard(Turns.Event.FileFailed(about))
+    }
+
+    private fun place(at: Long) {
+        positionMs = at.coerceAtLeast(0)
+        positionAt = now()
+    }
+
+    private fun send(what: String, failed: () -> Unit = {}, command: () -> Unit) {
+        line.execute {
+            runCatching(command).onFailure {
+                android.util.Log.w("FileVoice", "$what did not reach the engine: ${it.message}")
+                post(failed)
+            }
         }
     }
 
@@ -121,24 +168,5 @@ class FileVoice(
         /** The voice in use: the engine has one listener, and it passes these on. */
         @Volatile
         var current: FileVoice? = null
-    }
-
-    private fun failed(about: String) {
-        playing = false
-        heard(Turns.Event.FileFailed(about))
-    }
-
-    private fun place(at: Long) {
-        positionMs = at.coerceAtLeast(0)
-        positionAt = android.os.SystemClock.elapsedRealtime()
-    }
-
-    private fun send(what: String, failed: () -> Unit = {}, command: () -> Unit) {
-        line.execute {
-            runCatching(command).onFailure {
-                android.util.Log.w("FileVoice", "$what did not reach the engine: ${it.message}")
-                main.post(failed)
-            }
-        }
     }
 }

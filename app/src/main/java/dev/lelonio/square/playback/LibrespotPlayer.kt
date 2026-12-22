@@ -731,10 +731,18 @@ class LibrespotPlayer(
      * loading the song twice was a stutter at the very moment it came back.
      */
     private fun handBackAfterReconnect() {
-        if (released || queue.items.isEmpty()) return
+        if (released) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - handedBackAt < 3_000L) return
         handedBackAt = now
+        // Behind Soloist the queue is not this player's: what the new engine
+        // is owed is the file being played, or nothing. Handed this queue, it
+        // had another song in it than the one the screen was on.
+        dev.lelonio.square.playback.core.FileVoice.current?.let { voice ->
+            voice.rebuilt()
+            return
+        }
+        if (queue.items.isEmpty()) return
         withDevice {
             val shouldPlay = playWhenReady || wantPlay
             if (shouldPlay) playbackState = Player.STATE_BUFFERING

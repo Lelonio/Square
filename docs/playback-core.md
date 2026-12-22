@@ -89,10 +89,13 @@ gives the song.
 1. Done: `Turns` and its tests, with every fault of December 2026 as a case: the
    shuffle lost after a download, two songs going round, the same download
    twice, one queued by hand, the hand queue emptied.
-2. Done, not yet heard on a phone: `FileVoice`, and `SoloistPlayer` with it.
-3. On a phone, with the switch on: a file's start, pause, seek, end, a skip
-   out of it, two in a row, one queued by hand, the history, repeat, and what
-   Soloist fetches of a song it only waits on.
+2. Done: `FileVoice`, and `SoloistPlayer` with it.
+3. Used on a phone on 22 December 2026, with the switch on: a file queued by
+   hand and one of the shuffled list, pause, seek, the end by itself, a skip
+   out of it, two in a row, each in the account's history. Found there: the
+   network gone and back during a file built the engine again, and another
+   song was loaded in it; it now goes on with the file. Still to be seen:
+   that, repeat, and what Soloist fetches of a song it only waits on.
 4. A dissolve from a streamed song into a file, which is a cut for now; the
    other way round and from file to file there is one.
 5. The handover taken out, once this has been used for some days. Offline it

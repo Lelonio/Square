@@ -297,7 +297,7 @@ class SoloistPlayer(
 
     private val voice: FileVoice? = fromFile?.let {
         FileVoice(
-            main,
+            post = { main.post(it) },
             heard = { event -> turn(event) },
             changed = {
                 fileHeard()
@@ -333,9 +333,21 @@ class SoloistPlayer(
         if (was.file != turns.file || was.serial != turns.serial) {
             android.util.Log.i("SoloistPlayer", "turn: ${turns.uri} ${if (turns.file) "from its file" else "streamed"}, ${step.commands}")
         }
+        if (dev.lelonio.square.BuildConfig.GLASS_FLAGS && was.serial != turns.serial) noteTraffic()
         step.commands.forEach(::obey)
         if (turns.file) wantPlay = turns.want
         invalidateState()
+    }
+
+    private var received = 0L
+    private var receivedFor: String? = null
+
+    /** Dev builds: what the app, Soloist with it, took from the network during each song. */
+    private fun noteTraffic() {
+        val now = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
+        receivedFor?.let { android.util.Log.i("SoloistPlayer", "traffic: ${(now - received) / 1024} KB during $it") }
+        received = now
+        receivedFor = "${turns.uri} ${if (turns.file) "(file)" else "(streamed)"}"
     }
 
     private fun obey(command: Turns.Command) {
@@ -689,7 +701,7 @@ class SoloistPlayer(
             from.upcoming.map { item(it.song, it.source, from.contextUri) }
         local = items
         localIndex = from.previous.size
-        localPosition = if (inFile) voice?.position(android.os.SystemClock.elapsedRealtime()) ?: 0 else from.anchor?.now() ?: 0
+        localPosition = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
         dropFile()
         sentUri = null
         clearSkip()
@@ -805,7 +817,7 @@ class SoloistPlayer(
     private fun currentPosition(): Long {
         if (local != null) return localPosition
         if (skipping != null) return 0L
-        if (inFile) return voice?.position(android.os.SystemClock.elapsedRealtime()) ?: 0
+        if (inFile) return voice?.position() ?: 0
         heldPosition?.let { return it.now() }
         val state = shown()
         val anchor = state.anchor ?: return 0
