@@ -84,8 +84,7 @@ class SoloistPlayer(
     private var delivered = false
     private var deliveredAt = 0L
 
-    /** The song Soloist last named, and the one it had when the last play went out. */
-    private var lastNamed: String? = null
+    /** The song Soloist had when the last play went out; see [lastNamed]. */
     private var sentOver: String? = null
 
     /** The play that went out, until Soloist names the song it started. */
@@ -830,6 +829,7 @@ class SoloistPlayer(
     }
 
     private fun follow(next: SoloistEngine.State) {
+        next.uri?.let { lastNamed = it }
         if (lostBehindFile(next)) return
         val was = state
         if (was.playing && !next.playing && next.status != "buffering") SoloistAudio.corkWasPause()
@@ -856,7 +856,6 @@ class SoloistPlayer(
             // the file playing, which then began again.
             (next.uri == sentUri || (delivered && next.trackSerial != sentSerial && next.uri != null && next.contextUri == sentContext &&
                 (next.uri != sentOver || System.currentTimeMillis() - deliveredAt > OLD_SONG_MS)))
-        next.uri?.let { lastNamed = it }
         val playingTheirs = sentUri == null && next.status == "playing"
         if (local != null && next.active && next.song != null && (playingOurs || playingTheirs)) {
             // Soloist plays it now: its queue is the one to show.
@@ -2735,6 +2734,14 @@ class SoloistPlayer(
 
         /** Soloist players built so far; see [generation]. */
         private var built = 0
+        /**
+         * The song Soloist last named. Of all players: back on the network a
+         * new one takes over from librespot, and the song Soloist names again
+         * is the one it told the player before.
+         */
+        @Volatile
+        private var lastNamed: String? = null
+
         /** How long after a play Soloist may still name the song it had. */
         private const val OLD_SONG_MS = 3_000L
         /** How far the music steps back under a voice note or a prompt. */
