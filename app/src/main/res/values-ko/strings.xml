@@ -429,6 +429,7 @@
     <string name="playback_refused_account">Spotify는 이 계정이 Square 같은 앱에서 곡을 재생하는 것을 허용하지 않습니다. 앱에서 해결할 수 있는 문제가 아니며, 다른 Premium 계정은 작동할 수 있습니다.</string>
     <string name="downloaded">다운로드됨</string>
     <string name="local_file">로컬 파일</string>
+    <string name="imported_file">가져온 파일</string>
     <string name="downloading">다운로드 중</string>
     <string name="downloads">다운로드</string>
     <string name="download_count">%1$d개 다운로드됨</string>

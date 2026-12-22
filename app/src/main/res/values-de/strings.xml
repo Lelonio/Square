@@ -430,6 +430,7 @@
     <string name="playback_refused_account">Spotify lässt dieses Konto in Apps wie Square keine Songs abspielen. Das liegt nicht an der App; mit einem anderen Premium-Konto kann es funktionieren.</string>
     <string name="downloaded">Heruntergeladen</string>
     <string name="local_file">Lokale Datei</string>
+    <string name="imported_file">Importierte Datei</string>
     <string name="downloading">Wird heruntergeladen</string>
     <string name="downloads">Downloads</string>
     <string name="download_count">%1$d heruntergeladen</string>

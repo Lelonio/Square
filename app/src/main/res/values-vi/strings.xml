@@ -429,6 +429,7 @@
     <string name="playback_refused_account">Spotify không cho phép tài khoản này phát nhạc qua các ứng dụng như Square. Đây là giới hạn từ Spotify mà ứng dụng không thể can thiệp; bạn có thể thử một tài khoản Premium khác.</string>
     <string name="downloaded">Đã tải xuống</string>
     <string name="local_file">Tệp trên máy</string>
+    <string name="imported_file">Tệp đã nhập</string>
     <string name="downloading">Đang tải xuống</string>
     <string name="downloads">Bản tải xuống</string>
     <string name="download_count">Đã tải %1$d</string>

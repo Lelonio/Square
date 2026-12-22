@@ -1152,7 +1152,7 @@ class SoloistPlayer(
                     .setMediaMetadata(
                         MediaMetadata.Builder()
                             .setTitle(title)
-                            .setArtist(artist)
+                            .setArtist(dev.lelonio.square.data.ImportedFiles.artistOf(uri, artist))
                             .setAlbumTitle(album)
                             .setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse))
                             .setIsBrowsable(false)
@@ -2651,7 +2651,7 @@ class SoloistPlayer(
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(song.name)
-                    .setArtist(song.artists.joinToString(", ") { it.first })
+                    .setArtist(dev.lelonio.square.data.ImportedFiles.artistOf(song.uri, song.artists.joinToString(", ") { it.first }))
                     .setAlbumTitle(song.album.takeIf { it.isNotEmpty() })
                     .setDurationMs(song.durationMs.takeIf { it > 0 } ?: known[song.uri]?.durationMs)
                     .setArtworkUri(song.coverUrl?.let(android.net.Uri::parse) ?: known[song.uri]?.artworkUri)

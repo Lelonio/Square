@@ -22,10 +22,21 @@ object ImportedFiles {
 
     private val known: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var prefs: android.content.SharedPreferences? = null
+    private var app: Context? = null
+
+    /**
+     * What stands where the artist goes: nothing of Spotify's names them, only
+     * who uploaded the file. Not to be searched by; see LyricsLibrary.fetch.
+     */
+    val artist: String get() = app?.getString(dev.lelonio.square.R.string.imported_file).orEmpty()
+
+    /** [said], or [artist] for one of these. */
+    fun artistOf(uri: String, said: String): String = if (has(uri)) artist else said
 
     fun attach(context: Context) {
         val store = context.applicationContext.getSharedPreferences("imported_files", Context.MODE_PRIVATE)
         prefs = store
+        app = context.applicationContext
         known += store.getStringSet(KEY, null).orEmpty()
     }
 
@@ -44,13 +55,15 @@ object ImportedFiles {
             SpotifyPodcasts.isEpisode(track.uri) && isOne(track.artist, track.summary)
         val uploads = tracks.filter { it.imported || isUpload(it) }
         remember(uploads.map { it.uri })
-        if (uploads.none(::isUpload)) return tracks
+        val artist = artist
+        // Named so before, in another language perhaps.
+        if (uploads.none { isUpload(it) || it.artist != artist }) return tracks
         return tracks.map { track ->
             if (!isUpload(track)) {
-                track
+                if (track.imported) track.copy(artist = artist) else track
             } else {
                 track.copy(
-                    artist = "", album = "", albumUri = null, year = "", releasedAt = null,
+                    artist = artist, album = "", albumUri = null, year = "", releasedAt = null,
                     resumeMs = 0, played = false, summary = "", imported = true,
                 )
             }

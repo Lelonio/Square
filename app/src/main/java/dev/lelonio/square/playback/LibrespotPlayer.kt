@@ -459,7 +459,7 @@ class LibrespotPlayer(
                     .setMediaMetadata(
                         MediaMetadata.Builder()
                             .setTitle(title)
-                            .setArtist(artist)
+                            .setArtist(dev.lelonio.square.data.ImportedFiles.artistOf(uri, artist))
                             .setAlbumTitle(album)
                             .setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse))
                             .setIsBrowsable(false)

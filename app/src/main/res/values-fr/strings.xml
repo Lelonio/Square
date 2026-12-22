@@ -449,6 +449,7 @@
     <string name="playback_refused_account">Spotify n\'autorise pas ce compte à lire des titres dans des applications comme Square. L\'application ne peut pas corriger cela ; un autre compte Premium peut fonctionner.</string>
     <string name="downloaded">Téléchargé</string>
     <string name="local_file">Fichier local</string>
+    <string name="imported_file">Fichier importé</string>
     <string name="downloading">Téléchargement</string>
     <string name="downloads">Téléchargements</string>
     <string name="download_count">%1$d téléchargés</string>

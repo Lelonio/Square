@@ -428,6 +428,7 @@
     <string name="playback_refused_account">Spotify bu hesabın Square gibi uygulamalarda şarkı çalmasına izin vermiyor. Bu uygulamadan kaynaklanmıyor; başka bir Premium hesapla çalışabilir.</string>
     <string name="downloaded">İndirildi</string>
     <string name="local_file">Yerel dosya</string>
+    <string name="imported_file">İçe aktarılan dosya</string>
     <string name="downloading">İndiriliyor</string>
     <string name="downloads">İndirilenler</string>
     <string name="download_count">%1$d indirildi</string>

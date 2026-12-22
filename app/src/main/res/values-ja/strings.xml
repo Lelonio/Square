@@ -429,6 +429,7 @@
     <string name="playback_refused_account">このアカウントではSquareのようなアプリで曲を再生できません。アプリ側では解決できませんが、別のPremiumアカウントなら再生できる場合があります。</string>
     <string name="downloaded">ダウンロード済み</string>
     <string name="local_file">ローカルファイル</string>
+    <string name="imported_file">インポートしたファイル</string>
     <string name="downloading">ダウンロード中</string>
     <string name="downloads">ダウンロード</string>
     <string name="download_count">%1$d曲をダウンロード済み</string>

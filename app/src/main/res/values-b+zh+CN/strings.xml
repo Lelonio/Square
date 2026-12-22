@@ -431,6 +431,7 @@
     <string name="playback_refused_account">Spotify 不允许此账户在类似 Square 的应用中播放歌曲。这不是应用能修复的问题；另一个高级账户可能可行。</string>
     <string name="downloaded">已下载</string>
     <string name="local_file">本地文件</string>
+    <string name="imported_file">导入的文件</string>
     <string name="downloading">正在下载</string>
     <string name="downloads">下载</string>
     <string name="download_count">%1$d 已下载</string>

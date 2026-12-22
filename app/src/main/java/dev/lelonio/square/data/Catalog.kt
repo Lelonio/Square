@@ -282,18 +282,15 @@ object Catalog {
             .getOrNull()
             ?.takeIf { it != "null" }
             ?.let { json.decodeFromString<List<CatalogTrack>>(it) }
-            ?.also(::rememberImported)
+            ?.let(ImportedFiles::asSongs)
             ?.also { android.util.Log.i("Catalog", "whole playlist: ${it.size} songs in ${System.currentTimeMillis() - started} ms") }
     }
 
     suspend fun tracks(uris: List<String>): List<CatalogTrack> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext emptyList()
         val urisJson = json.encodeToString(ListSerializer(String.serializer()), uris)
-        json.decodeFromString<List<CatalogTrack>>(NativeBridge.tracksMetadata(urisJson)).also(::rememberImported)
+        ImportedFiles.asSongs(json.decodeFromString<List<CatalogTrack>>(NativeBridge.tracksMetadata(urisJson)))
     }
-
-    private fun rememberImported(tracks: List<CatalogTrack>) =
-        ImportedFiles.remember(tracks.filter { it.imported }.map { it.uri })
 
     /**
      * Lyrics for a track, or null when Spotify has none.

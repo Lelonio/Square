@@ -117,11 +117,10 @@ object SpotifyPodcasts {
         val summary = summaryOf(data)
         if (ImportedFiles.isOne(name, summary)) {
             ImportedFiles.remember(listOf(uri))
-            // Nobody named as the artist: the answer says only who uploaded it.
             return CatalogTrack(
                 uri = uri,
                 name = data.optString("name"),
-                artist = "",
+                artist = ImportedFiles.artist,
                 durationMs = data.optJSONObject("duration")?.optLong("totalMilliseconds") ?: 0L,
                 explicit = data.optJSONObject("contentRating")?.optString("label") == "EXPLICIT",
                 artworkUrl = cover(data.optJSONObject("coverArt"), ROW)
