@@ -159,6 +159,17 @@ float4 cloudAt(float2 p) {
 }
 """
 
+    /** A blur and nothing else, over a SharedCapture: frosted glass that does not bend. */
+    const val SOURCE_SHARED_PLAIN = SHARED_PAGE + """uniform float uSaturation;
+uniform float uOpacity;
+half4 main(float2 p) {
+    float4 c = pageAt(p);
+    float grey = dot(c.rgb, float3(0.213, 0.715, 0.072));
+    c.rgb = clamp(mix(float3(grey), c.rgb, uSaturation), 0.0, c.a);
+    return half4(c * uOpacity);
+}
+"""
+
     private const val SHARED_FROST = """    float4 c = cloudAt(q);
     float3 cloud = c.a > 0.001 ? c.rgb / c.a : c.rgb;
     if (uFrost.x >= 1.0) {
