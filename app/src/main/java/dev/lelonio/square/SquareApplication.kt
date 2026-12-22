@@ -45,6 +45,32 @@ class SquareApplication : Application(), ImageLoaderFactory {
                 this,
                 object : android.content.BroadcastReceiver() {
                     override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                        // A Connect command sent to Soloist as it is, in base64;
+                        // or, with "locals", which songs of a context are files.
+                        intent.getStringExtra("connect")?.let { probe ->
+                            kotlin.concurrent.thread {
+                                val body = String(android.util.Base64.decode(probe, android.util.Base64.DEFAULT))
+                                val said = runCatching {
+                                    val device = dev.lelonio.square.playback.soloist.SoloistEngine.deviceId ?: error("no device")
+                                    dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body)
+                                }
+                                android.util.Log.i("SquareProbe", "$body: ${said.exceptionOrNull()?.message ?: "sent"}")
+                            }
+                        }
+                        intent.getStringExtra("locals")?.let { context ->
+                            kotlin.concurrent.thread {
+                                val uris = runCatching {
+                                    org.json.JSONArray(dev.lelonio.square.nativecore.NativeBridge.contextTracks(context))
+                                }.getOrNull() ?: return@thread
+                                for (i in 0 until uris.length()) {
+                                    val uri = uris.getString(i)
+                                    if (uri.startsWith("spotify:local")) {
+                                        android.util.Log.i("SquareProbe", "local $i $uri after ${uris.optString(i - 1)}")
+                                    }
+                                }
+                                android.util.Log.i("SquareProbe", "${uris.length()} songs")
+                            }
+                        }
                         if (intent.hasExtra("frost")) glass.setFrost(intent.getBooleanExtra("frost", true))
                         if (intent.hasExtra("lite")) {
                             dev.lelonio.square.ui.perf.FrameRate.liteEnabled = intent.getBooleanExtra("lite", false)

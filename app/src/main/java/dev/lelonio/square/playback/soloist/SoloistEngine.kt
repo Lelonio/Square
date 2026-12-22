@@ -1952,6 +1952,20 @@ object SoloistEngine {
         }
     }
 
+    /**
+     * Shuffle turned on for the play just sent, once Soloist has it. What the
+     * play itself says of the shuffle Soloist does not take: it answered
+     * "shuffle: false" to a play that asked for it, and the list was played in
+     * its order from there.
+     */
+    private fun shuffleOncePlaying(generation: Int) = connectWork.execute {
+        val from = _state.value.trackSerial
+        val until = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < until && !(_state.value.active && _state.value.trackSerial != from)) Thread.sleep(100)
+        if (playGeneration.get() != generation || !shuffleWanted(app) || _state.value.shuffle) return@execute
+        setShuffleMode(true, false)
+    }
+
     private fun play(
         context: JSONObject,
         trackUri: String,
@@ -1998,7 +2012,10 @@ object SoloistEngine {
                 return false
             }
             val sent = runCatching { dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body.toString()) }
-            if (sent.isSuccess) return true
+            if (sent.isSuccess) {
+                if (shuffled && !smartWanted) shuffleOncePlaying(generation)
+                return true
+            }
             val message = sent.exceptionOrNull()?.message.orEmpty()
             Log.w(TAG, "play did not reach Soloist (try ${attempt + 1}): $message")
             // Not in the first half minute of a run: Spotify takes that long

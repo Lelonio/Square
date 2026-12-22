@@ -2424,7 +2424,11 @@ pub fn play() -> EngineResult<()> {
     // arrives then is Android's, not the listener's: focus coming back, a
     // service waking. The listener's own play is sent to the device that is
     // actually playing, by the app, and never reaches this.
-    if elsewhere_active() {
+    //
+    // Not with the player on its own, which takes nothing from anyone: a song
+    // kept on this phone in the middle of Soloist's queue is played while the
+    // account rightly has Soloist as the one playing.
+    if elsewhere_active() && !player_only() {
         log::info!("play: another device has playback, ignoring");
         return Ok(());
     }
