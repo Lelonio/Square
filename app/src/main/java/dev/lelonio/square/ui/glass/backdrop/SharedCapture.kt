@@ -476,17 +476,22 @@ internal class SharedCapture(
         // Nothing moves in it while something else on the screen does, words
         // running over a cover: the picture made last is the one it would be.
         val rests = !flat && sources.all { it.flat || it.rests() }
-        val still = flat || rests || sources.all { it.standsStill() }
+        // Only a clip moves in it: what the panes show of it may be a little
+        // behind, out of focus as it is, and they stay as they are in between.
+        val plays = !flat && !rests && sources.all { it.flat || it.rests() || it.plays() }
+        val still = flat || rests || plays || sources.all { it.standsStill() }
         if (flat) {
             val now = sources.sumOf { it.contentVersion }
             if (now != wholeOf) whole = false
             wholeOf = now
         }
         if (still && whole) {
-            if (flat || rests) for (level in levels) for (user in level.users) user.unchanged()
-            if (!rests) return false
+            if (flat || rests || plays) for (level in levels) for (user in level.users) user.unchanged()
+            if (!rests && !plays) return false
             val age = android.os.SystemClock.uptimeMillis() - madeAt
-            if (age < RENEW_AFTER_MS) {
+            // The clip's next frames come by themselves.
+            if (plays && age < PLAYS_AFTER_MS) return false
+            if (rests && age < RENEW_AFTER_MS) {
                 SharedCaptures.askAgain(RENEW_AFTER_MS - age)
                 return false
             }
@@ -663,6 +668,8 @@ internal class SharedCapture(
         /** How old a picture of something at rest may get; see [LayerBackdrop.rests]. */
         private const val RENEW_AFTER_MS = 1000L
 
+        /** The same for one a clip is playing on; see [LayerBackdrop.plays]. */
+        private const val PLAYS_AFTER_MS = 55L
         /** For how many frames running a picture is put off, should the render thread never be done in time. */
         private const val MOST_PUT_OFF = 3
 

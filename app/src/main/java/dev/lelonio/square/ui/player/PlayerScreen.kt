@@ -841,14 +841,21 @@ fun PlayerScreen(
             (canvas?.isVideo == true || coverMotionUrl != null) && !panelOpen ||
             canvas == null && coverHeroUrl == null && coverSquareUrl == null && state.artworkUrl == null,
     )
-    lightBackdrop.rests = remember(songCalm) { { !pictureMoves.value && songCalm() } }
-    canvasBackdrop.rests = remember(songCalm, viewCalm) {
+    val clipPlays = androidx.compose.runtime.rememberUpdatedState(
+        showingClip && canvas?.isVideo == true && !panelOpen && !djSpeaking && !videoOn,
+    )
+    val settled = remember(songCalm, viewCalm) {
         {
-            !pictureMoves.value && songCalm() && viewCalm() &&
+            songCalm() && viewCalm() &&
                 PlayerMorph.progress() == 1f && PlayerMorph.ownCover() >= 1f &&
                 coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
         }
     }
+    lightBackdrop.rests = remember(songCalm) { { !pictureMoves.value && songCalm() } }
+    canvasBackdrop.rests = remember(settled) { { !pictureMoves.value && settled() } }
+    // Under a clip the light stands still, but for the first moments of a song.
+    lightBackdrop.plays = remember(settled) { { clipPlays.value && settled() } }
+    canvasBackdrop.plays = lightBackdrop.plays
 
     // The glass keeps its frost under a panel too. It used to give way as
     // the room behind blurred, and the transport, the title and the tab bar

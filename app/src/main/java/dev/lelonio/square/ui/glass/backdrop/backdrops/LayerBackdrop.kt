@@ -80,6 +80,13 @@ class LayerBackdrop internal constructor(
     var rests: () -> Boolean = { false }
 
     /**
+     * Whether a clip is all that moves on it, which the panes over it need not
+     * follow frame by frame: behind that much blur their picture is renewed a
+     * few times a second. Read as a frame is made.
+     */
+    var plays: () -> Boolean = { false }
+
+    /**
      * True while something lies over all of it: no pane that reads it is to be
      * seen, and no picture of it is made. The first one after is a new one, as
      * what is on it may have changed meanwhile.
