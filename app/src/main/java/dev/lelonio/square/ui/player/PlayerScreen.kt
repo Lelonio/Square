@@ -752,6 +752,11 @@ fun PlayerScreen(
         label = "canvasBlur",
     )
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val panelSoftness = remember(density) {
+        { with(density) { canvasBlur.toPx() } * PlayerMorph.lastStretch() }
+    }
+
     // And a little darker with it. Blur takes the detail out of what is behind
     // a panel but not the light: on a bright sleeve the words of a lyric sat on
     // a white glow. A clip has a dimmer of its own below, for the same reason
@@ -839,23 +844,9 @@ fun PlayerScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                // As Modifier.blur does it, its radius read while drawing.
-                .graphicsLayer {
-                    // Sharpening as the player closes, so that the cover going
-                    // back into the pill is a cover and not a smear.
-                    val radius = canvasBlur.toPx() * PlayerMorph.lastStretch()
-                    if (radius > 0f) {
-                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                            radius,
-                            radius,
-                            androidx.compose.ui.graphics.TileMode.Clamp,
-                        )
-                        clip = true
-                    } else {
-                        renderEffect = null
-                        clip = false
-                    }
-                }
+                // Sharpening as the player closes, so that the cover going back
+                // into the pill is a cover and not a smear.
+                .softened(panelSoftness)
                 // The clip follows a track-change swipe, since with a Canvas
                 // playing it is the only thing on screen the gesture could be
                 // about. Damped, because the clip is the backdrop of everything
