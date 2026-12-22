@@ -2336,7 +2336,26 @@ private fun AmbientLight(edges: AmbientEdges?) {
         edges?.bottomRight ?: Color.Transparent, tween(AMBIENT_FADE_MS), label = "br",
     )
 
+    // Read as it is drawn, and only while there is a colour to show. The four
+    // gradients cover the whole screen each, and with no video there is nothing
+    // in them: drawn all the same, they were a sixth of the player's opening.
+    val glow = remember {
+        if (android.os.Build.VERSION.SDK_INT >= 33) android.graphics.RuntimeShader(AMBIENT_GLOW) else null
+    }
     Canvas(Modifier.fillMaxSize()) {
+        val corners = listOf(topLeft, topRight, bottomLeft, bottomRight)
+        if (corners.all { it.alpha <= 0f }) return@Canvas
+        if (glow != null && android.os.Build.VERSION.SDK_INT >= 33) {
+            // The four laid over each other in one go, not one after another.
+            glow.setFloatUniform("size", size.width, size.height)
+            glow.setFloatUniform("reach", size.maxDimension * 0.9f)
+            glow.setColorUniform("a", topLeft.toArgb())
+            glow.setColorUniform("b", topRight.toArgb())
+            glow.setColorUniform("c", bottomLeft.toArgb())
+            glow.setColorUniform("d", bottomRight.toArgb())
+            drawRect(androidx.compose.ui.graphics.ShaderBrush(glow))
+            return@Canvas
+        }
         // One soft glow per corner rather than two bands across the screen.
         //
         // Bands meet along a line, and a line is exactly what light does not
@@ -2361,6 +2380,26 @@ private fun AmbientLight(edges: AmbientEdges?) {
         }
     }
 }
+
+/** [AmbientLight]'s four corner glows in one pass, in the order they are laid over each other. */
+private const val AMBIENT_GLOW = """
+uniform float2 size;
+uniform float reach;
+layout(color) uniform half4 a;
+layout(color) uniform half4 b;
+layout(color) uniform half4 c;
+layout(color) uniform half4 d;
+half4 over(half4 under, half4 color, float2 p, float2 corner) {
+    half k = color.a * half(1.0 - clamp(distance(p, corner) / reach, 0.0, 1.0));
+    return half4(color.rgb * k, k) + under * (1.0 - k);
+}
+half4 main(float2 p) {
+    half4 o = over(half4(0.0), a, p, float2(0.0));
+    o = over(o, b, p, float2(size.x, 0.0));
+    o = over(o, c, p, float2(0.0, size.y));
+    return over(o, d, p, size);
+}
+"""
 
 /** The colour of each corner of a frame, which is what the glow is made of. */
 private data class AmbientEdges(
