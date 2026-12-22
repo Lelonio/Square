@@ -191,7 +191,23 @@ private class Page(
     val shared: SharedTransitionScope,
     val visibility: AnimatedVisibilityScope,
     val slots: PageSlots,
-)
+) {
+    /**
+     * What the page has to do with the change on its way. A page opening over
+     * this one is not a tab change and leaves it as it is, so that nothing on
+     * it is composed again just as that page sets off.
+     */
+    val part by derivedStateOf {
+        val coming = visibility.transition.targetState == EnterExitState.Visible
+        when {
+            TabMotion.step == 0 -> Part.NONE
+            coming -> Part.COMING
+            else -> Part.GOING
+        }
+    }
+}
+
+private enum class Part { NONE, COMING, GOING }
 
 private val LocalPage = compositionLocalOf<Page?> { null }
 
@@ -299,9 +315,9 @@ fun Modifier.arrives(kind: String, color: Color? = null, emerge: Boolean = false
     // as one that is not there, and so lost the name its partner waits for.
     val link = TabLinks.name(page.slots.route, slot.key)
         ?: return cascading.onGloballyPositioned { slot.bounds = it.boundsInWindow() }
-    val moving = TabMotion.step != 0
+    val moving = page.part != Part.NONE
     // Whether this one is on the page coming in; it is drawn over the old one.
-    val coming = page.visibility.transition.targetState == EnterExitState.Visible
+    val coming = page.part == Part.COMING
     // What has no partner fades along with its page, which moves a little.
     // Where two do pair up, the new one comes up over the old within the first
     // part of the way, while both are moving, and the old is taken away after.
@@ -434,7 +450,7 @@ private fun Modifier.cascade(page: Page, emerge: Boolean = false): Modifier {
         )
     }
     val change = TabMotion.change
-    val arriving = page.visibility.transition.targetState == EnterExitState.Visible
+    val arriving = page.part != Part.GOING
     LaunchedEffect(change, arriving) {
         if (!arriving || TabMotion.step == 0 || page.slots.arrived != change || handled == change) return@LaunchedEffect
         snapshotFlow { top }.first { it >= 0f }
