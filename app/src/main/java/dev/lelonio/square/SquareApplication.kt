@@ -60,7 +60,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
                         // From the app's next start; see PlaybackService.oneQueue.
                         if (intent.hasExtra("onequeue")) {
                             getSharedPreferences("soloist", MODE_PRIVATE).edit()
-                                .putBoolean("one_queue", intent.getBooleanExtra("onequeue", false)).apply()
+                                .putBoolean("one_queue", intent.getBooleanExtra("onequeue", true)).apply()
                         }
                         // Something of Spotify's read as it is, into the log.
                         intent.getStringExtra("read")?.let { asked ->

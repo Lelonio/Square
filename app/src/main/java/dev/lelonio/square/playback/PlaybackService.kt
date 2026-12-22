@@ -1337,10 +1337,11 @@ class PlaybackService : MediaLibraryService() {
     /**
      * One queue, Soloist's, with the songs of this phone played from their
      * files inside it; see docs/playback-core.md. Off, the queue is handed to
-     * librespot at each of them. Dev builds, from adb: `--ez onequeue true`.
+     * librespot at each of them, as it was up to 2.13: kept for finding out
+     * which of the two a fault is in. Dev builds, from adb: `--ez onequeue false`.
      */
     private val oneQueue: Boolean by lazy {
-        getSharedPreferences("soloist", MODE_PRIVATE).getBoolean("one_queue", false)
+        getSharedPreferences("soloist", MODE_PRIVATE).getBoolean("one_queue", true)
     }
 
     /** Whether [uri] takes the queue to librespot with it. */
