@@ -59,6 +59,12 @@ class LayerBackdrop internal constructor(
      */
     var standsStill: () -> Boolean = { false }
 
+    /**
+     * Whether this is one colour from edge to edge and nothing else. A pane over
+     * it looks the same wherever it goes, for as long as [contentVersion] stays.
+     */
+    var flat: Boolean = false
+
     /** Drawn over the page on the screen; see [dev.lelonio.square.ui.glass.backdrop.touch]. */
     internal var damage: android.graphics.RenderNode? = null
 

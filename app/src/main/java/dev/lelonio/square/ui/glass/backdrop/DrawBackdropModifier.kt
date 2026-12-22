@@ -102,6 +102,9 @@ private val NeverResting: () -> RestingGlass = { RestingGlass.None }
 /** Defensive cap on a loop-bucket pool's size — see [DrawBackdropNode.drawBucketedLayer]. */
 private const val LoopPoolMaxSize = 64
 
+/** How many frames a pane over a flat page has to stay as it is to be kept. */
+private const val KEEP_AFTER_FRAMES = 6
+
 fun Modifier.drawPlainBackdrop(
     backdrop: Backdrop,
     shape: () -> Shape,
@@ -435,7 +438,11 @@ private class DrawBackdropNode(
             // does as it draws, where the other outlines need a mask, and the
             // pane a buffer to put it on.
             shape = plainShape
-            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
+            compositingStrategy = if (kept) {
+                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            } else {
+                androidx.compose.ui.graphics.CompositingStrategy.Auto
+            }
         } else {
             shape = shapeProvider.shape
             compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
@@ -444,6 +451,18 @@ private class DrawBackdropNode(
 
     /** Whether the glass is drawn from a [SharedCapture]. */
     private var sharing by mutableStateOf(false)
+
+    /**
+     * Whether the renderer keeps this pane as the picture it came out as. For
+     * one over a flat page that nothing has touched for a while: the shader
+     * would work out the same pixels again on every frame anything else moves.
+     */
+    private var kept by mutableStateOf(false)
+    private var drawnOn = 0L
+
+    private fun unchanged() {
+        if (!kept && SharedCaptures.frame - drawnOn > KEEP_AFTER_FRAMES) kept = true
+    }
 
     private val plainShape = object : Shape {
         override fun createOutline(
@@ -934,7 +953,12 @@ private class DrawBackdropNode(
         val shown = effectScope.backdropShown?.invoke() ?: 1f
         if (shown < 1f) effectScope.backdropGround?.let { drawRect(it) }
         val shader = glass.shader.asAndroidRuntimeShader()
-        val reader = captureReader ?: SharedCaptureReader().also { captureReader = it }
+        val reader = captureReader ?: SharedCaptureReader(::unchanged).also { captureReader = it }
+        // Drawn twice running, something on it moves: a picture kept of it
+        // would be made again each time, and then drawn as well.
+        val frame = SharedCaptures.frame
+        if (kept && frame - drawnOn <= 1) kept = false
+        drawnOn = frame
         if (!glass.clear) {
             // The scale a press puts on the surface is read here, so the page
             // stays where it is while the surface grows over it.
@@ -1013,7 +1037,8 @@ private class DrawBackdropNode(
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (coordinates.isAttached) {
             if (backdrop.isCoordinatesDependent) {
-                layoutCoordinates = coordinates
+                // Over one colour it makes no difference where it is.
+                if (layoutCoordinates == null || !overFlat()) layoutCoordinates = coordinates
             } else {
                 if (layoutCoordinates != null) {
                     layoutCoordinates = null
@@ -1022,6 +1047,8 @@ private class DrawBackdropNode(
             exportedBackdrop?.layerCoordinates = coordinates
         }
     }
+
+    private fun overFlat(): Boolean = sharing && backdrop.captureSources?.all { it.flat } == true
 
     override fun onObservedReadsChanged() {
         surfaceDirty = true

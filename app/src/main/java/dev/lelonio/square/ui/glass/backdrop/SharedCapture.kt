@@ -67,6 +67,10 @@ internal object SharedCaptures {
 
     private val captures = ArrayList<SharedCapture>()
 
+    /** Counts the frames something in the window was drawn on. */
+    var frame = 0L
+        private set
+
     /** Whether a pane in [view]'s window can read a shared picture. */
     fun availableTo(view: View): Boolean {
         if (Build.VERSION.SDK_INT < 34 || broken) return false
@@ -114,6 +118,7 @@ internal object SharedCaptures {
     /** Makes every picture somebody reads. True if any was made. */
     fun take(): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
+        frame++
         var any = false
         try {
             // The newest first: a page inside a page has panes of its own,
@@ -134,16 +139,21 @@ internal interface SharedCaptureUser {
 
     /** Redrawn over the pane when the picture under it is new; see [touch]. */
     val damage: RenderNode
+
+    /** The frame showed the picture of the one before, and will go on doing so. */
+    fun unchanged()
 }
 
 /** What a pane reads its [SharedCapture] with: one to a pane. */
 @RequiresApi(34)
-internal class SharedCaptureReader : SharedCaptureUser {
+internal class SharedCaptureReader(private val onUnchanged: () -> Unit = {}) : SharedCaptureUser {
     private var capture: SharedCapture? = null
     private var source: LayerBackdrop? = null
     private var self: LayoutCoordinates? = null
 
     override val damage = RenderNode("PaneDamage")
+
+    override fun unchanged() = onUnchanged()
 
     /**
      * Points [shader] (one of LiquidGlassShader's shared programs) at the
@@ -278,6 +288,9 @@ internal class SharedCapture(
     /** Whether the picture is one of the whole page, made as it came to a stand. */
     private var whole = false
 
+    /** What the sources had recorded then, where they are flat. */
+    private var wholeOf = 0
+
     /** The buffer, as the panes read it. State: a new one has them draw again. */
     private var texture by mutableStateOf<BitmapShader?>(null, referentialEqualityPolicy())
     private var layout by mutableIntStateOf(0)
@@ -380,8 +393,17 @@ internal class SharedCapture(
         if (shown.isEmpty()) return false
         // Nothing moves in the page while something opens over it: one picture
         // of all of it, wherever the panes get to on the way.
-        val still = sources.all { it.standsStill() }
-        if (still && whole) return false
+        val flat = sources.all { it.flat }
+        val still = flat || sources.all { it.standsStill() }
+        if (flat) {
+            val now = sources.sumOf { it.contentVersion }
+            if (now != wholeOf) whole = false
+            wholeOf = now
+        }
+        if (still && whole) {
+            if (flat) for (level in levels) for (user in level.users) user.unchanged()
+            return false
+        }
 
         val canvas = root.beginRecording(width, height * capacity)
         var drawn = false

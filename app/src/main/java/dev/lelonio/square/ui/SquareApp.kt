@@ -1245,6 +1245,8 @@ fun SquareApp(
     // How far the player is open, 0 to 1. A value rather than a destination:
     // see NowPlayingSheet for why the player stopped being a route.
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
+    // The ground alone, which is one colour; see AppBackdrop.
+    artBackdrop.flat = true
     // The page stands while the player opens or shuts over it.
     pageBackdrop.standsStill = remember { { expand.value != 0f && expand.value < 0.999f } }
     // The player between shut and open is the heaviest thing on screen: on a
