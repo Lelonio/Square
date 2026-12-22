@@ -53,17 +53,18 @@ class ImportedFilesTest {
         assertTrue(ImportedFiles.has(uri))
     }
 
-    /** The shelf: the uploaded first, played from the phone where they are on it too, none twice. */
+    /** The shelf: the uploaded first, as Spotify's to play, and none twice. */
     @Test fun theShelfHasEachSongOnce() {
         val uri = "spotify:episode:5"
         ImportedFiles.learn(mapOf(uri to "spotify:local:Teddy+Swims::Lose+Control:399"), all = false)
         val upload = CatalogTrack(uri = uri, name = "Lose Control", artist = "Teddy Swims", durationMs = 399_012, imported = true)
         val away = CatalogTrack(uri = "spotify:episode:6", name = "Paparazzi", artist = "Alximo", durationMs = 171_000, imported = true)
-        val same = CatalogTrack(uri = "local:1", name = "Lose Control", artist = "Teddy Swims", durationMs = 399_012)
-        val other = CatalogTrack(uri = "local:2", name = "Lose Control", artist = "Somebody Else", durationMs = 399_500)
+        val same = CatalogTrack(uri = "local:track:1", name = "Lose Control", artist = "Teddy Swims", durationMs = 399_012)
+        val other = CatalogTrack(uri = "local:track:2", name = "Lose Control", artist = "Somebody Else", durationMs = 399_500)
         val shelf = ImportedFiles.shelf(listOf(other, same), listOf(upload, away))
-        assertTrue(shelf.map { it.uri } == listOf("local:1", "spotify:episode:6", "local:2"))
+        assertTrue(shelf.map { it.uri } == listOf(uri, "spotify:episode:6", "local:track:2"))
         assertTrue(shelf.map { it.imported } == listOf(true, true, false))
+        assertTrue(LocalLibrary.together(shelf).map { it.uri } == listOf(uri, "spotify:episode:6"))
     }
 
     @Test fun onceMetItIsNoPodcastByItsAddressAlone() {

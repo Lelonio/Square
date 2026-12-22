@@ -74,13 +74,14 @@ object LocalLibrary {
     fun isLocal(uri: String): Boolean = uri.startsWith(PREFIX)
 
     /**
-     * What of [tracks] plays as one queue, asked for as a whole: the phone's
-     * own files where there are any, which have a player to themselves. Left
-     * to the first of them, a shelf headed by one uploaded file that is not on
-     * this phone played that and nothing else.
+     * What of [tracks] plays as one queue, asked for as a whole: those like
+     * the first, the phone's own files having a player to themselves. Shuffled
+     * whole, the local files shelf played whichever kind came up.
      */
-    fun together(tracks: List<CatalogTrack>): List<CatalogTrack> =
-        tracks.filter { isLocal(it.uri) }.ifEmpty { tracks }
+    fun together(tracks: List<CatalogTrack>): List<CatalogTrack> {
+        val local = tracks.firstOrNull()?.let { isLocal(it.uri) } ?: return tracks
+        return tracks.filter { isLocal(it.uri) == local }
+    }
 
     /**
      * How Spotify writes a local file into a playlist:

@@ -53,14 +53,16 @@ object ImportedFiles {
 
     /**
      * The phone's own files and those uploaded, as one list, the uploaded
-     * first. One that is here as well is played from here, with no network.
+     * first and none twice. One that is here as well is the uploaded one:
+     * Spotify's to play, in its queue and on every device, as from any
+     * playlist it is in.
      */
     fun shelf(files: List<CatalogTrack>, uploads: List<CatalogTrack>): List<CatalogTrack> {
         val left = files.toMutableList()
         val uploaded = uploads.map { upload ->
             val here = fileOf(upload, left) ?: return@map upload
             left -= here
-            here.copy(imported = true, addedAt = upload.addedAt ?: here.addedAt)
+            if (creditOf(upload.uri) == null && here.artist.isNotBlank()) upload.copy(artist = here.artist) else upload
         }
         return uploaded + left
     }
