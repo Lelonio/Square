@@ -99,6 +99,7 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         // At once, unlike offline below: a handshake under way is given up on
         // the moment it can only hang, and the downloads play (see engine.rs,
         // NETWORK_GONE).
+        if (gone == connected) turns++
         gone = !connected
         runCatching { dev.lelonio.square.nativecore.NativeBridge.setNetworkGone(!connected) }
         probeIfDoubtful()
@@ -278,6 +279,11 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         /** No network carries anything, as last seen: for what would otherwise fail and be blamed for it. */
         @Volatile
         var gone = false
+            private set
+
+        /** How many times the network has come or gone: the same before and after a question, it was there throughout. */
+        @Volatile
+        var turns = 0
             private set
 
         private const val TAG = "SquareNetwork"

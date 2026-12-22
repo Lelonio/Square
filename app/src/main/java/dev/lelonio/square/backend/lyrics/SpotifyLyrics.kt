@@ -62,23 +62,36 @@ object SpotifyLyrics {
 
         // The order, and every source in it, lives in LyricsLibrary, which
         // also keeps what it found and the source the listener chose.
-        val found = LyricsLibrary.lyrics(LyricsQuery(uri, title, artist, durationMs))
+        val query = LyricsQuery(uri, title, artist, durationMs)
+        val found = LyricsLibrary.lyrics(query)
 
         return withContext(Dispatchers.IO) {
-            // Nothing found is an answer worth keeping too, so a downloaded
-            // song with no words is not looked up again on every turn of the
-            // queue; see DownloadExtras.note.
-            if (found == null) {
-                // Nobody could be asked: no answer, and nothing to write down.
-                // Written, it took the place of the words kept with a download.
-                if (NetworkWatch.gone) return@withContext withNobodyToAsk(uri)
-                if (kept(uri) == null) DownloadExtras.note("lyrics", uri)
-                return@withContext null
-            }
-            if (LyricsLibrary.keptForGood(found)) {
+            if (found == null && NetworkWatch.gone) return@withContext withNobodyToAsk(uri)
+            if (found != null && LyricsLibrary.keptForGood(found)) {
                 runCatching { DownloadExtras.rememberLyrics(uri, json.encodeToString(found)) }
+            } else if (DownloadExtras.keeps(uri)) {
+                LyricsLibrary.later { keepForDownload(query) }
             }
             found
+        }
+    }
+
+    /**
+     * Words kept beside a downloaded song that has none: the best any source
+     * has that may be kept. None anywhere is written down too, so the song is
+     * not asked about on every turn of the queue (see DownloadExtras.note),
+     * but only when the network was there throughout: a question nobody heard
+     * is not an answer.
+     */
+    suspend fun keepForDownload(query: LyricsQuery) = withContext(Dispatchers.IO) {
+        if (NetworkWatch.gone || kept(query.uri) != null) return@withContext
+        val network = NetworkWatch.turns
+        val found = LyricsLibrary.forDownload(query)
+        android.util.Log.i("LyricsLibrary", "for the download of ${query.uri}: ${found?.source ?: "no lyrics"}")
+        if (found != null) {
+            runCatching { DownloadExtras.rememberLyrics(query.uri, json.encodeToString(found)) }
+        } else if (!NetworkWatch.gone && NetworkWatch.turns == network) {
+            DownloadExtras.note("lyrics", query.uri)
         }
     }
 

@@ -82,6 +82,11 @@ class SoloistPlayer(
 
     /** Whether the last play sent has been taken by Soloist. */
     private var delivered = false
+    private var deliveredAt = 0L
+
+    /** The song Soloist last named, and the one it had when the last play went out. */
+    private var lastNamed: String? = null
+    private var sentOver: String? = null
 
     /** The play that went out, until Soloist names the song it started. */
     private var sentUri: String? = null
@@ -846,7 +851,12 @@ class SoloistPlayer(
         val playingOurs = sentUri != null &&
             // Another song under the same name only once the play has got
             // there: Soloist started again meanwhile says the song it had.
-            (next.uri == sentUri || (delivered && next.trackSerial != sentSerial && next.uri != null && next.contextUri == sentContext))
+            // And never at first the song it had: back on the network it says
+            // that one again before the one asked for, and it was loaded over
+            // the file playing, which then began again.
+            (next.uri == sentUri || (delivered && next.trackSerial != sentSerial && next.uri != null && next.contextUri == sentContext &&
+                (next.uri != sentOver || System.currentTimeMillis() - deliveredAt > OLD_SONG_MS)))
+        next.uri?.let { lastNamed = it }
         val playingTheirs = sentUri == null && next.status == "playing"
         if (local != null && next.active && next.song != null && (playingOurs || playingTheirs)) {
             // Soloist plays it now: its queue is the one to show.
@@ -1421,6 +1431,7 @@ class SoloistPlayer(
         sentUri = current.mediaId
         if (file) startFile(current.mediaId, position, contextUri)
         delivered = false
+        sentOver = lastNamed.takeIf { it != current.mediaId }
         SoloistEngine.listSource = contextUri
         sentContext = when {
             goOn -> own.contextUri
@@ -1446,7 +1457,16 @@ class SoloistPlayer(
         sendJob = scope.launch(Dispatchers.IO) {
             if (gather > 0) kotlinx.coroutines.delay(gather)
             val arrived = { ok: Boolean ->
-                if (ok) main.post { if (sentUri == current.mediaId) { delivered = true; follow(SoloistEngine.state.value) } }
+                if (ok) main.post {
+                    if (sentUri == current.mediaId) {
+                        delivered = true
+                        deliveredAt = System.currentTimeMillis()
+                        follow(SoloistEngine.state.value)
+                        main.postDelayed({
+                            if (sentUri == current.mediaId && delivered) follow(SoloistEngine.state.value)
+                        }, OLD_SONG_MS + 100)
+                    }
+                }
                 ok
             }
             if (goOn && SoloistEngine.goOnAt(current.mediaId, paused)) {
@@ -2715,6 +2735,8 @@ class SoloistPlayer(
 
         /** Soloist players built so far; see [generation]. */
         private var built = 0
+        /** How long after a play Soloist may still name the song it had. */
+        private const val OLD_SONG_MS = 3_000L
         /** How far the music steps back under a voice note or a prompt. */
         private const val DUCK_FACTOR = 0.3f
 
