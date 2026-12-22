@@ -46,6 +46,12 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
      */
     var holdRefreshMillis: Float?
 
+    /** How much of what is sampled is shown, 0 to 1, read as the surface is drawn. Null is all of it. */
+    var backdropShown: (() -> Float)?
+
+    /** What the surface is made of, solid, while less than all of [backdropShown]. */
+    var backdropGround: androidx.compose.ui.graphics.Color?
+
     /**
      * Vendored addition: whether the end of a hold fades from the old capture
      * to the new one. Off for an effect that draws shapes of its own inside
@@ -66,6 +72,8 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     override var contentScale: Float = 1f
     override var renderEffect: RenderEffect? = null
     override var holdRefreshMillis: Float? = null
+    override var backdropShown: (() -> Float)? = null
+    override var backdropGround: androidx.compose.ui.graphics.Color? = null
     override var handsOver: Boolean = true
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
@@ -104,6 +112,8 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         padding = 0f
         renderEffect = null
         holdRefreshMillis = null
+        backdropShown = null
+        backdropGround = null
         handsOver = true
         effects()
     }

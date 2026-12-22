@@ -77,6 +77,7 @@ import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.MusicNotes
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
+import com.adamglin.phosphoricons.regular.Lightning
 import com.adamglin.phosphoricons.regular.Check
 import dev.lelonio.square.R
 import dev.lelonio.square.SquareApplication
@@ -162,7 +163,7 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                         SettingsDivider()
                         GlassSwitch(
                             label = stringResource(R.string.glass_clear_player),
-                            icon = PhosphorIcons.Regular.Gauge,
+                            icon = PhosphorIcons.Regular.Lightning,
                             checked = config.clearPlayer,
                             backdrop = backdrop,
                             onChange = store::setClearPlayer,

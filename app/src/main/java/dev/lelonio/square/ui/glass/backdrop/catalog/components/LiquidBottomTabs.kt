@@ -61,6 +61,10 @@ import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.catalog.utils.DampedDragAnimation
 import dev.lelonio.square.ui.glass.backdrop.catalog.utils.InteractiveHighlight
+import dev.lelonio.square.ui.glass.BARS_HOLD_MS
+import dev.lelonio.square.ui.glass.barGround
+import dev.lelonio.square.ui.glass.LocalBarsMoving
+import dev.lelonio.square.ui.glass.LocalBarsShown
 import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
 import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.ui.glass.backdrop.effects.lens
@@ -95,6 +99,9 @@ fun LiquidBottomTabs(
     height: Dp = 64.dp,
     content: @Composable RowScope.() -> Unit
 ) {
+    val barsMoving = LocalBarsMoving.current
+    val barsShown = LocalBarsShown.current
+    val ground = barGround(dev.lelonio.square.ui.theme.LocalLightTheme.current)
     val isLightTheme = !isSystemInDarkTheme()
     val resolvedAccentColor = accentColor ?: (
         if (isLightTheme) Color(0xFF0088FF)
@@ -197,9 +204,14 @@ fun LiquidBottomTabs(
                     translationX = panelOffset
                 }
                 .drawBackdrop(
+                    frozen = barsMoving,
+                    heldWhileMoving = barsMoving,
                     backdrop = backdrop,
                     shape = { RoundedCornerShape(percent = 50) },
                     effects = {
+                        if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+                        backdropShown = barsShown
+                        backdropGround = ground
                         vibrancy()
                         blur(8f.dp.toPx())
                         lens(24f.dp.toPx(), 24f.dp.toPx())
@@ -234,9 +246,13 @@ fun LiquidBottomTabs(
                         translationX = panelOffset
                     }
                     .drawBackdrop(
+                        frozen = barsMoving,
+                        heldWhileMoving = barsMoving,
                         backdrop = backdrop,
                         shape = { RoundedCornerShape(percent = 50) },
                         effects = {
+                            if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+                            backdropShown = barsShown
                             val progress = dampedDragAnimation.pressProgress
                             vibrancy()
                             blur(8f.dp.toPx())
@@ -272,9 +288,13 @@ fun LiquidBottomTabs(
                 .then(interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
+                    frozen = barsMoving,
+                    heldWhileMoving = barsMoving,
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { RoundedCornerShape(percent = 50) },
                     effects = {
+                        if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+                        backdropShown = barsShown
                         val progress = dampedDragAnimation.pressProgress
                         lens(
                             10f.dp.toPx() * progress,

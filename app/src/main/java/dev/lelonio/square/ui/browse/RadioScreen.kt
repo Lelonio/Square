@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui.browse
 
+import dev.lelonio.square.ui.components.arrives
 import dev.lelonio.square.ui.PageCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +156,7 @@ fun RadioScreen(
                     shelf.title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    modifier = Modifier.arrives("heading").padding(bottom = 2.dp),
                 )
             }
             item(key = "row_${shelfIndex}_${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
@@ -180,7 +181,7 @@ fun RadioScreen(
                     stringResource(R.string.stations_for_you),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 2.dp),
+                    modifier = Modifier.arrives("heading").padding(top = 18.dp, bottom = 2.dp),
                 )
             }
 
@@ -228,7 +229,7 @@ private fun MixTile(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.arrives("caption").padding(top = 8.dp),
             )
         }
     }
@@ -292,16 +293,14 @@ private fun StationTile(seed: CatalogTrack, onClick: () -> Unit) {
                 .align(Alignment.BottomStart)
                 .padding(12.dp),
         ) {
-            Text(
-                stringResource(R.string.radio_of, seed.artist),
+            Text(modifier = Modifier.arrives("caption"), text = stringResource(R.string.radio_of, seed.artist),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                seed.name,
+            Text(modifier = Modifier.arrives("caption"), text = seed.name,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.7f),
                 maxLines = 1,

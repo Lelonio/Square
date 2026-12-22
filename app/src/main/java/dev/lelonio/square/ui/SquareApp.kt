@@ -1,8 +1,13 @@
 package dev.lelonio.square.ui
 
+import dev.lelonio.square.ui.components.TravelEasing
+import dev.lelonio.square.ui.components.LocalTabShared
+import dev.lelonio.square.ui.components.TabMotion
+import dev.lelonio.square.ui.components.TabPage
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
@@ -442,6 +447,9 @@ private val TAB_ROUTES =
 /** The tabs in the order the bar shows them. */
 private val TAB_ORDER = listOf(Routes.HOME, Routes.NEW, Routes.RADIO, Routes.LIBRARY, Routes.SEARCH)
 
+/** Where each tab sits across the screen, as a share of its width. */
+private val TAB_X = floatArrayOf(0.144f, 0.322f, 0.5f, 0.678f, 0.857f)
+
 /**
  * +1 when moving to a tab to the right of the one left, -1 to the left; null
  * when either end is not a main tab.
@@ -450,33 +458,130 @@ private fun tabStep(from: String?, to: String?): Int? {
     val a = TAB_ORDER.indexOf(from)
     val b = TAB_ORDER.indexOf(to)
     if (a < 0 || b < 0 || a == b) return null
+    TabMotion.origin = TAB_X[b]
+    TabMotion.from = TAB_ORDER[a]
+    TabMotion.to = TAB_ORDER[b]
     return if (b > a) 1 else -1
 }
+
+/**
+ * A tab tapped while on a page that is no tab (a playlist, an artist): moves
+ * like a change between tabs, the page left going up and the tab's elements
+ * coming up. Null otherwise, and with the pieces off.
+ */
+private fun detailLeave(from: String?, to: String?): Int? {
+    if (!TabMotion.pieces || !TabMotion.tapped) return null
+    if (from == null || from in TAB_ORDER) return null
+    val b = TAB_ORDER.indexOf(to)
+    if (b < 0) return null
+    TabMotion.origin = TAB_X[b]
+    return 1
+}
+
+/**
+ * The bar and the pill over it going for the settings and coming back, as one
+ * piece: the pill's glass is the bar component's own and cannot be moved apart
+ * from it. Going, faster as they go; coming back, slower and slower until
+ * they are in their place.
+ */
+private fun barsMotion(leaving: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<Float> = when {
+    !TabMotion.pieces -> tween(220)
+    leaving -> tween(
+        durationMillis = 300,
+        delayMillis = 30,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.75f, 0.35f),
+    )
+    else -> tween(
+        durationMillis = 460,
+        delayMillis = 100,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.1f, 0.7f, 0.2f, 1f),
+    )
+}
+
+/** The settings opening over a page or closing back to it: moves like a tab change. */
+private fun settingsChange(from: String?, to: String?): Int? {
+    if (!TabMotion.pieces || !TabMotion.settingsMove) return null
+    return if (from == Routes.SETTINGS || to == Routes.SETTINGS) 1 else null
+}
+
+private fun tabChange(from: String?, to: String?): Int? =
+    tabStep(from, to) ?: detailLeave(from, to) ?: settingsChange(from, to)
+
+/** Opens the settings the way a tab opens: the page goes, the settings come up, the picture travels. */
+private fun NavHostController.openSettings() {
+    if (currentDestination?.route == Routes.SETTINGS) return
+    // The library has no picture of its own in its heading. Tapped just after
+    // changing to it, the picture is the one of the page still going, and the
+    // settings then opened out of a page that was no longer the one in front.
+    if (TabMotion.moving && currentDestination?.route == Routes.LIBRARY) return
+    TabMotion.settingsMove = true
+    TabMotion.from = currentDestination?.route
+    TabMotion.to = Routes.SETTINGS
+    TabMotion.step = 1
+    TabMotion.leaving()
+    navigate(Routes.SETTINGS)
+}
+
+private fun NavHostController.closeSettings() {
+    TabMotion.settingsMove = true
+    TabMotion.from = Routes.SETTINGS
+    TabMotion.to = previousBackStackEntry?.destination?.route
+    TabMotion.step = 1
+    TabMotion.leaving()
+    popBackStack()
+}
+
+/** The page of a playlist or an artist, left by a tab: it goes up and fades. */
+private fun detailExit(): androidx.compose.animation.ExitTransition =
+    androidx.compose.animation.slideOutVertically(
+        tween(260, easing = TravelEasing),
+    ) { -it / 24 } + androidx.compose.animation.fadeOut(tween(200))
 
 /*
  * A tab change has to survive being interrupted, because the bar invites it:
  * drag the indicator back and forth and every release is another change (#171).
- * The first version slid, faded and scaled both pages on a spring that took
- * half a second to settle, so a quick run of changes stacked three or four
- * half-faded pages over each other, every one of them scaling — and a scaled
- * page re-records all the glass on it each frame.
+ * So the pages only fade, and the one left is soon gone. The two fades overlap,
+ * the old page going out slower than it used to, so that nothing dips to the
+ * black behind them on the way.
  *
- * So the page left goes almost at once and goes nowhere, and only the page
- * arriving moves: in from the side its tab is on, a short way, starting as the
- * old one is nearly gone. However fast the changes come, no more than two
- * pages are ever on screen, and only one of them for more than a tenth of a
- * second. Nothing scales.
+ * With the pieces on, the arriving page's titles and covers each glide to their
+ * place (see PageArrival) and the page itself does no moving. Without them it
+ * comes in a short way from the side its tab is on, as one.
  */
-private const val TAB_EXIT_MS = 100
+private fun <T> pageTravel() = tween<T>(TabMotion.TRAVEL_MS, easing = TravelEasing)
 
-private fun tabEnter(step: Int): androidx.compose.animation.EnterTransition =
-    androidx.compose.animation.slideInHorizontally(
+private fun tabOrigin() = androidx.compose.ui.graphics.TransformOrigin(TabMotion.origin, 1f)
+
+private fun tabEnter(step: Int, pop: Boolean = false): androidx.compose.animation.EnterTransition {
+    TabMotion.step = step
+    // Going back, the page left is the one on top, so it is the one that fades,
+    // over a page that is already there.
+    if (pop && TabMotion.pieces) return androidx.compose.animation.EnterTransition.None
+    // The page itself comes up from its top (see TabPage); it needs no fade.
+    if (TabMotion.pieces && step != 0) return androidx.compose.animation.EnterTransition.None
+    // With the pieces on, the page's first cover travels to its place above
+    // the pages while the page itself only fades; the old page stays whole
+    // until the new one is up, so the dark behind never shows.
+    if (TabMotion.pieces) {
+        return androidx.compose.animation.fadeIn(tween(180))
+    }
+    // Off, the change is the one the app had before: the page slides in a short
+    // way as the old one is nearly gone.
+    return androidx.compose.animation.slideInHorizontally(
         tween(260, delayMillis = TAB_SETTLE_MS, easing = androidx.compose.animation.core.EaseOutCubic),
     ) { it * step / 16 } +
         androidx.compose.animation.fadeIn(tween(180, delayMillis = TAB_SETTLE_MS + TAB_EXIT_MS / 2))
+}
 
-private fun tabExit(): androidx.compose.animation.ExitTransition =
-    androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS, delayMillis = TAB_SETTLE_MS))
+private fun tabExit(pop: Boolean = false): androidx.compose.animation.ExitTransition {
+    val step = TabMotion.step
+    // The elements of the page left go up by themselves (see PageArrival); the
+    // page is only kept until they have gone.
+    if (TabMotion.pieces && step != 0) {
+        return androidx.compose.animation.fadeOut(tween(1, delayMillis = dev.lelonio.square.ui.components.LEAVE_KEEP_MS))
+    }
+    return androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS, delayMillis = TAB_SETTLE_MS))
+}
 
 /**
  * How long a tab change waits before it moves.
@@ -487,8 +592,11 @@ private fun tabExit(): androidx.compose.animation.ExitTransition =
  * the clock: its first frame on screen came a good half of the way in, and
  * the page arrived with a jump. Held this long, the old page stands still
  * while the new one is built, and the movement is drawn from its start.
+ * A flagship builds it in a frame or two and hardly waits.
  */
 private const val TAB_SETTLE_MS = 120
+
+private const val TAB_EXIT_MS = 100
 
 /** How many stations the radio tab offers. Enough to scroll, few enough to read. */
 private const val RADIO_SEEDS = 36
@@ -1629,7 +1737,7 @@ fun SquareApp(
             Box(Modifier.fillMaxSize()) {
                 val navController = rememberNavController()
                 // The settings, for the headings of the main tabs; see tabAccount.
-                androidx.compose.runtime.SideEffect { openSettings.value = { navController.navigate(Routes.SETTINGS) } }
+                androidx.compose.runtime.SideEffect { openSettings.value = { navController.openSettings() } }
                 val openList: (CatalogPlaylist) -> Unit = { playlist ->
                     if (playlist.uri == dev.lelonio.square.data.Catalog.DJ_URI) startDj()
                     else navController.openPlaylist(viewModel, playlist)
@@ -1751,11 +1859,31 @@ fun SquareApp(
                 // its own, and the tab bar and the now-playing bar step out of
                 // the way for it instead of floating over a form.
                 val chromeHidden = route == Routes.SETTINGS
-                val chrome by animateFloatAsState(
-                    if (chromeHidden) 0f else 1f,
-                    tween(220),
-                    label = "chrome",
-                )
+                // How much of the bar and the pill over it is there: they sink out of
+                // the screen together and come back up the same way. With animated
+                // tab changes off, they fade.
+                val bars = androidx.compose.animation.core.updateTransition(chromeHidden, label = "chrome")
+                val chrome by bars.animateFloat(
+                    transitionSpec = { barsMotion(leaving = targetState) },
+                    label = "bar",
+                ) { if (it) 0f else 1f }
+                // What the bars' glass shows of the page: gone once they are away,
+                // and faded up only after they are back in their place.
+                val glassShown by bars.animateFloat(
+                    transitionSpec = {
+                        if (targetState) tween(1, delayMillis = 340) else tween(350, delayMillis = 560)
+                    },
+                    label = "barGlass",
+                ) { if (it && TabMotion.pieces) 0f else 1f }
+
+                // The pill takes its pull with it when it goes: a player dragged part of
+                // the way up is never told the drag is over, and stood there until
+                // back was answered. So it is put down here, going and again once the
+                // bars are gone, in case the finger pulled it on in between.
+                val barsGone = chrome <= 0.01f
+                LaunchedEffect(chromeHidden, barsGone) {
+                    if (expand.value > 0f && expand.value < 1f) expand.animateTo(0f)
+                }
 
                 // Lists end above the bottom bar and the mini player rather than
                 // scrolling behind them.
@@ -1885,6 +2013,17 @@ fun SquareApp(
                                 }
                             },
                     ) {
+                    val tabPieces by remember {
+                        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                    }.tabPieces.collectAsStateWithLifecycle()
+                    TabMotion.pieces = tabPieces
+                    @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+                    androidx.compose.animation.SharedTransitionLayout {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalTabShared provides this) {
+                    // Back from a tab other than the first goes to the first, and is
+                    // made like a tap on it; not while the player is over the page.
+                    val tabBack: (() -> Unit)? =
+                        if (expand.value > 0.5f) null else ({ navController.switchTab(Routes.HOME) })
                     NavHost(
                         navController,
                         startDestination = Routes.HOME,
@@ -1902,7 +2041,8 @@ fun SquareApp(
                         // other way. Going back to Home is a pop underneath,
                         // and moves the same as any other tab change.
                         enterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             // A page opened from a cover grows out of it, which
                             // the page does itself; see PageMorph.
                             if (targetState.destination.route == Routes.PLAYLIST &&
@@ -1919,11 +2059,16 @@ fun SquareApp(
                             }
                         },
                         exitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (targetState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.opening(targetState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER &&
+                                initialState.destination.route != Routes.SETTINGS
+                            ) {
+                                detailExit()
                             } else if (step != null) {
                                 tabExit()
                             } else {
@@ -1931,31 +2076,38 @@ fun SquareApp(
                             }
                         },
                         popEnterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
                             ) {
                                 androidx.compose.animation.EnterTransition.None
                             } else if (step != null) {
-                                tabEnter(step)
+                                tabEnter(step, pop = true)
                             } else {
                                 fadeIn(tween(200))
                             }
                         },
                         popExitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER &&
+                                initialState.destination.route != Routes.SETTINGS
+                            ) {
+                                detailExit()
                             } else if (step != null) {
-                                tabExit()
+                                tabExit(pop = true)
                             } else {
                                 slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(200))
                             }
                         },
                     ) {
                         composable(Routes.HOME) {
+                            TabPage(Routes.HOME) {
                             LaunchedEffect(Unit) {
                                 viewModel.loadBrowse()
                             }
@@ -2051,7 +2203,7 @@ fun SquareApp(
                                 onUseYouTube = {
                                     preferences.setBackend(dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)
                                 },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenSettings = { navController.openSettings() },
                                 friends = friends,
                                 onOpenFriends = {
                                     friendsOpen = true
@@ -2061,9 +2213,11 @@ fun SquareApp(
                                     viewModel.loadFriends()
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.NEW) {
+                            TabPage(Routes.NEW, back = tabBack) {
                             // A source that lays out its own page of what is new
                             // gets that page; the one below is built out of
                             // Spotify's gateway and has nothing to show for any
@@ -2085,7 +2239,7 @@ fun SquareApp(
                                     },
                                     onOpen = openList,
                                 )
-                                return@composable
+                                return@TabPage
                             }
                             LaunchedEffect(webApi.connected) {
                                 viewModel.loadNewPage()
@@ -2120,9 +2274,11 @@ fun SquareApp(
                                     }
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.RADIO) {
+                            TabPage(Routes.RADIO, back = tabBack) {
                             // The same for the stations; see the New tab above.
                             if (backend != dev.lelonio.square.backend.BackendId.SPOTIFY) {
                                 LaunchedEffect(backend) { viewModel.loadSourceRadio() }
@@ -2136,7 +2292,7 @@ fun SquareApp(
                                     },
                                     onOpen = openList,
                                 )
-                                return@composable
+                                return@TabPage
                             }
                             LaunchedEffect(Unit) { viewModel.loadBrowse() }
                             RadioScreen(
@@ -2189,9 +2345,11 @@ fun SquareApp(
                                     }
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.SEARCH) {
+                            TabPage(Routes.SEARCH) {
                             SearchScreen(
                                 state = search,
                                 onQuery = viewModel::onSearchQuery,
@@ -2254,9 +2412,11 @@ fun SquareApp(
                                 onLoadMore = viewModel::loadMoreSearch,
                                 backdrop = artBackdrop,
                             )
+                            }
                         }
 
                         composable(Routes.LIBRARY) {
+                            TabPage(Routes.LIBRARY, back = tabBack) {
                             LaunchedEffect(backend, state is MainViewModel.UiState.Ready) { viewModel.syncListeningHistory() }
                             LibraryScreen(
                                 state = state,
@@ -2312,7 +2472,7 @@ fun SquareApp(
                                 onUseYouTube = {
                                     preferences.setBackend(dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)
                                 },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenSettings = { navController.openSettings() },
                                 onOpenArtist = { artist ->
                                     viewModel.openContext(
                                         artist.uri,
@@ -2325,9 +2485,15 @@ fun SquareApp(
                                 },
                                 backdrop = artBackdrop,
                             )
+                            }
                         }
 
                         composable(Routes.SETTINGS) {
+                            TabPage(
+                                Routes.SETTINGS,
+                                back = if (expand.value > 0.5f) null else ({ navController.closeSettings() }),
+                                blocksWhileMoving = true,
+                            ) {
                             SettingsScreen(
                                 state = state,
                                 webApi = webApi,
@@ -2341,7 +2507,7 @@ fun SquareApp(
                                 onShowTutorial = { showTutorial = true },
                                 language = language,
                                 onLanguage = setLanguage,
-                                onBack = { navController.popBackStack() },
+                                onBack = { navController.closeSettings() },
                                 onYouTubeSignIn = { showYouTubeLogin = true },
                                 onYouTubeChannelChange = {
                                     // A different channel is a different
@@ -2351,6 +2517,7 @@ fun SquareApp(
                                     viewModel.loadYouTubeHome(force = true)
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.PLAYLIST) { navEntry ->
@@ -2597,6 +2764,8 @@ fun SquareApp(
                         }
 
                     }
+                    }
+                    }
                 }
 
                 }
@@ -2648,7 +2817,9 @@ fun SquareApp(
                         // player still swallows the taps meant for the
                         // transport.
                         .graphicsLayer {
-                            alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) * chrome
+                            val there = if (TabMotion.pieces) (chrome * 2f).coerceIn(0f, 1f) else chrome
+                            alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) * there
+                            if (TabMotion.pieces) translationY = (1f - chrome) * size.height
                         }
                         .onSizeChanged {
                             if (!tabBarScroll.isInline) {
@@ -2670,14 +2841,25 @@ fun SquareApp(
                     val playerTravelling: () -> Boolean = remember(expand) {
                         { expand.value > 0.001f && expand.value < 0.999f }
                     }
-                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
+                    // Going for the settings or coming back, the bars carry the glass
+                    // they have: see LocalBarsMoving.
+                    val barsAway: () -> Boolean = remember(bars) {
+                        { bars.targetState || (bars.currentState && chrome < 1f) }
+                    }
+                    val barsShown: () -> Float = remember(bars) { { glassShown } }
+                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling, barsAway) {
                         // And while a page grows under it, for the same reason.
-                        { playerTravelling() || PageMorph.moving() || barFrozen() }
+                        { playerTravelling() || PageMorph.moving() || barsAway() || barFrozen() }
+                    }
+                    val barCarried: () -> Boolean = remember(playerTravelling, barsAway) {
+                        { playerTravelling() || barsAway() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
                         dev.lelonio.square.ui.glass.LocalGlassFrozen provides barHeld,
-                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides playerTravelling,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides barCarried,
+                        dev.lelonio.square.ui.glass.LocalBarsMoving provides barsAway,
+                        dev.lelonio.square.ui.glass.LocalBarsShown provides barsShown,
                     ) {
                     // One pane of glass, given to both the bar and the pill
                     // above it — which is how the reference does it: the tab bar
@@ -2755,6 +2937,7 @@ fun SquareApp(
                         config = barConfig,
                         shape = barShape,
                         highlightAlpha = 0.3f,
+                        easesOnTabs = true,
                     )
                     // The same pane, on the pill above it, unless the settings
                     // have singled that one out.
@@ -2765,6 +2948,7 @@ fun SquareApp(
                             config = pillConfig,
                             shape = barShape,
                             highlightAlpha = 0.3f,
+                            easesOnTabs = true,
                         )
                     }
 
@@ -3089,7 +3273,8 @@ fun SquareApp(
                             ) {
                             LiquidBottomTabs(
                                 selectedTabIndex = selectedTabIndex,
-                                onTabSelected = { index ->
+                                onTabSelected = select@{ index ->
+                                    if (navController.currentDestination?.route == Routes.SETTINGS) return@select
                                     viewModel.clearPageHistory()
                                     if (tabRoutes[index] == Routes.SEARCH) searchOpen = true
                                     navController.switchTab(tabRoutes[index])
@@ -3470,7 +3655,7 @@ fun SquareApp(
                 }
 
                 if (playback.hasItem && chrome > 0.01f) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome.coerceIn(0f, 1f) }) {
                     NowPlayingSheet(
                         progress = expand,
                         background = {
@@ -4760,6 +4945,16 @@ private fun MainViewModel.PlaylistState.sourceLabel(): String {
 }
 
 private fun NavHostController.switchTab(route: String) {
+    // The bar is on its way out under the settings. A finger still on its lit slot
+    // lets go now and would change the tab beneath them, closing them half way.
+    if (currentDestination?.route == Routes.SETTINGS) return
+    if (currentDestination?.route != route) {
+        // Which pieces travel has to be known before the new page is composed,
+        // or its pieces are not there when the change starts.
+        TabMotion.tapped = currentDestination?.route !in TAB_ORDER
+        TabMotion.step = tabChange(currentDestination?.route, route) ?: 0
+        TabMotion.leaving()
+    }
     if (currentDestination?.route == route) return
     navigate(route) {
         // No `saveState`/`restoreState`, and that is the fix rather than a

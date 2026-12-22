@@ -731,7 +731,10 @@ private class DrawBackdropNode(
                 handoverMillis = StillHandoverMillis
                 layer = fresh
             }
-            val endingHold = !leavingStill && refreshAfterHold && effectScope.handsOver
+            // Not where the capture is only now coming up from nothing: there is no
+            // old one on the screen to cross from.
+            val shown = effectScope.backdropShown?.invoke() ?: 1f
+            val endingHold = !leavingStill && refreshAfterHold && effectScope.handsOver && shown >= 1f
             if (endingHold) {
                 handoverMillis = HandoverMillis
                 val keeper = handoverLayer
@@ -764,6 +767,7 @@ private class DrawBackdropNode(
             layer.topLeft =
                 if (padding != 0f) IntOffset(-padding.toInt(), -padding.toInt())
                 else IntOffset.Zero
+            layer.alpha = shown
 
             val handover = handoverLayer
             val fade = if (handover != null && handoverStartedAt != 0L) {
@@ -815,6 +819,9 @@ private class DrawBackdropNode(
                     drawLayer(target)
                 }
             }
+
+            // Solid under a capture that is not all there yet.
+            if (shown < 1f) effectScope.backdropGround?.let { drawRect(it) }
 
             if (still != null && stillAlpha > 0f) {
                 fun DrawScope.paintStill() {

@@ -337,6 +337,8 @@
     <string name="settings_group_cleanup_summary">Gespeicherte Listen und temporäre Dateien löschen</string>
     <string name="settings_group_language_summary">Die Sprache der App</string>
     <string name="settings_group_appearance_summary">Leiste und Schrift</string>
+    <string name="settings_group_animations">Animationen</string>
+    <string name="settings_group_animations_summary">Wie sich Seiten öffnen und Tabs wechseln</string>
     <string name="settings_group_system_summary">Berechtigungen, Akku und Links</string>
     <string name="settings_group_about_summary">Lizenzen und Berichte</string>
     <string name="settings_group_help_summary">Community, Diskussionen und Probleme</string>
@@ -699,6 +701,8 @@
     <string name="theme_pure_black_note">Im dunklen Design Seiten auf echtem Schwarz: Auf einem OLED-Bildschirm sind diese Pixel aus.</string>
     <string name="pages_from_cover">Seiten aus dem Cover öffnen</string>
     <string name="pages_from_cover_note">Aus: Die Seite schiebt sich wie früher herein, das schont ältere Handys.</string>
+    <string name="tab_pieces">Animierte Seitenwechsel</string>
+    <string name="tab_pieces_note">Jedes Teil einer Seite kommt nach dem darüber hoch, die Teile der alten Seite gehen nach oben weg. Aus: Die Seite schiebt sich als Ganzes herein.</string>
     <string name="lyrics_folder_title">Songtext-Dateien</string>
     <string name="lyrics_folder_choose">Musikordner wählen</string>
     <string name="lyrics_folder_forget">Ordner vergessen</string>
