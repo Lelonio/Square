@@ -2203,7 +2203,7 @@ pub fn set_playlist_cover(playlist_uri: &str, upload_token: &str) -> EngineResul
 /// - `playlist <uri> [text]`: its rows that are not plain tracks, those whose
 ///   URI has `text` in it, and the last five, with every attribute.
 /// - `ext <uri> <kind>...`: what extended metadata has for it, by kind.
-/// - `get <path>`: a GET on the access point.
+/// - `get <path>`, `getas <path>`: a GET on the access point.
 pub fn probe(text: &str) -> EngineResult<String> {
     let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
     let session = with_session(|s| s.clone())?;
@@ -2248,15 +2248,22 @@ pub fn probe(text: &str) -> EngineResult<String> {
                 }
                 Ok(out)
             }
-            ["get", path] => {
+            // `getas`: with the platform and version the home page is asked with.
+            [verb @ ("get" | "getas"), path] => {
+                let headers = (*verb == "getas").then(|| {
+                    let mut headers = http::HeaderMap::new();
+                    headers.insert("app-platform", http::HeaderValue::from_static(crate::pathfinder::APP_PLATFORM));
+                    headers.insert("spotify-app-version", http::HeaderValue::from_static(crate::pathfinder::APP_VERSION));
+                    headers
+                });
                 let bytes = session
                     .spclient()
-                    .request(&Method::GET, path, None, None)
+                    .request(&Method::GET, path, headers, None)
                     .await
                     .map_err(|e| format!("{e}"))?;
                 Ok(format!("{} bytes {}", bytes.len(), readable(&bytes)))
             }
-            _ => Err("playlist, ext or get".into()),
+            _ => Err("playlist, ext, get or getas".into()),
         }
     })
 }

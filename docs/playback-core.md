@@ -141,3 +141,25 @@ upload, in a playlist:
 - Square shows and plays them as songs (see `ImportedFiles`), and reads a
   playlist with them whole; an episode of a podcast still sends it to the
   slower reading by pages.
+
+### How a file is uploaded
+
+Read in Spotify for Android 9.2.14; nothing of it sent from Square yet. On the
+access point, under `/library-user-customization/api/v1/`, protobuf both ways:
+
+1. `GET quota`: { 5: int64, 6: int64 }, the time used and allowed, in an order
+   and a unit not yet seen.
+2. `POST images`, the cover's bytes with their own content type: { 1: image id }.
+3. `POST episodes`: { 1: title, 2: a text left out when blank, 6: media type
+   (1 audio, 2 video), 7: how many parts (1 for audio), 9: image id, 11:
+   length in ms, 12: artist, 13: album, 14: explicit }. The names cut at 200
+   characters. Answers { 1, 2: strings, the episode's id or address among them,
+   3: repeated { 1: url, 2: part number from 1 }, 4: a status }.
+4. `PUT` on each url, the file cut in as many equal parts, with its own content
+   type. Nothing is sent to say it is over.
+5. `GET episodes/{id}/readiness` until it is ready: `READY`, `PROCESSING`,
+   `FAILED`.
+
+Asked by Square in December 2026: `readiness` answered for a file uploaded with
+Spotify's app; `quota` answered 403, and so did the list of uploaded files
+(`spotify:playlist:37i9dQZEVXhds8kU6ckEgw`).
