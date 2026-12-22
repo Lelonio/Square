@@ -74,3 +74,12 @@ strip = "symbols"
 # ordinary Java exception (see ffi::guard) and lets a panic on one of
 # librespot's own worker threads kill that task instead of the process.
 panic = "unwind"
+
+# For a build going straight onto a test phone: optimised, but each crate on
+# its own and only what changed. The release spends two minutes putting the
+# whole tree together again for a line changed in one file.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

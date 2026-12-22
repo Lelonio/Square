@@ -878,12 +878,17 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
     mut env: JNIEnv,
     _class: JClass,
     json: JString,
+    store: JString,
 ) {
     let json = match env.get_string(&json) {
         Ok(value) => String::from(value),
         Err(_) => return,
     };
-    guard(&mut env, "SetLocalFiles", || engine::set_local_files(&json));
+    let store = match env.get_string(&store) {
+        Ok(value) => String::from(value),
+        Err(_) => return,
+    };
+    guard(&mut env, "SetLocalFiles", || engine::set_local_files(&json, &store));
 }
 
 #[no_mangle]

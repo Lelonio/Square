@@ -248,9 +248,10 @@ object NativeBridge {
     /**
      * Which file on this phone each local entry of a Spotify playlist is, as a
      * JSON object of `spotify:local:` URIs to paths. The engine plays those
-     * entries from the files; see MainViewModel.withDeviceFiles.
+     * entries from the files; see MainViewModel.withDeviceFiles. How loud each
+     * is, measured once, is kept in the file [store].
      */
-    fun setLocalFiles(json: String) = nativeSetLocalFiles(json)
+    fun setLocalFiles(json: String, store: String) = nativeSetLocalFiles(json, store)
 
     /**
      * Appends an item to one of the user's playlists through the playlist
@@ -647,7 +648,7 @@ object NativeBridge {
     private external fun nativeSetTrimSilence(enabled: Boolean)
     private external fun nativeSetHoldEnd(enabled: Boolean)
     private external fun nativeSetSleepTimer(value: Long)
-    private external fun nativeSetLocalFiles(json: String)
+    private external fun nativeSetLocalFiles(json: String, store: String)
     private external fun nativeAddToPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeRemoveFromPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeMoveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int)

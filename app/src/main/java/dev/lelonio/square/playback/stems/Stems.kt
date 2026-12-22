@@ -70,8 +70,17 @@ object Stems {
         appContext = app
         val saved = prefs(app).getString(KEY_CHOICE, null)
         _choice.value = Choice.entries.firstOrNull { it.name == saved } ?: Choice.QUALITY
-        // Already downloaded: loaded straight away, so it is ready when asked.
-        if (file(app, _choice.value).length() == _choice.value.size) want()
+        // Not loaded here: seconds of processor and the GPU, on every start,
+        // for an effect most starts never use. See [ready] and [want].
+    }
+
+    /**
+     * The controls are on screen: a model already downloaded is loaded now, so
+     * it is there when they are moved. Nothing is downloaded for looking.
+     */
+    fun ready() {
+        val context = appContext ?: return
+        if (file(context, _choice.value).length() == _choice.value.size) want()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("stems", Context.MODE_PRIVATE)
