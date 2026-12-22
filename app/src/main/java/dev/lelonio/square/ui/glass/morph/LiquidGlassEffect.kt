@@ -398,6 +398,14 @@ fun BackdropEffectScope.liquidGlassIndicator(
 }
 
 /**
+ * Whether an indicator pressed by [progress] has no glass to draw: from
+ * Android 13 on [liquidGlassIndicator] does nothing at rest, where the chains
+ * before it are frosted.
+ */
+fun glassAsleep(progress: Float): Boolean =
+    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && progress <= 0f
+
+/**
  * How much of the resting indicator — the plain filled pill — still shows at
  * [progress]: upstream fades it out over the first 0.15 of the press.
  */

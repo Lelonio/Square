@@ -82,6 +82,23 @@ private const val HoldRefreshMillis = 110f
 
 private val NeverFrozen: () -> Boolean = { false }
 
+/** What there is to do for a surface whose glass is not doing anything for now. */
+enum class RestingGlass {
+    /** Its glass is at work. */
+    None,
+
+    /**
+     * Nothing behind it has to be drawn: its own surface hides it, or lets the
+     * same thing show from under it.
+     */
+    Covered,
+
+    /** What is behind it is drawn as it is, without a layer to bend it in. */
+    Straight,
+}
+
+private val NeverResting: () -> RestingGlass = { RestingGlass.None }
+
 /** Defensive cap on a loop-bucket pool's size — see [DrawBackdropNode.drawBucketedLayer]. */
 private const val LoopPoolMaxSize = 64
 
@@ -178,7 +195,9 @@ fun Modifier.drawBackdrop(
     // whole capture + blur/lens chain only needs to run once per bucket, ever,
     // instead of on every frame of every loop. Null (default) keeps the single-
     // layer behavior unchanged.
-    loopBucket: (() -> Int)? = null
+    loopBucket: (() -> Int)? = null,
+    /** Vendored addition: read as the surface is drawn; see [RestingGlass]. */
+    resting: () -> RestingGlass = NeverResting
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -233,7 +252,8 @@ fun Modifier.drawBackdrop(
                 backdropScale = backdropScale.coerceIn(0.05f, 1f),
                 frozen = frozen,
                 heldWhileMoving = heldWhileMoving,
-                loopBucket = loopBucket
+                loopBucket = loopBucket,
+                resting = resting
             )
         )
 }
@@ -251,7 +271,8 @@ private class DrawBackdropElement(
     val backdropScale: Float,
     val frozen: () -> Boolean,
     val heldWhileMoving: () -> Boolean,
-    val loopBucket: (() -> Int)?
+    val loopBucket: (() -> Int)?,
+    val resting: () -> RestingGlass = NeverResting
 ) : ModifierNodeElement<DrawBackdropNode>() {
 
     override fun create(): DrawBackdropNode {
@@ -268,7 +289,8 @@ private class DrawBackdropElement(
             backdropScale = backdropScale,
             frozen = frozen,
             heldWhileMoving = heldWhileMoving,
-            loopBucket = loopBucket
+            loopBucket = loopBucket,
+            resting = resting
         )
     }
 
@@ -302,6 +324,7 @@ private class DrawBackdropElement(
         node.backdropScale = backdropScale
         node.frozen = frozen
         node.heldWhileMoving = heldWhileMoving
+        node.resting = resting
         if (node.loopBucket !== loopBucket) {
             // A different bucket function (or losing/gaining one) invalidates
             // whatever's pooled — the old buckets no longer mean anything under
@@ -380,7 +403,8 @@ private class DrawBackdropNode(
     var backdropScale: Float,
     var frozen: () -> Boolean,
     var heldWhileMoving: () -> Boolean,
-    var loopBucket: (() -> Int)?
+    var loopBucket: (() -> Int)?,
+    var resting: () -> RestingGlass
 ) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode, Modifier.Node() {
 
     private val effectScope =
@@ -405,7 +429,7 @@ private class DrawBackdropNode(
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
-        if (sharing) {
+        if (sharing || (resting() != RestingGlass.None)) {
             // The shader has cut the glass out already, along the plain rounded
             // rectangle this cuts what is drawn on it by. That one the renderer
             // does as it draws, where the other outlines need a mask, and the
@@ -954,7 +978,15 @@ private class DrawBackdropNode(
         onDrawBehind?.invoke(this)
         sharedVersion
         val shared = effectScope.shared
-        val contentRecorded = if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) {
+        val rests = resting()
+        val contentRecorded = if (rests != RestingGlass.None) {
+            if (rests == RestingGlass.Straight) {
+                with(backdrop) { drawBackdrop(effectScope, layoutCoordinates, layerBlock) }
+            }
+            // The layer is as it was left; taken again as the glass wakes up.
+            surfaceDirty = true
+            true
+        } else if (shared != null && android.os.Build.VERSION.SDK_INT >= 34) {
             drawShared(shared)
             true
         } else {
@@ -975,7 +1007,7 @@ private class DrawBackdropNode(
                 }
             }
         }
-        surfaceDirty = false
+        surfaceDirty = rests != RestingGlass.None
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
