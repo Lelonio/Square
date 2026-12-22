@@ -369,6 +369,15 @@ object LyricsLibrary {
     suspend fun cachedLyrics(uri: String): Lyrics? =
         cached(uri)?.takeIf { it.chosen || shows(uri, it.lyrics) }?.lyrics
 
+    /** Any words kept for the song, [download]'s first, whatever their source and age: for want of better. */
+    suspend fun anyKept(uri: String, download: Lyrics?): Lyrics? =
+        listOfNotNull(
+            download,
+            memory.get(uri)?.lyrics ?: withContext(Dispatchers.IO) {
+                runCatching { json.decodeFromString<Entry>(file(uri)!!.readText()).lyrics }.getOrNull()
+            },
+        ).firstOrNull { it.lines.isNotEmpty() && !Instrumental.only(it) }
+
     /** What every source has for the song, from the song's one survey, in the usual order. */
     suspend fun everySource(query: LyricsQuery): List<Pair<LyricsSource, Lyrics?>> =
         survey(query).map { (source, answer) -> source to runCatching { answer.await() }.getOrNull() }

@@ -349,6 +349,7 @@ class SoloistPlayer(
         voice?.adopt(uri, positionMs, local?.getOrNull(localIndex)?.mediaMetadata?.extras?.getString(EXTRA_CONTEXT_URI))
         filePlaying = true
         startedFile = uri
+        sayFileQuality()
     }
 
     /** The file of the list being sent, started now. */
@@ -576,7 +577,7 @@ class SoloistPlayer(
                 } else {
                     SoloistAudio.hush(!command.heard)
                 }
-                if (command.heard) SoloistEngine.sayQuality()
+                if (command.heard) noFileQuality()
             }
             is Turns.Command.FileLoad -> {
                 tail?.cancel()
@@ -632,16 +633,31 @@ class SoloistPlayer(
     /** What the file's voice says, on its output and on the badge. */
     private fun fileHeard() {
         val voice = voice ?: return
-        if (voice.playing == filePlaying) return
-        filePlaying = voice.playing
-        fileOutput?.setPlaybackActive(voice.playing)
+        if (voice.playing != filePlaying) {
+            filePlaying = voice.playing
+            fileOutput?.setPlaybackActive(voice.playing)
+        }
         if (!voice.playing) return
         if (fileOutput?.isDiscarding() == true) fileOutput.finishTrackChange()
+        if (voice.uri != qualityOf) sayFileQuality()
+    }
+
+    /** The song whose file's quality is on the badge. */
+    private var qualityOf: String? = null
+
+    private fun sayFileQuality() {
+        qualityOf = voice?.uri
         dev.lelonio.square.playback.StreamQuality.librespot(
             dev.lelonio.square.nativecore.NativeBridge.playingKbps,
             true,
             dev.lelonio.square.nativecore.NativeBridge.playingCodec,
         )
+        dev.lelonio.square.playback.StreamQuality.setFile(true)
+    }
+
+    private fun noFileQuality() {
+        qualityOf = null
+        dev.lelonio.square.playback.StreamQuality.setFile(false)
     }
 
     private var filePlaying = false
@@ -657,6 +673,7 @@ class SoloistPlayer(
         if (voice?.uri != null) voice.stop()
         filePlaying = false
         startedFile = null
+        noFileQuality()
         turns = Turns.State(want = wantPlay)
         SoloistAudio.hush(false)
     }
@@ -1374,6 +1391,7 @@ class SoloistPlayer(
         turns = Turns.State(want = wantPlay, broken = refusedFile)
         if (!file && voice?.uri != null) {
             endFile()
+            noFileQuality()
             SoloistAudio.hush(false)
         }
         fileStart = if (file) current.mediaId to position else null

@@ -875,6 +875,12 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         if (found != null) {
             runCatching { DownloadExtras.rememberLyrics(uri, lyricsJson.encodeToString(found)) }
         }
+        // With nobody to ask, whatever is on the phone; see SpotifyLyrics.
+        if (found == null && dev.lelonio.square.playback.NetworkWatch.gone) {
+            val download = DownloadExtras.lyrics(uri)
+                ?.let { runCatching { lyricsJson.decodeFromString<Lyrics>(it) }.getOrNull() }
+            return dev.lelonio.square.backend.lyrics.LyricsLibrary.anyKept(uri, download)
+        }
         return found
     }
 

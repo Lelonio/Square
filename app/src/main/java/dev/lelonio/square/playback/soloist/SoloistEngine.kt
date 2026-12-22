@@ -329,9 +329,6 @@ object SoloistEngine {
 
     // ------------------------------------------------------------- settings
 
-    /** The quality of what Soloist streams, said again after a song from its file. */
-    fun sayQuality() = StreamQuality.stream(codec, bitrate)
-
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("soloist", Context.MODE_PRIVATE)
 

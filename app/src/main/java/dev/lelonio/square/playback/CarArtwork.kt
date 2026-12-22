@@ -137,6 +137,11 @@ object CarArtwork {
                 ?: return null
             if (!note.exists()) runCatching { note.writeText(web) }
 
+            // Kept with a download: read from there, with no network to ask
+            // and none needed. The notification had no picture offline, for
+            // songs whose cover was on the phone all along.
+            dev.lelonio.square.download.DownloadExtras.fileOf(web, "art")?.takeIf { it.length() > 0 }?.let { return it }
+
             val client = (context as? dev.lelonio.square.SquareApplication)?.sharedHttpClient
                 ?: okhttp3.OkHttpClient()
             val request = okhttp3.Request.Builder().url(web).build()
