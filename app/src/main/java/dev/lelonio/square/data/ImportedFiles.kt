@@ -38,6 +38,25 @@ object ImportedFiles {
     fun isOne(showName: String, summary: String): Boolean =
         showName == SHOW && summary.trim().let { it.isEmpty() || it == "-" }
 
+    /** [tracks] with the uploaded files among them, read as episodes, made the songs they are. */
+    fun asSongs(tracks: List<CatalogTrack>): List<CatalogTrack> {
+        fun isUpload(track: CatalogTrack) = track.isEpisode &&
+            SpotifyPodcasts.isEpisode(track.uri) && isOne(track.artist, track.summary)
+        val uploads = tracks.filter { it.imported || isUpload(it) }
+        remember(uploads.map { it.uri })
+        if (uploads.none(::isUpload)) return tracks
+        return tracks.map { track ->
+            if (!isUpload(track)) {
+                track
+            } else {
+                track.copy(
+                    artist = "", album = "", albumUri = null, year = "", releasedAt = null,
+                    resumeMs = 0, played = false, summary = "", imported = true,
+                )
+            }
+        }
+    }
+
     fun remember(uris: Collection<String>) {
         val new = uris.filter(known::add)
         if (new.isEmpty()) return
