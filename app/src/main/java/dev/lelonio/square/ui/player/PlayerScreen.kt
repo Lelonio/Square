@@ -585,6 +585,9 @@ fun PlayerScreen(
     // frame that already had the whole player to compose. The cover stands
     // until then, as it does until the clip's first frame anyway.
     var clipAllowed by remember { mutableStateOf(false) }
+    // Its view goes when the player shuts and starts from nothing when it is
+    // made again: the cover stands in for it on the way, as on the first one.
+    LaunchedEffect(clipAllowed) { if (!clipAllowed) canvasReady = false }
     // Let go again once shut: the player can stay made while it is (see
     // NowPlayingSheet), and the clip must not play on where nobody sees it.
     // Watched from an effect: asked for here, the whole player was composed
