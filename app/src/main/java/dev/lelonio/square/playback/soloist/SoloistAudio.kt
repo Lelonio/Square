@@ -228,6 +228,8 @@ object SoloistAudio {
         } else {
             hushed = false
             awaitingSound = true
+            // Shut by the fade a file came in over; see SoloistPlayer.overlap.
+            if (output.isDiscarding()) output.finishTrackChange()
             if (SoloistEngine.state.value.playing) resumeNow()
         }
     }

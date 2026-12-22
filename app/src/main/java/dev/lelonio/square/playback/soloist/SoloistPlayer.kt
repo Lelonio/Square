@@ -316,6 +316,44 @@ class SoloistPlayer(
     /** The last file's end still going out while Soloist loads the next song. */
     private var tail: kotlinx.coroutines.Job? = null
 
+    /**
+     * The streamed song a file comes in over: its last seconds are with
+     * libpulse already, and go on, fading, for as long as they last. Soloist
+     * is hushed and told to wait only then: at once, they went with it.
+     */
+    private var overlap: kotlinx.coroutines.Job? = null
+
+    /** How much of the old song is left to fade under the file about to be loaded; used once. */
+    private var overlapMs = 0L
+
+    /** How long before the end of a streamed song the file after it comes in. */
+    private fun fileLeadMs(uri: String): Long = when {
+        fromFile?.invoke(uri) != true -> 0
+        // Soloist's own transition is in the music already.
+        SoloistEngine.ownCrossfade || SoloistEngine.automixing.value ||
+            dev.lelonio.square.playback.Mixes.playing.value -> 0
+        else -> crossfadeMs()
+    }
+
+    private fun fadeOutUnderFile(ms: Long) {
+        overlap?.cancel()
+        android.util.Log.i("SoloistPlayer", "the file comes in over the last $ms ms")
+        output.fadeOutThen(ms) {}
+        overlap = scope.launch {
+            kotlinx.coroutines.delay(ms)
+            holdSoloist()
+        }
+    }
+
+    /** Soloist hushed and waiting, now. */
+    private fun holdSoloist() {
+        overlap?.cancel()
+        overlap = null
+        SoloistAudio.hush(true)
+        SoloistAudio.pauseAskedAt = android.os.SystemClock.elapsedRealtime()
+        SoloistEngine.pause()
+    }
+
     /** Soloist's word on the song, once its music is what is heard. */
     private fun turned() {
         if (fromFile == null || local != null || frozen != null || !state.active) return
@@ -354,7 +392,8 @@ class SoloistPlayer(
         val voice = voice ?: return
         when (command) {
             Turns.Command.SoloistPlay -> SoloistEngine.resume()
-            Turns.Command.SoloistPause -> {
+            // It waits once the end of its last song has gone out.
+            Turns.Command.SoloistPause -> if (overlap == null) {
                 SoloistAudio.pauseAskedAt = android.os.SystemClock.elapsedRealtime()
                 SoloistEngine.pause()
             }
@@ -362,7 +401,15 @@ class SoloistPlayer(
             Turns.Command.SoloistPrevious -> SoloistEngine.previous()
             is Turns.Command.SoloistSeek -> SoloistEngine.seek(command.positionMs)
             is Turns.Command.SoloistHeard -> {
-                SoloistAudio.hush(!command.heard)
+                val over = overlapMs
+                overlapMs = 0
+                overlap?.cancel()
+                overlap = null
+                if (!command.heard && over >= OVERLAP_MIN_MS && turns.want) {
+                    fadeOutUnderFile(over)
+                } else {
+                    SoloistAudio.hush(!command.heard)
+                }
                 if (command.heard) SoloistEngine.sayQuality()
             }
             is Turns.Command.FileLoad -> {
@@ -375,7 +422,10 @@ class SoloistPlayer(
                 voice.load(command.uri, command.play, start, state.contextUri)
             }
             Turns.Command.FilePlay -> voice.play()
-            Turns.Command.FilePause -> voice.pause()
+            Turns.Command.FilePause -> {
+                if (overlap != null) holdSoloist()
+                voice.pause()
+            }
             Turns.Command.FileStop -> endFile()
             is Turns.Command.FileSeek -> voice.seek(command.positionMs)
         }
@@ -428,6 +478,9 @@ class SoloistPlayer(
     private fun dropFile() {
         if (fromFile == null) return
         tail?.cancel()
+        overlap?.cancel()
+        overlap = null
+        overlapMs = 0
         if (voice?.uri != null) voice.stop()
         filePlaying = false
         turns = Turns.State(want = wantPlay)
@@ -503,9 +556,14 @@ class SoloistPlayer(
             // A flush after the hold began: what was still to be heard went
             // with it, and the new song is what goes out now.
             val flushed = SoloistAudio.flushedAt >= heldSince
-            if (!flushed && SoloistAudio.audiblePlayedMs() < heardAtAudio && frozen != null) {
+            // A song played from its file comes in over the end of this one.
+            val lead = heldSong?.let(::fileLeadMs) ?: 0
+            if (!flushed && SoloistAudio.audiblePlayedMs() < heardAtAudio - lead && frozen != null) {
                 main.postDelayed(this, 20)
                 return
+            }
+            overlapMs = if (flushed || lead == 0L) 0 else {
+                ((heardAtAudio - SoloistAudio.audiblePlayedMs()) / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong().coerceAtLeast(0)
             }
             android.util.Log.i(
                 "SoloistPlayer",
@@ -2159,7 +2217,7 @@ class SoloistPlayer(
                 frozen != null -> "the last title still held"
                 state.upcoming.isEmpty() -> "nothing up next"
                 SoloistEngine.ownCrossfade -> "Soloist's own crossfade"
-                fromFile?.invoke(state.upcoming.first().song.uri) == true -> "the next song is played from its file"
+                fromFile?.invoke(state.upcoming.first().song.uri) == true -> "the next song is played from its file, and comes in by itself"
                 // A playlist mixed in Spotify's app, played as itself: Soloist
                 // makes its transitions (see SoloistRuntime's audio.automix),
                 // and skipping ahead for a dissolve of Square's took the song
@@ -2448,6 +2506,9 @@ class SoloistPlayer(
 
         /** Below this, where Soloist is in a song played from its file is its start. */
         private const val FILE_FROM_START_MS = 3_000L
+
+        /** Less left of a streamed song than this is no dissolve into a file. */
+        private const val OVERLAP_MIN_MS = 300L
 
         /** How long a file's end goes on for want of Soloist's next song. */
         private const val FILE_TAIL_MS = 6_000L

@@ -96,7 +96,9 @@ gives the song.
    network gone and back during a file built the engine again, and another
    song was loaded in it; it now goes on with the file. Still to be seen:
    that, repeat, and what Soloist fetches of a song it only waits on.
-4. A dissolve from a streamed song into a file, which is a cut for now; the
-   other way round and from file to file there is one.
+4. Written, not yet heard: the dissolve from a streamed song into a file.
+   Soloist says the next song as far ahead as libpulse keeps, which is at
+   least the crossfade: the file starts that long before the old song's end,
+   which goes on and fades, and Soloist is told to wait only after it.
 5. The handover taken out, once this has been used for some days. Offline it
    stays: there Soloist cannot play, and librespot has the queue.
