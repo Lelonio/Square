@@ -461,13 +461,16 @@ object PageMorph {
             ) {
                 // Separate static hardware layer so HWUI caches the page (including
                 // its glass buttons and hero) as one GPU texture while the outer
-                // layer scales, translates, and clips every frame.
+                // layer scales, translates, and clips every frame. From Android 14
+                // on the glass reads one picture (see SharedCapture) and costs less
+                // than a buffer the size of the screen.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = if (
-                                on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
+                                android.os.Build.VERSION.SDK_INT < 34 &&
+                                    on() && mine() && dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
                                     dev.lelonio.square.ui.perf.DeviceTier.midRange
                             ) {
                                 CompositingStrategy.Offscreen

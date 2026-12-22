@@ -594,12 +594,11 @@ fun PlaylistScreen(
     val listState = rememberLazyListState()
     // On a page growing out of its cover the header is made first and the rows
     // a few to a frame after it: all of it at once was one long frame just as
-    // the page set off. A mid-range phone makes it in one go, as before.
+    // the page set off.
     var rowBudget by remember(state.uri) {
-        val staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                dev.lelonio.square.ui.PageMorph.growing()
-            }
+        val staged = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            dev.lelonio.square.ui.PageMorph.growing()
+        }
         mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
     }
     LaunchedEffect(state.uri) {
