@@ -445,6 +445,16 @@
     <string name="only_this_device">이 기기에만 있음</string>
     <string name="uploads_used">가져오기 %2$d시간 중 %1$s시간 사용</string>
     <string name="uploads_running">가져오는 중: %1$d</string>
+    <string name="import_info">가져오기 안내</string>
+    <string name="import_info_what">가져오기를 하면 내 오디오 파일이 Spotify 라이브러리에 추가됩니다. 파일이 없는 기기에서도 내 계정으로 로그인한 모든 기기에서 들을 수 있습니다.</string>
+    <string name="import_info_how">가져오는 방법</string>
+    <string name="import_info_how_text">가져오기를 눌러 파일을 하나 이상 선택하거나, 이 기기에 있는 곡의 메뉴를 여세요.</string>
+    <string name="import_info_play">스트리밍 또는 휴대폰에서 재생</string>
+    <string name="import_info_play_text">가져온 곡은 스트리밍되며 데이터를 사용합니다. ‘이 기기에만 있음’의 곡은 연결 없이도 휴대폰에서 재생됩니다.</string>
+    <string name="import_info_room">공간과 개인정보</string>
+    <string name="import_info_room_text">가져온 파일은 제목 아래에 표시된 계정 시간에 포함됩니다. Spotify에서 공유하지 않는 한 비공개입니다. 사용할 권리가 있는 파일만 가져오세요.</string>
+    <string name="import_info_remove">삭제 방법</string>
+    <string name="import_info_remove_text">가져온 파일은 Spotify 앱에서 삭제합니다. 휴대폰의 파일은 그대로 유지됩니다.</string>
     <string name="downloading">다운로드 중</string>
     <string name="downloads">다운로드</string>
     <string name="download_count">%1$d개 다운로드됨</string>

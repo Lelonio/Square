@@ -445,6 +445,16 @@
     <string name="only_this_device">このデバイスのみ</string>
     <string name="uploads_used">インポート %2$d時間中 %1$s時間を使用</string>
     <string name="uploads_running">インポート中: %1$d</string>
+    <string name="import_info">インポートの仕組み</string>
+    <string name="import_info_what">インポートすると、お手持ちの音声ファイルがSpotifyライブラリに追加されます。ファイルがないデバイスでも、同じアカウントならどこでも再生できます。</string>
+    <string name="import_info_how">インポート方法</string>
+    <string name="import_info_how_text">「インポート」をタップしてファイルを選ぶか、このデバイスの曲のメニューを開きます。</string>
+    <string name="import_info_play">ストリーミングと端末再生</string>
+    <string name="import_info_play_text">インポートした曲はストリーミング再生され、データ通信を使います。「このデバイスのみ」の曲は、オフラインでも端末から再生されます。</string>
+    <string name="import_info_room">容量とプライバシー</string>
+    <string name="import_info_room_text">インポートはアカウントの利用時間に含まれ、タイトルの下に表示されます。Spotifyで共有しない限り非公開です。使用する権利のあるファイルだけをインポートしてください。</string>
+    <string name="import_info_remove">削除方法</string>
+    <string name="import_info_remove_text">インポートしたファイルはSpotifyアプリで削除します。端末のファイルはそのまま残ります。</string>
     <string name="downloading">ダウンロード中</string>
     <string name="downloads">ダウンロード</string>
     <string name="download_count">%1$d曲をダウンロード済み</string>

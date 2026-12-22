@@ -395,6 +395,8 @@ class SquareApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .okHttpClient { sharedHttpClient }
+            // The app's own covers; see DrawnCover.
+            .components { add(dev.lelonio.square.ui.components.DrawnCover.Factory()) }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(memoryCachePercent)

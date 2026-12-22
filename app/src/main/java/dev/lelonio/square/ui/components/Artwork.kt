@@ -13,6 +13,8 @@ import dev.lelonio.square.ui.theme.Ink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,13 +27,7 @@ import dev.lelonio.square.ui.pageOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
-import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.Color
-import com.adamglin.PhosphorIcons
-import com.adamglin.phosphoricons.Fill
-import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.ArrowCircleDown
-import com.adamglin.phosphoricons.regular.FolderSimple
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,10 +90,8 @@ fun Artwork(
         modifier.clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
         contentAlignment = Alignment.Center,
     ) {
-        if (url == DOWNLOADS_COVER) {
-            DownloadsCover()
-        } else if (url == dev.lelonio.square.data.LocalLibrary.COVER) {
-            LocalFilesCover()
+        if (url == DOWNLOADS_COVER || url == dev.lelonio.square.data.LocalLibrary.COVER) {
+            DrawnTile(url)
         } else if (url != null) {
             // Offline the url is not something that can be fetched over network,
             // so network cache is disabled but disk and memory cache remain enabled,
@@ -197,35 +191,17 @@ fun Artwork(
  * soft off-centre highlight, and the initial set large and dimmed so it reads as
  * texture rather than as a label.
  */
-/**
- * The tile for the phone's own music.
- *
- * Drawn rather than shipped as a picture: this is the one shelf in the library
- * with no artwork behind it, and it is asked for at every size from a row's
- * thumbnail to the top of a page, where a bitmap would either be soft or be
- * three bitmaps. A folder because that is what it is.
- */
 /** How long a newly loaded picture takes to come up. */
 const val ARTWORK_APPEAR_MS = 220
 
+/** The tile of a shelf with no picture of its own, at whatever size it is asked for; see [DrawnCover]. */
 @Composable
-private fun LocalFilesCover() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(LocalFilesTile),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            PhosphorIcons.Regular.FolderSimple,
-            contentDescription = null,
-            tint = LocalFilesGlyph,
-            modifier = Modifier.fillMaxSize(0.44f),
-        )
+private fun DrawnTile(url: String) {
+    Canvas(Modifier.fillMaxSize()) {
+        drawIntoCanvas { DrawnCover.draw(url, it.nativeCanvas, size.minDimension) }
     }
 }
 
-/** The two colours of that tile, deep enough to sit in a grid of covers. */
 /**
  * What the image loader should actually be handed for a picture.
  *
@@ -371,33 +347,6 @@ const val SPOTIFY_SIZE_PREFIX_LEN = 16
 
 /** The shelf of songs downloaded on their own; see DownloadStore.SINGLES. */
 const val DOWNLOADS_COVER = "square:downloads-cover"
-
-@Composable
-private fun DownloadsCover() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(LocalFilesTile),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Drawn like the local files shelf beside it: the same tile, the same
-        // size, an outlined glyph rather than a filled disc. The two are the
-        // same kind of thing — music that is already on the phone — and they
-        // should read as a pair rather than as one shelf and one badge.
-        Icon(
-            PhosphorIcons.Regular.ArrowCircleDown,
-            contentDescription = null,
-            tint = DownloadsGlyph,
-            modifier = Modifier.fillMaxSize(0.44f),
-        )
-    }
-}
-
-private val LocalFilesTile = Color(0xFF20306E)
-private val LocalFilesGlyph = Color(0xFF2ECC57)
-
-/** The downloads shelf's own glyph colour; see [LocalFilesGlyph] beside it. */
-private val DownloadsGlyph = Color(0xFF35B7E8)
 
 @Composable
 private fun GeneratedCover(title: String, corner: Dp) {

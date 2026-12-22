@@ -465,6 +465,16 @@
     <string name="only_this_device">Cet appareil uniquement</string>
     <string name="uploads_used">%1$s sur %2$d heures d\'importation utilisées</string>
     <string name="uploads_running">Importation en cours : %1$d</string>
+    <string name="import_info">Comment fonctionne l\'importation</string>
+    <string name="import_info_what">Importer un fichier audio l\'ajoute à votre bibliothèque Spotify. Vous pouvez ensuite l\'écouter sur tous les appareils avec votre compte, même là où le fichier n\'est pas.</string>
+    <string name="import_info_how">Comment importer</string>
+    <string name="import_info_how_text">Touchez Importer et choisissez un ou plusieurs fichiers, ou ouvrez le menu d\'un titre de cet appareil.</string>
+    <string name="import_info_play">En streaming ou depuis le téléphone</string>
+    <string name="import_info_play_text">Les titres importés sont écoutés en streaming et utilisent des données. Ceux de « Cet appareil uniquement » sont lus depuis le téléphone, même sans connexion.</string>
+    <string name="import_info_room">Espace et confidentialité</string>
+    <string name="import_info_room_text">Les importations utilisent les heures de votre compte, indiquées sous le titre. Elles restent privées, sauf si vous les partagez sur Spotify. N\'importez que des fichiers que vous avez le droit d\'utiliser.</string>
+    <string name="import_info_remove">Supprimer un fichier</string>
+    <string name="import_info_remove_text">Un fichier importé se supprime dans l\'application Spotify. Le fichier du téléphone n\'est pas touché.</string>
     <string name="downloading">Téléchargement</string>
     <string name="downloads">Téléchargements</string>
     <string name="download_count">%1$d téléchargés</string>

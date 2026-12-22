@@ -444,6 +444,16 @@
     <string name="only_this_device">Yalnızca bu cihaz</string>
     <string name="uploads_used">%2$d içe aktarma saatinin %1$s saati kullanıldı</string>
     <string name="uploads_running">İçe aktarılıyor: %1$d</string>
+    <string name="import_info">İçe aktarma nasıl çalışır</string>
+    <string name="import_info_what">İçe aktarma, bir ses dosyanı Spotify kitaplığına ekler. Sonra onu, dosyanın olmadığı yerlerde bile, hesabının açık olduğu tüm cihazlarda dinleyebilirsin.</string>
+    <string name="import_info_how">Nasıl içe aktarılır</string>
+    <string name="import_info_how_text">İçe aktar\'a dokunup bir veya daha fazla dosya seç ya da bu cihazdaki bir şarkının menüsünü aç.</string>
+    <string name="import_info_play">Akışla ya da telefondan</string>
+    <string name="import_info_play_text">İçe aktarılan şarkılar akışla çalınır ve veri kullanır. “Yalnızca bu cihaz” altındakiler bağlantı olmadan da telefondan çalar.</string>
+    <string name="import_info_room">Alan ve gizlilik</string>
+    <string name="import_info_room_text">İçe aktarmalar, başlığın altında gösterilen hesap saatlerinden düşer. Spotify\'da paylaşmadığın sürece gizli kalır. Yalnızca kullanma hakkın olan dosyaları içe aktar.</string>
+    <string name="import_info_remove">Nasıl kaldırılır</string>
+    <string name="import_info_remove_text">İçe aktarılan dosya Spotify uygulamasından kaldırılır. Telefondaki dosyaya dokunulmaz.</string>
     <string name="downloading">İndiriliyor</string>
     <string name="downloads">İndirilenler</string>
     <string name="download_count">%1$d indirildi</string>

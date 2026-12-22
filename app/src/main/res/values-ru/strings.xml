@@ -445,6 +445,16 @@
     <string name="only_this_device">Только на этом устройстве</string>
     <string name="uploads_used">Использовано часов импорта: %1$s из %2$d</string>
     <string name="uploads_running">Импортируется: %1$d</string>
+    <string name="import_info">Как работает импорт</string>
+    <string name="import_info_what">При импорте ваш аудиофайл добавляется в медиатеку Spotify. После этого его можно слушать на всех устройствах с вашим аккаунтом, даже там, где самого файла нет.</string>
+    <string name="import_info_how">Как импортировать</string>
+    <string name="import_info_how_text">Нажмите «Импортировать» и выберите один или несколько файлов или откройте меню трека на этом устройстве.</string>
+    <string name="import_info_play">Из сети или с телефона</string>
+    <string name="import_info_play_text">Импортированные треки воспроизводятся по сети и расходуют трафик. Треки из раздела «Только на этом устройстве» играют с телефона, в том числе без сети.</string>
+    <string name="import_info_room">Место и приватность</string>
+    <string name="import_info_room_text">Импорт расходует часы вашего аккаунта, они указаны под заголовком. Файлы остаются личными, пока вы не поделитесь ими в Spotify. Импортируйте только те файлы, которые вы вправе использовать.</string>
+    <string name="import_info_remove">Как удалить</string>
+    <string name="import_info_remove_text">Импортированный файл удаляется в приложении Spotify. Файл на телефоне при этом не затрагивается.</string>
     <string name="downloading">Загрузка</string>
     <string name="downloads">Загрузки</string>
     <string name="download_count">Скачано: %1$d</string>

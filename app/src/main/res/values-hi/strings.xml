@@ -444,6 +444,16 @@
     <string name="only_this_device">केवल यह डिवाइस</string>
     <string name="uploads_used">आयात के %2$d में से %1$s घंटे इस्तेमाल हुए</string>
     <string name="uploads_running">आयात हो रहा है: %1$d</string>
+    <string name="import_info">आयात कैसे काम करता है</string>
+    <string name="import_info_what">आयात करने पर आपकी ऑडियो फ़ाइल आपकी Spotify लाइब्रेरी में जुड़ जाती है। फिर आप उसे अपने खाते वाले हर डिवाइस पर सुन सकते हैं, भले ही फ़ाइल वहाँ न हो।</string>
+    <string name="import_info_how">आयात कैसे करें</string>
+    <string name="import_info_how_text">“आयात करें” पर टैप करके एक या ज़्यादा फ़ाइलें चुनें, या इस डिवाइस के किसी गाने का मेन्यू खोलें।</string>
+    <string name="import_info_play">स्ट्रीमिंग या फ़ोन से</string>
+    <string name="import_info_play_text">आयात किए गए गाने स्ट्रीम होते हैं और डेटा इस्तेमाल करते हैं। “केवल यह डिवाइस” वाले गाने बिना कनेक्शन के भी फ़ोन से चलते हैं।</string>
+    <string name="import_info_room">जगह और निजता</string>
+    <string name="import_info_room_text">आयात आपके खाते के घंटों में गिने जाते हैं, जो शीर्षक के नीचे दिखते हैं। जब तक आप Spotify पर साझा न करें, वे निजी रहते हैं। केवल वही फ़ाइलें आयात करें जिनके इस्तेमाल का आपको अधिकार है।</string>
+    <string name="import_info_remove">कैसे हटाएँ</string>
+    <string name="import_info_remove_text">आयात की गई फ़ाइल Spotify ऐप से हटाई जाती है। फ़ोन की फ़ाइल वैसी ही रहती है।</string>
     <string name="downloading">डाउनलोड हो रहा है</string>
     <string name="downloads">डाउनलोड</string>
     <string name="download_count">%1$d डाउनलोड</string>

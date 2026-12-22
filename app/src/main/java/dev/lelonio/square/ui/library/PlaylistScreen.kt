@@ -432,6 +432,8 @@ fun PlaylistScreen(
     // only here.
     val localShelf = state.uri == dev.lelonio.square.data.LocalLibrary.CONTEXT_URI
     var shelfPart by remember(state.uri) { mutableStateOf<Boolean?>(null) }
+    var importInfo by remember(state.uri) { mutableStateOf(false) }
+    if (localShelf) ImportInfo(visible = importInfo, onDismiss = { importInfo = false }, onImport = onImport)
     val visible = remember(state.tracks, query, shownSort, shownDescending, shelfPart) {
         state.tracks
             .filter { it.matches(query) }
@@ -1138,6 +1140,8 @@ fun PlaylistScreen(
             // Only where the reference puts one: a record or a list. An artist
             // page keeps it in the menu, beside the rest of what a page can do.
             canDownload = canDownload && !isArtist && state.kind != MainViewModel.DetailKind.SHOW,
+            // The local files are on the phone already: what importing them is.
+            onInfo = { importInfo = true }.takeIf { localShelf && onImport != null },
             byline = byline,
             bylineArtists = if (state.kind == MainViewModel.DetailKind.ALBUM) {
                 state.tracks.firstOrNull()?.artists.orEmpty()
@@ -2230,6 +2234,8 @@ private fun DetailHeader(
     download: dev.lelonio.square.data.OwnerState,
     onToggleDownload: () -> Unit,
     canDownload: Boolean,
+    /** In the download's place, where there is something to explain instead. */
+    onInfo: (() -> Unit)? = null,
     backdrop: Backdrop,
     /** 0 fully open, 1 collapsed into the bar. A lambda, so reading it costs a
      * re-layout rather than a recomposition of the header on every frame. */
@@ -2452,6 +2458,17 @@ private fun DetailHeader(
                         state = download,
                         backdrop = backdrop,
                         onClick = onToggleDownload,
+                        tint = ink,
+                    )
+                }
+
+                if (onInfo != null) {
+                    CircleAction(
+                        icon = PhosphorIcons.Bold.Info,
+                        description = stringResource(R.string.import_info),
+                        size = 46.dp,
+                        backdrop = backdrop,
+                        onClick = onInfo,
                         tint = ink,
                     )
                 }
@@ -3843,6 +3860,37 @@ private fun DownloadMark(state: dev.lelonio.square.data.DownloadState) {
 /** The playing row's film and rim, in the page's ink. */
 private const val PLAYING_FILM = 0.08f
 private const val PLAYING_RIM = 0.10f
+
+/** What importing a file is, and what comes of it, in the listener's terms. */
+@Composable
+private fun ImportInfo(visible: Boolean, onDismiss: () -> Unit, onImport: (() -> Unit)?) {
+    dev.lelonio.square.ui.components.GlassActionSheet(
+        visible = visible,
+        onDismiss = onDismiss,
+        title = stringResource(R.string.import_info),
+        cancelLabel = stringResource(R.string.close),
+    ) {
+        listOf(
+            null to R.string.import_info_what,
+            R.string.import_info_how to R.string.import_info_how_text,
+            R.string.import_info_play to R.string.import_info_play_text,
+            R.string.import_info_room to R.string.import_info_room_text,
+            R.string.import_info_remove to R.string.import_info_remove_text,
+        ).forEach { (heading, text) ->
+            dev.lelonio.square.ui.components.GlassActionSheetText(stringResource(text), heading?.let { stringResource(it) })
+        }
+        if (onImport != null) {
+            dev.lelonio.square.ui.components.GlassActionSheetAction(
+                label = stringResource(R.string.import_row),
+                icon = dev.lelonio.square.ui.icons.CreateIcons.Import,
+                onClick = {
+                    onDismiss()
+                    onImport()
+                },
+            )
+        }
+    }
+}
 
 /** At the head of the local files shelf, as in Spotify's: what to show of it, and the way to add to it. */
 @Composable
