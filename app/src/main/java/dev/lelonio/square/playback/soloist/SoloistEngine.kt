@@ -722,6 +722,13 @@ object SoloistEngine {
         // soon after starting or its build has run out; then librespot plays
         // until something changes.
         if (unasked && isWanted(app)) {
+            // Not its fault with no network, where it cannot sign in and
+            // stops: counted, it was given up on for as long as the app ran,
+            // the network back or not. Up again with the network.
+            if (awaitNetwork()) {
+                if (process == null && isWanted(app)) start(app)
+                return
+            }
             val soon = System.currentTimeMillis() - startedAt < 30_000
             crashes = if (soon) crashes + 1 else 1
             val expired = (_setup.value.expiresInDays ?: 1) <= 0
@@ -790,11 +797,20 @@ object SoloistEngine {
         retryPending = true
         Log.w(TAG, "sign-in failed on the network: starting Soloist again in ${wait / 1000} s")
         thread(name = "soloist-retry") {
-            Thread.sleep(wait)
+            // With no network there is nothing to try: as soon as it is back.
+            if (!awaitNetwork()) Thread.sleep(wait)
             retryPending = false
             offlineRestartAt = System.currentTimeMillis()
             if (!_state.value.loggedIn && process?.isAlive == true && isWanted(app)) restart(app)
         }
+    }
+
+    /** Waits for the network when there is none, and a moment more; whether it had to. Blocking. */
+    private fun awaitNetwork(): Boolean {
+        if (!dev.lelonio.square.playback.NetworkWatch.gone) return false
+        while (dev.lelonio.square.playback.NetworkWatch.gone) Thread.sleep(500)
+        Thread.sleep(1_000)
+        return true
     }
 
     private fun readLog(raw: String) {
@@ -2015,6 +2031,16 @@ object SoloistEngine {
                 return false
             }
             val sent = runCatching { dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body.toString()) }
+            // No network: not asked again and again, and Soloist not started
+            // anew for refusing. It goes out once there is one.
+            if (!sent.isSuccess && dev.lelonio.square.playback.NetworkWatch.gone) {
+                Log.i(TAG, "play of $trackUri waits for the network")
+                while (dev.lelonio.square.playback.NetworkWatch.gone) {
+                    if (!waitUnlessSuperseded(generation, 500)) return false
+                }
+                attempt = -1
+                continue
+            }
             if (sent.isSuccess) {
                 if (shuffled && !smartWanted) shuffleOncePlaying(generation)
                 return true

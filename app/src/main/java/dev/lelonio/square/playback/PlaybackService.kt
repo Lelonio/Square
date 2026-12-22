@@ -212,6 +212,8 @@ class PlaybackService : MediaLibraryService() {
         if (!next.startsWith("spotify:track:") && !next.startsWith("spotify:episode:") &&
             !dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(next)
         ) return
+        // A file of Soloist's queue starts by itself once the queue is there.
+        if (oneQueue && downloadedHere(next)) return
         val target = if (handedOver(next)) PlayerKind.SPOTIFY else PlayerKind.SOLOIST
         if (target == playerKind) return
         val duration = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: return
@@ -555,7 +557,9 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             dev.lelonio.square.playback.OfflineMode.active.collectLatest { offline ->
                 if (offline && playerKind == PlayerKind.SOLOIST) {
-                    while (playerKind == PlayerKind.SOLOIST && player.isPlaying &&
+                    // Not waited for while a file plays: it goes on, in
+                    // librespot's hands, and the downloads after it.
+                    while (playerKind == PlayerKind.SOLOIST && player.isPlaying && !playsFile() &&
                         dev.lelonio.square.playback.OfflineMode.reason.value != dev.lelonio.square.playback.OfflineMode.Reason.MANUAL
                     ) {
                         delay(2_000)
@@ -563,12 +567,23 @@ class PlaybackService : MediaLibraryService() {
                     if (playerKind != PlayerKind.SOLOIST) return@collectLatest
                     android.util.Log.i(TAG, "offline: the queue goes to librespot and the downloads")
                     leftSoloistOffline = true
-                    swapPlayer(PlayerKind.SPOTIFY, restore = true)
+                    if (!leaveForOffline()) swapPlayer(PlayerKind.SPOTIFY, restore = true)
                 } else if (!offline && leftSoloistOffline) {
                     leftSoloistOffline = false
                     if (soloistWanted() && playerKind == PlayerKind.SPOTIFY &&
                         !handedOver(player.currentMediaItem?.mediaId)
                     ) {
+                        if (oneQueue && player.mediaItemCount > 0) {
+                            // Playing: at the next song, not in the middle of
+                            // this one; see followEngineFor.
+                            if (!player.isPlaying) {
+                                handOver(
+                                    PlayerKind.SOLOIST, (0 until player.mediaItemCount).map(player::getMediaItemAt),
+                                    player.currentMediaItemIndex, player.currentPosition, playing = false,
+                                )
+                            }
+                            return@collectLatest
+                        }
                         android.util.Log.i(TAG, "online again: the queue goes back to Soloist")
                         swapPlayer(PlayerKind.SOLOIST, restore = true)
                     }
@@ -1162,6 +1177,27 @@ class PlaybackService : MediaLibraryService() {
         handOver(wanted, items, index, position, playing)
     }
 
+    private fun playsFile(): Boolean =
+        (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.playsFile == true
+
+    /**
+     * Offline with Soloist's queue in front: what of it is on this phone goes
+     * to librespot, from the song playing on, or the next that is here.
+     * False when none is. Put back from what librespot held instead, the queue
+     * was the one from before Soloist played.
+     */
+    private fun leaveForOffline(): Boolean {
+        val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer ?: return false
+        if (!oneQueue) return false
+        val (items, index) = soloist.offlineList(::downloadedHere) ?: return false
+        val same = items[index].mediaId == soloist.currentMediaItem?.mediaId
+        val position = if (same) soloist.currentPosition else 0L
+        val playing = soloist.playWhenReady
+        if (same && soloist.playsFile) soloist.giveFile()
+        handOver(PlayerKind.SPOTIFY, items, index, position, playing)
+        return true
+    }
+
     /** The queue moved to the [wanted] player, playing on at [index]. */
     private fun handOver(
         wanted: PlayerKind,
@@ -1184,7 +1220,9 @@ class PlaybackService : MediaLibraryService() {
         // played on over Soloist's.
         val skipFade = container.preferences.skipFadeMs().toLong()
         val overlap = (natural || skipFade > 0) && playing &&
-            wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
+            wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY &&
+            // Into a song from its file, which is the same engine's to play.
+            !(oneQueue && downloadedHere(items.getOrNull(index)?.mediaId))
         val fadeMs = if (natural) null else skipFade
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
         // The shuffle goes with the queue, and the list's own order for when
@@ -1202,19 +1240,19 @@ class PlaybackService : MediaLibraryService() {
                 if (wanted == PlayerKind.SOLOIST) {
                     // Not for Soloist's own queue coming back: what is queued
                     // by hand in it is still to be heard; see goOnAt.
-                    if ((leaving as? LibrespotPlayer)?.interlude != true) {
+                    if ((leaving as? LibrespotPlayer)?.interlude != true && !oneQueue) {
                         dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
                     }
                     dev.lelonio.square.playback.soloist.SoloistEngine.wantShuffle(this@PlaybackService, shuffled)
                 }
                 // Soloist's queue, with this song librespot's to play: see
                 // LibrespotPlayer.interlude and SoloistPlayer.goingOn.
-                val back = (leaving as? LibrespotPlayer)?.interlude == true
+                val back = leaving is LibrespotPlayer && (leaving.interlude || oneQueue)
                 swapPlayer(wanted, restore = false, keepSounding = overlap)
                 // Over once its song is paused: here, or let go of below.
                 if (back && !overlap) (leaving as? LibrespotPlayer)?.interlude = false
                 (player as? LibrespotPlayer)?.let {
-                    it.interlude = leaving is dev.lelonio.square.playback.soloist.SoloistPlayer
+                    it.interlude = leaving is dev.lelonio.square.playback.soloist.SoloistPlayer && !oneQueue
                     it.handedOver = LibrespotPlayer.HandedOver(shuffled, original)
                 }
                 (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.goingOn = back

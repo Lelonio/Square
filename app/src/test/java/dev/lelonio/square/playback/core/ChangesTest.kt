@@ -24,4 +24,13 @@ class ChangesTest {
         val first = changes.of("a", 1)
         assertNotEquals(first, changes.of("a", 2))
     }
+
+    /** Loaded again from its start, when Soloist came back with the network. */
+    @Test fun soloistCountingAnewOnTheSameSongIsNoChange() {
+        val changes = Changes()
+        val was = changes.of("a", 7)
+        changes.again("a", 1)
+        assertEquals(was, changes.of("a", 1))
+        assertNotEquals(was, changes.of("b", 2))
+    }
 }

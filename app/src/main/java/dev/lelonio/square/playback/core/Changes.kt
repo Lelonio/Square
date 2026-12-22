@@ -15,6 +15,13 @@ class Changes {
     /** The state named the song before its change was counted. */
     private var early = false
 
+    /** Soloist started again and counting from the start, on the song it was on: no change. */
+    fun again(uri: String, serial: Int) {
+        this.uri = uri
+        this.serial = serial
+        early = false
+    }
+
     fun of(uri: String, serial: Int): Int {
         when {
             serial != this.serial -> {

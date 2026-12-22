@@ -28,8 +28,18 @@ voice that plays one file and says when it has finished.
 - The file ends: Soloist is told `skip_next`. What it says next decides again.
 - There is no handover, so there is nothing to hand over.
 
-Offline there is no Soloist to hold the queue. The last queue it said is kept,
-and moved along here, file by file, until it is back.
+## With no network
+
+Soloist without a network says it is no longer the account's player, or stops.
+That is not another device taking the music, unless one is known to have it:
+
+- A file goes on. The queue is shown as Soloist last said it, and Soloist is
+  made the player again when it is back. Gone still when the file ends, it is
+  sent the queue anew, a song on.
+- After six seconds the app is offline, and the songs of the queue that are on
+  the phone go to librespot, from the one playing. Back online, the queue goes
+  to Soloist again at the next song.
+- Soloist that cannot sign in for want of a network has not failed.
 
 ## Parts
 
@@ -82,6 +92,7 @@ gives the song.
   seconds after the network was back.
 - One listen, once: Soloist waiting on a file's song has played none of it,
   and has to be seen not to report it as well.
+- Seen: a song played from its file is in the history once, not twice.
 - A `spotify:local:` song has no id of Spotify's and cannot be reported.
 
 ## In order

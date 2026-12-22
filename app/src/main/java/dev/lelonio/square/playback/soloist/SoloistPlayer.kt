@@ -282,7 +282,16 @@ class SoloistPlayer(
                 dev.lelonio.square.data.RemoteConnect.elsewhereActive,
                 dev.lelonio.square.data.RemoteConnect.devices,
             ) { elsewhere, devices -> elsewhere to devices.firstOrNull { it.active }?.let { it.id to it.volume } }
-                .collect { main.post { invalidateState() } }
+                .collect {
+                    main.post {
+                        // Another device's music after all: the file gives way.
+                        behind?.takeIf { inFile && elsewhere() }?.let { was ->
+                            keepAsLocal(was)
+                            wantPlay = false
+                        }
+                        invalidateState()
+                    }
+                }
         }
         if (!adoptedAtLaunch) {
             adoptedAtLaunch = true
@@ -315,6 +324,83 @@ class SoloistPlayer(
 
     /** The last file's end still going out while Soloist loads the next song. */
     private var tail: kotlinx.coroutines.Job? = null
+
+    /**
+     * Soloist's queue as it was, while a file plays and Soloist is not the
+     * account's player for want of a network, or not running at all.
+     *
+     * It is no other device's music then, and the file needs neither: taken
+     * for one, a song from its file stopped the moment the Wi-Fi went.
+     */
+    private var behind: SoloistEngine.State? = null
+
+    private var activatedAt = 0L
+
+    private fun elsewhere(): Boolean = dev.lelonio.square.data.RemoteConnect.elsewhereActive.value ||
+        dev.lelonio.square.data.RemoteConnect.devices.value.any { it.active && it.id != SoloistEngine.deviceId }
+
+    /** Whether [next] is Soloist gone from behind a file, which goes on without it. */
+    private fun lostBehindFile(next: SoloistEngine.State): Boolean {
+        if (!inFile || elsewhere()) return false
+        if (next.running && next.active) {
+            // Back, and where it was: the queue is its own again. Back on
+            // another song (it took up something older), the list is sent to
+            // it again when the file ends; see [goOnWithout].
+            val was = behind ?: return false
+            if (next.uri != was.uri) return true
+            android.util.Log.i("SoloistPlayer", "Soloist is back behind the file")
+            behind = null
+            was.uri?.let { changes.again(it, next.trackSerial) }
+            return false
+        }
+        if (behind == null) {
+            if (!state.active) return false
+            android.util.Log.i("SoloistPlayer", "Soloist lost behind the file, which goes on")
+            behind = state
+        }
+        state = next
+        // Signed in again: the account's player again, still waiting.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (next.loggedIn && !dev.lelonio.square.playback.NetworkWatch.gone && now - activatedAt > ACTIVATE_EVERY_MS) {
+            activatedAt = now
+            thread(name = "soloist-back") { SoloistEngine.activate() }
+        }
+        invalidateState()
+        return true
+    }
+
+    /** With Soloist not there to be told next, its queue as it was is sent to it, [by] songs on. */
+    private fun goOnWithout(from: SoloistEngine.State, index: Int) {
+        keepAsLocal(from)
+        localIndex = index.coerceIn(0, maxOf(0, (local?.size ?: 1) - 1))
+        localPosition = 0
+        wantPlay = true
+        android.util.Log.i("SoloistPlayer", "the queue goes to Soloist again, at ${local?.getOrNull(localIndex)?.mediaId}")
+        send()
+        invalidateState()
+    }
+
+    /** What plays now is a song's file, which needs no network. */
+    val playsFile: Boolean get() = inFile
+
+    /**
+     * The songs of the queue that are on this phone, around the one shown or
+     * the next of them, for librespot to go on with offline; null for none.
+     */
+    fun offlineList(here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
+        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
+        val (all, at) = handOverList(uri) ?: (showing() to currentIndex())
+        val before = all.take(at).filter { here(it.mediaId) }
+        val after = all.drop(at).filter { here(it.mediaId) }
+        return if (after.isEmpty()) null else (before + after) to before.size
+    }
+
+    /** The file goes on in librespot's own hands: not stopped as this player goes. */
+    fun giveFile() {
+        voice?.leave()
+        turns = Turns.State()
+        filePlaying = false
+    }
 
     /**
      * The streamed song a file comes in over: its last seconds are with
@@ -365,6 +451,14 @@ class SoloistPlayer(
 
     private fun turn(event: Turns.Event) {
         val from = fromFile ?: return
+        behind?.let { was ->
+            val on = when {
+                event is Turns.Event.FileEnded && event.uri == turns.uri && !turns.repeatOne -> 1
+                event is Turns.Event.FileFailed && event.uri == turns.uri -> 1
+                else -> 0
+            }
+            if (on > 0) return goOnWithout(was, was.previous.size + on)
+        }
         val was = turns
         val step = Turns.step(turns, event, from)
         turns = step.state
@@ -481,6 +575,7 @@ class SoloistPlayer(
         overlap?.cancel()
         overlap = null
         overlapMs = 0
+        behind = null
         if (voice?.uri != null) voice.stop()
         filePlaying = false
         turns = Turns.State(want = wantPlay)
@@ -634,6 +729,7 @@ class SoloistPlayer(
     }
 
     private fun follow(next: SoloistEngine.State) {
+        if (lostBehindFile(next)) return
         val was = state
         if (was.playing && !next.playing && next.status != "buffering") SoloistAudio.corkWasPause()
         // Behind a file there is no music of Soloist's to wait out.
@@ -754,12 +850,15 @@ class SoloistPlayer(
     /** Soloist's queue as it was, made the queue waiting to be sent. */
     private fun keepAsLocal(from: SoloistEngine.State) {
         val song = from.song ?: return
+        // Read before the list is this player's own, or it is not a file's.
+        val at = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
+        behind = null
         val items = from.previous.reversed().map { item(it.song, it.source, from.contextUri) } +
             item(song, "context", from.contextUri) +
             from.upcoming.map { item(it.song, it.source, from.contextUri) }
         local = items
         localIndex = from.previous.size
-        localPosition = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
+        localPosition = at
         dropFile()
         sentUri = null
         clearSkip()
@@ -853,7 +952,7 @@ class SoloistPlayer(
     }
 
     /** The state the player shows: Soloist's, or the one before a dissolve still heard. */
-    private fun shown(): SoloistEngine.State = frozen ?: state
+    private fun shown(): SoloistEngine.State = frozen ?: behind ?: state
 
     private fun soloistItems(): List<MediaItem> {
         val state = shown()
@@ -1194,7 +1293,7 @@ class SoloistPlayer(
         val own = SoloistEngine.state.value
         // Whatever the song itself is from: one queued by hand is from no
         // context, and asked for by the playlist's name was not found in it.
-        val goOn = goingOn && position == 0L && own.active && own.shuffle == shuffled &&
+        val goOn = goingOn && position < SONG_START_MS && own.active && own.shuffle == shuffled &&
             (own.uri == current.mediaId || own.upcoming.any { it.song.uri == current.mediaId })
         if (goingOn && !goOn) SoloistEngine.dropHandQueueSoon()
         goingOn = false
@@ -1460,6 +1559,10 @@ class SoloistPlayer(
         val target = positionMs.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
         if (inFile && skipping == null && index == currentIndex()) {
             turn(Turns.Event.Seek(target))
+            return done()
+        }
+        if (inFile) behind?.let { was ->
+            goOnWithout(was, index)
             return done()
         }
         // Another song, from one played from its file: the skip below is
@@ -2506,6 +2609,9 @@ class SoloistPlayer(
 
         /** Below this, where Soloist is in a song played from its file is its start. */
         private const val FILE_FROM_START_MS = 3_000L
+
+        /** How often Soloist, back from having no network, is asked to be the account's player. */
+        private const val ACTIVATE_EVERY_MS = 6_000L
 
         /** Less left of a streamed song than this is no dissolve into a file. */
         private const val OVERLAP_MIN_MS = 300L

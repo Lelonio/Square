@@ -99,6 +99,7 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         // At once, unlike offline below: a handshake under way is given up on
         // the moment it can only hang, and the downloads play (see engine.rs,
         // NETWORK_GONE).
+        gone = !connected
         runCatching { dev.lelonio.square.nativecore.NativeBridge.setNetworkGone(!connected) }
         probeIfDoubtful()
         val returned = connected && lastConnected == false
@@ -273,23 +274,28 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         } ?: false
     }
 
-    private companion object {
-        const val TAG = "SquareNetwork"
+    companion object {
+        /** No network carries anything, as last seen: for what would otherwise fail and be blamed for it. */
+        @Volatile
+        var gone = false
+            private set
+
+        private const val TAG = "SquareNetwork"
 
         /** How long the network has to stay gone before the app believes it. */
-        const val GRACE_MS = 6_000L
+        private const val GRACE_MS = 6_000L
 
         /** How long the system takes to stop naming a network that has gone. */
-        const val SETTLE_MS = 1_200L
+        private const val SETTLE_MS = 1_200L
 
         /** How long a probe waits for a connection before calling it gone. */
-        const val PROBE_TIMEOUT_MS = 4_000L
+        private const val PROBE_TIMEOUT_MS = 4_000L
 
         /** The least time between probes of mobile data that answers. */
-        const val PROBE_GAP_MS = 30_000L
+        private const val PROBE_GAP_MS = 30_000L
 
         /** How often mobile data that stopped answering is tried again. */
-        const val PROBE_RETRY_MS = 10_000L
+        private const val PROBE_RETRY_MS = 10_000L
 
         val PROBE_HOSTS = listOf("apresolve.spotify.com", "music.youtube.com")
     }
