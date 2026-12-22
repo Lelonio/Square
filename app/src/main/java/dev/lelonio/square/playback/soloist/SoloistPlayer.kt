@@ -468,6 +468,7 @@ class SoloistPlayer(
             resync = true
         }
         release(next, was)
+        if (next.active) chosenHere = false
         if (was.active != next.active) thread { runCatching { dev.lelonio.square.data.RemoteConnect.refresh() } }
         // Soloist mixes a mixed playlist played as itself: the player wears
         // the mix's look while it does (see Mixes.playing).
@@ -688,7 +689,17 @@ class SoloistPlayer(
     }
 
     /** The other device, while it is the one playing and Soloist is not. */
-    private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active }
+    private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active && !chosenHere }
+
+    /**
+     * A list was chosen to play on this phone while another device is the
+     * account's player: from the play that follows it, this phone's. Taken for
+     * the other device's, that play started its music again instead.
+     */
+    private var chosenHere = false
+
+    /** When a list was last given to this player (elapsed realtime). */
+    private var givenAt = 0L
 
     private fun toRemote(what: String, command: (String) -> Unit): Boolean {
         val target = mirrored() ?: return false
@@ -871,9 +882,9 @@ class SoloistPlayer(
             builder.setPositionDiscontinuity(Player.DISCONTINUITY_REASON_INTERNAL, position)
             resync = false
         }
+        builder.setShuffleModeEnabled(shuffleShown())
         if (local == null) {
-            builder.setShuffleModeEnabled(shuffleShown())
-                .setRepeatMode(
+            builder.setRepeatMode(
                     when (state.repeat) {
                         "track" -> Player.REPEAT_MODE_ONE
                         "context" -> Player.REPEAT_MODE_ALL
@@ -918,6 +929,7 @@ class SoloistPlayer(
         val current = items[index]
         val contextUri = current.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI)
             ?.takeIf { it.startsWith("spotify:") && it != SoloistEngine.LIST_CONTEXT }
+        val shuffled = SoloistEngine.shuffleWanted(context)
         // Smart shuffle kept on from one list to the next, as in Spotify's
         // app: a playlist of the listener's goes as itself (smart shuffle is
         // Spotify's for a context it knows), whatever order the page showed.
@@ -947,6 +959,13 @@ class SoloistPlayer(
         }?.let(ContextSort::of)
         val position = localPosition
         val paused = !wantPlay
+        val own = SoloistEngine.state.value
+        // Whatever the song itself is from: one queued by hand is from no
+        // context, and asked for by the playlist's name was not found in it.
+        val goOn = goingOn && position == 0L && own.active && own.shuffle == shuffled &&
+            (own.uri == current.mediaId || own.upcoming.any { it.song.uri == current.mediaId })
+        if (goingOn && !goOn) SoloistEngine.dropHandQueueSoon()
+        goingOn = false
         // The same play again a moment later (the queue set and then play
         // pressed, both asking) is the one already on its way.
         val now = System.currentTimeMillis()
@@ -966,6 +985,7 @@ class SoloistPlayer(
         sentUri = current.mediaId
         SoloistEngine.listSource = contextUri
         sentContext = when {
+            goOn -> own.contextUri
             (asContext && !djQueue) || dj -> contextUri
             sorting != null -> contextUri
             // Anything else goes as the song on its own, the rest queued
@@ -987,16 +1007,17 @@ class SoloistPlayer(
         lastSendAt = now + gather
         sendJob = scope.launch(Dispatchers.IO) {
             if (gather > 0) kotlinx.coroutines.delay(gather)
-            if (dj) {
+            if (goOn && SoloistEngine.goOnAt(current.mediaId, paused)) {
+                android.util.Log.i("SoloistPlayer", "Soloist's own queue goes on at ${current.mediaId}")
+            } else if (dj) {
                 SoloistEngine.playDj(paused)
             } else if (asContext && keepSmart && !djQueue) {
-                // Smart shuffle: the context with its songs, mixed up, as the
-                // context's pages; see mixedUp.
-                val from = (index - CONTEXT_PAGE / 2).coerceAtLeast(0)
-                val ordered = items.subList(from, minOf(items.size, from + CONTEXT_PAGE)).map { it.mediaId }
-                val page = mixedUp(ordered, current.mediaId)
-                val at = page.indexOf(current.mediaId).coerceAtLeast(0)
-                val sent = SoloistEngine.playContext(contextUri!!, page, at, position, paused)
+                // Smart shuffle: the context as Spotify's app sends it, and
+                // then its mode. Not with this list as the context's pages: a
+                // queue put back is only the part of it Soloist had said, at
+                // times two or three songs, and the context was then those,
+                // over and over.
+                val sent = SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused)
                 if (sent && paused) seekWhilePaused(position)
                 if (sent) {
                     // The play sets shuffle off; smart shuffle again once
@@ -1035,7 +1056,15 @@ class SoloistPlayer(
                 // longer takes one under a name of Square's, so the song goes
                 // on its own, as a song from search does in Spotify's app, and
                 // the rest of the list as its queue, ahead of the autoplay.
-                val rest = items.subList(index + 1, minOf(items.size, index + 1 + QUEUE_AFTER)).map { it.mediaId }
+                //
+                // Shuffled, any of the list may follow, not only what comes
+                // after the song: started on its last ones, the list was two
+                // or three songs long.
+                val rest = if (shuffled) {
+                    items.filterIndexed { i, _ -> i != index }.shuffled().take(QUEUE_AFTER).map { it.mediaId }
+                } else {
+                    items.subList(index + 1, minOf(items.size, index + 1 + QUEUE_AFTER)).map { it.mediaId }
+                }
                 val sent = SoloistEngine.playTrack(current.mediaId, position, paused)
                 if (sent && paused) seekWhilePaused(position)
                 if (sent) SoloistEngine.queueAfter(current.mediaId, rest)
@@ -1117,6 +1146,7 @@ class SoloistPlayer(
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         var backTo: Long? = null
         if (playWhenReady) stoppedAt = 0L
+        if (playWhenReady && local != null && android.os.SystemClock.elapsedRealtime() - givenAt < GIVEN_TO_PLAY_MS) chosenHere = true
         // The other device's play and pause, while it is the one playing.
         if (toRemote(if (playWhenReady) "play" else "pause") { id ->
                 if (playWhenReady) dev.lelonio.square.data.RemoteConnect.play(id)
@@ -1323,9 +1353,54 @@ class SoloistPlayer(
      */
     val showsOwnQueue: Boolean get() = local != null || sentUri != null
 
-    /** The list to hand to another player at [uri], and where in it [uri] is. */
+    /**
+     * The next list given is Soloist's own queue coming back from a song
+     * librespot played in the middle of it: Soloist goes on in it, at the song
+     * given. Played anew, a shuffled playlist was shuffled again, by Soloist
+     * always the same way: the same songs came next, the downloaded one among
+     * them, and the two or three went round without end.
+     */
+    var goingOn = false
+
+    /** Whether the queue is shuffled, for the player it is handed to. */
+    val shuffled: Boolean get() = shuffleShown()
+
+    /** The songs of the list in its own order, whatever order they play in; see [handOverList]. */
+    val ownOrder: List<String> get() = fullList.map { it.mediaId }
+
+    /** The list's own order, for one that came over from librespot shuffled. */
+    fun takeOwnOrder(uris: List<String>) {
+        val byUri = fullList.groupBy { it.mediaId }.mapValues { it.value.toMutableList() }
+        val ordered = uris.mapNotNull { byUri[it]?.removeFirstOrNull() }
+        fullList = ordered + byUri.values.flatten()
+    }
+
+    /**
+     * The list to hand to another player at [uri], and where in it [uri] is.
+     *
+     * Shuffled, in the order Soloist plays it: what played, what plays, what
+     * it said comes next, and the rest of the list, mixed up, after that.
+     * Handed over in the list's own order, the shuffle ended at the first
+     * song played from a download.
+     */
     fun handOverList(uri: String): Pair<List<MediaItem>, Int>? {
         val list = fullList
+        val now = SoloistEngine.state.value
+        if (shuffleShown() && now.song != null) {
+            val known = list.associateBy { it.mediaId }
+            fun of(entry: SoloistEngine.QueueEntry) = known[entry.song.uri] ?: item(entry.song, entry.source, now.contextUri)
+            val said = now.previous.reversed().map(::of) +
+                (known[now.song.uri] ?: item(now.song, "context", now.contextUri)) +
+                now.upcoming.map(::of)
+            // From where Soloist is, on: skipped to, the song is still one of
+            // those to come when it is handed over.
+            val from = now.previous.size
+            val at = (from until said.size).firstOrNull { said[it].mediaId == uri }
+            if (at != null) {
+                val heard = said.mapTo(HashSet()) { it.mediaId }
+                return (said + list.filter { it.mediaId !in heard }.shuffled()) to at
+            }
+        }
         val at = list.indexOfFirst { it.mediaId == uri }
         return if (at >= 0) list to at else null
     }
@@ -1340,6 +1415,8 @@ class SoloistPlayer(
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
         remember(mediaItems)
+        givenAt = android.os.SystemClock.elapsedRealtime()
+        chosenHere = false
         fullList = mediaItems
         // The song before is gone from the screen at once: nothing held of
         // it (a place, the old song kept through its dissolve, a skip) runs
@@ -1517,8 +1594,9 @@ class SoloistPlayer(
             state.contextUri?.startsWith("spotify:track:") == true
         val source = (if (ownList) SoloistEngine.listSource else state.contextUri)
             ?.takeIf { smartable(it) && smartRefusedFor != it }
-        val wantSmart = state.shuffle && !state.smartShuffle && source != null && local == null
-        val shuffle = !state.shuffle || wantSmart
+        val on = shuffleShown()
+        val wantSmart = on && !state.smartShuffle && source != null && local == null
+        val shuffle = !on || wantSmart
         android.util.Log.i("SoloistPlayer", "shuffle ${if (wantSmart) "smart on $source" else if (shuffle) "on" else "off"}")
         askedShuffle = (shuffle to wantSmart) to System.currentTimeMillis()
         invalidateState()
@@ -1612,7 +1690,7 @@ class SoloistPlayer(
         return mode
     }
 
-    private fun shuffleShown() = askedMode()?.first ?: state.shuffle
+    private fun shuffleShown() = askedMode()?.first ?: if (local != null) SoloistEngine.shuffleWanted(context) else state.shuffle
     private fun smartShown() = askedMode()?.second ?: state.smartShuffle
 
     /**
@@ -1686,6 +1764,8 @@ class SoloistPlayer(
 
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         SoloistEngine.setShuffle(shuffleModeEnabled)
+        if (!shuffleModeEnabled) SoloistEngine.smartWanted = false
+        invalidateState()
         // Spotify's shuffle leaves the queue alone, and a list of Square's
         // own is in the queue; see SoloistEngine.reorderOwnList.
         SoloistEngine.reorderOwnList(shuffleModeEnabled)
@@ -2153,9 +2233,10 @@ class SoloistPlayer(
 
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
-        /** Songs of a context sent as its pages for smart shuffle to mix up. */
-        private const val CONTEXT_PAGE = 1000
         private const val HOLD_MS = 4000L
+
+        /** A play this soon after a list was given is that list's; see [chosenHere]. */
+        private const val GIVEN_TO_PLAY_MS = 3_000L
 
         /** Songs of Soloist's queue shown ahead. */
         private const val MAX_UPCOMING = 200

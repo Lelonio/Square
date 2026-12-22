@@ -1187,11 +1187,39 @@ class PlaybackService : MediaLibraryService() {
             wanted == PlayerKind.SOLOIST && playerKind == PlayerKind.SPOTIFY
         val fadeMs = if (natural) null else skipFade
         val heard = dev.lelonio.square.playback.soloist.SoloistAudio.sounding.value
+        // The shuffle goes with the queue, and the list's own order for when
+        // it is turned off: each engine kept its own mode, and a song played
+        // from a download ended the shuffle.
+        val leaving = player
+        val shuffled = (leaving as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.shuffled ?: leaving.shuffleModeEnabled
+        val original = when (leaving) {
+            is dev.lelonio.square.playback.soloist.SoloistPlayer -> leaving.ownOrder
+            is LibrespotPlayer -> leaving.ownOrder
+            else -> items.map { it.mediaId }
+        }
         scope.launch {
             try {
-                if (wanted == PlayerKind.SOLOIST) dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
+                if (wanted == PlayerKind.SOLOIST) {
+                    // Not for Soloist's own queue coming back: what is queued
+                    // by hand in it is still to be heard; see goOnAt.
+                    if ((leaving as? LibrespotPlayer)?.interlude != true) {
+                        dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
+                    }
+                    dev.lelonio.square.playback.soloist.SoloistEngine.wantShuffle(this@PlaybackService, shuffled)
+                }
+                // Soloist's queue, with this song librespot's to play: see
+                // LibrespotPlayer.interlude and SoloistPlayer.goingOn.
+                val back = (leaving as? LibrespotPlayer)?.interlude == true
                 swapPlayer(wanted, restore = false, keepSounding = overlap)
+                // Over once its song is paused: here, or let go of below.
+                if (back && !overlap) (leaving as? LibrespotPlayer)?.interlude = false
+                (player as? LibrespotPlayer)?.let {
+                    it.interlude = leaving is dev.lelonio.square.playback.soloist.SoloistPlayer
+                    it.handedOver = LibrespotPlayer.HandedOver(shuffled, original)
+                }
+                (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.goingOn = back
                 player.setMediaItems(items, index, position)
+                if (shuffled) (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.takeOwnOrder(original)
                 player.prepare()
                 if (playing) player.play()
             } finally {
@@ -1213,6 +1241,7 @@ class PlaybackService : MediaLibraryService() {
         val parked = parkedSpotify ?: return
         if (playerKind != PlayerKind.SOLOIST || !parked.playWhenReady) {
             parked.parked = false
+            if (playerKind == PlayerKind.SOLOIST) parked.interlude = false
             return
         }
         // Over the listener's crossfade: the song left behind dissolves into
@@ -1222,7 +1251,10 @@ class PlaybackService : MediaLibraryService() {
             .takeIf { it > 0 } ?: HANDOVER_FADE_MS
         audioOutput.fadeOutThen(fade) {
             scope.launch {
-                if (parkedSpotify === parked) runCatching { parked.playWhenReady = false }
+                if (parkedSpotify === parked) {
+                    runCatching { parked.playWhenReady = false }
+                    parked.interlude = false
+                }
                 parked.parked = false
             }
         }

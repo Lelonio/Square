@@ -26,16 +26,17 @@ object DeviceTier {
      */
     private fun forced(): Boolean? {
         if (!dev.lelonio.square.BuildConfig.GLASS_FLAGS) return null
-        val tier = runCatching {
-            Runtime.getRuntime().exec(arrayOf("getprop", "debug.square.tier"))
-                .inputStream.bufferedReader().use { it.readText().trim() }
-        }.getOrNull()
-        return when (tier) {
+        return when (prop("debug.square.tier")) {
             "mid" -> true
             "high" -> false
             else -> null
         }
     }
+
+    /** A system property set from adb, for dev builds to be tried with. */
+    private fun prop(name: String): String? = runCatching {
+        Runtime.getRuntime().exec(arrayOf("getprop", name)).inputStream.bufferedReader().use { it.readText().trim() }
+    }.getOrNull()
 
     private fun flagship(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

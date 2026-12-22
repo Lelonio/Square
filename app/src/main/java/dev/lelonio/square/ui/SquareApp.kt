@@ -2514,14 +2514,14 @@ fun SquareApp(
                                         // treats shuffle as a mode and stamps it
                                         // onto whatever queue arrives next.
                                         player?.shuffleModeEnabled = true
-                                        // Shuffled: the order on screen is not
-                                        // the one that will play, so this is a
-                                        // selection rather than the context.
+                                        // The whole page is the context, for
+                                        // Spotify to shuffle; only a part of it
+                                        // (a search in it) is a selection.
                                         onPlay(
                                             tracks,
                                             if (tracks.isEmpty()) 0 else tracks.indices.random(),
                                             page.uri,
-                                            false,
+                                            tracks.size == page.tracks.size,
                                             source,
                                             0L,
                                         )

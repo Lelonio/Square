@@ -134,7 +134,7 @@ class LibrespotPlayer(
             val wanted = wantedWhenLoadIsSent
             engine("load queue") {
                 if (generation != queueLoadGeneration) return@engine
-                if (takeOver && !OfflineMode.active.value) {
+                if (takeOver && !OfflineMode.active.value && !interlude) {
                     runCatching {
                         if (NativeBridge.playbackElsewhere) {
                             android.util.Log.i("SquarePlayer", "taking playback back for this device")
@@ -609,6 +609,14 @@ class LibrespotPlayer(
             runCatching { NativeBridge.spircLost }.getOrDefault(false)
 
     /**
+     * Whether the queue is this side's to move along, one song at a time, with
+     * the player alone: no Connect device, or an [interlude]. Not the same as
+     * a device lost, which is a session to be built again: taken for one, an
+     * interlude tore the engine down in the middle of the queue.
+     */
+    private val playerOnly: Boolean get() = interlude || deviceGone
+
+    /**
      * Whether the track playing went into the player around Connect: offline,
      * or with the Connect device lost. Its end is then this side's to act on —
      * also after the session comes back, which is when the music used to stop:
@@ -891,7 +899,7 @@ class LibrespotPlayer(
         // Paused: nothing is loaded until play; see deferredSkip. Held as a
         // pending skip so what the engine says about the track it is still on
         // does not pull the screen back to it.
-        if (!playWhenReady && !deviceGone && engineIndex >= 0) {
+        if (!playWhenReady && !playerOnly && engineIndex >= 0) {
             deferredSkip = queue.currentIndex != engineIndex || this.positionMs > 0
             skipPending = deferredSkip
             handler.removeCallbacks(settleSkip)
@@ -952,7 +960,7 @@ class LibrespotPlayer(
         skipInFlight = true
 
         when {
-            skipNeedsLoad || deviceGone || engineQueueStale || startPosition > 0L || from < 0 -> {
+            skipNeedsLoad || playerOnly || engineQueueStale || startPosition > 0L || from < 0 -> {
                 pushQueue(startPlaying = playWhenReady, positionMs = startPosition.toInt())
             }
 
@@ -982,6 +990,33 @@ class LibrespotPlayer(
      * A new queue arrives unshuffled, and the mode has to be stamped back onto
      * it or turning shuffle on would last exactly until the next tap.
      */
+    /**
+     * Playing for Soloist: a song kept on this phone (a download, a file of
+     * the phone's own), in the middle of Soloist's queue.
+     *
+     * The player alone then, as offline: Soloist stays the account's device,
+     * paused, with its queue as it is, and goes on from it afterwards. Through
+     * Connect this engine was a second device on the account, and was stopped
+     * a few seconds into the song when the account said Soloist was the one.
+     */
+    var interlude = false
+        set(value) {
+            if (field == value) return
+            field = value
+            // In line with the engine's other commands: ahead of them, the
+            // pause that ends an interlude went to Connect, which had nothing
+            // of it to pause, and the song played on under Soloist's.
+            engine("interlude") { NativeBridge.setOfflineOnly(value || OfflineMode.active.value) }
+        }
+
+    /** The next queue given comes from Soloist: whether it is shuffled, and the list's own order. */
+    class HandedOver(val shuffled: Boolean, val original: List<String>)
+
+    var handedOver: HandedOver? = null
+
+    /** The queue in the order shuffle was turned on in, by uri. */
+    val ownOrder: List<String> get() = queue.originalTracks.map { it.uri }
+
     private fun reapplyShuffle() {
         if (shuffleEnabled && !queue.isShuffled) queue.setShuffled(true)
     }
@@ -1229,8 +1264,16 @@ class LibrespotPlayer(
         engineIndex = -1
         sounding = false
         // Shuffle before picking the track to load: with the mode on, the tapped
-        // track moves to the front and the rest are reordered behind it.
-        reapplyShuffle()
+        // track moves to the front and the rest are reordered behind it. A
+        // queue from Soloist is in the order it was playing already.
+        val from = handedOver
+        handedOver = null
+        if (from != null) {
+            shuffleEnabled = from.shuffled
+            if (from.shuffled) queue.markShuffled(from.original)
+        } else {
+            reapplyShuffle()
+        }
         onQueueChanged()
 
         val first = queue.items.getOrNull(queue.currentIndex) ?: run {
@@ -1952,7 +1995,7 @@ class LibrespotPlayer(
                 if (uri.isNotEmpty()) bandwidth.loading(uri)
                 // Loaded straight into the player, around Connect: nobody but
                 // this side will move on from it, even once the session is back.
-                outsideSpirc = deviceGone
+                outsideSpirc = playerOnly
                 loadInFlight = true
                 handler.removeCallbacks(stallWatch)
             }
@@ -1989,7 +2032,7 @@ class LibrespotPlayer(
             "paused" -> {
                 if (pendingTrack && playWhenReady) return
                 loadInFlight = false
-                if (!reconnecting && !deviceGone) wantPlay = false
+                if (!reconnecting && !playerOnly) wantPlay = false
                 playbackState = Player.STATE_READY
                 playWhenReady = false
                 // A pause is not a stall.
@@ -2038,7 +2081,7 @@ class LibrespotPlayer(
                 if (pendingTrack) return
                 loadInFlight = false
                 clearSeek()
-                if (!reconnecting && !deviceGone) wantPlay = false
+                if (!reconnecting && !playerOnly) wantPlay = false
                 playbackState = Player.STATE_IDLE
                 playWhenReady = false
                 engineStopped = true
