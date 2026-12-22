@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -443,6 +444,8 @@ fun LyricsView(
 
     val playbackSpeed by dev.lelonio.square.playback.AudioEffects.speed.collectAsStateWithLifecycle()
     val smoothProgressState = rememberSmoothPosition(positionMs, isPlaying, lyrics, playbackSpeed, live)
+    val playingNow by rememberUpdatedState(isPlaying)
+    val songMoving = remember { { playingNow } }
 
     val activeLyricIndexState = remember(lyrics, lines, smoothProgressState) {
         derivedStateOf {
@@ -514,7 +517,10 @@ fun LyricsView(
             .fillMaxSize()
             .graphicsLayer { clip = false },
     ) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides noOpBringIntoViewSpec,
+            LocalSongMoving provides songMoving,
+        ) {
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -674,6 +680,9 @@ fun LyricsView(
 
 private const val MAX_EXTRAPOLATION_MS = 650L
 
+/** Whether the song is moving on, asked by what pulses with it; see [PulsingGlowDot]. */
+private val LocalSongMoving = staticCompositionLocalOf<() -> Boolean> { { true } }
+
 /**
  * The position the words follow, frame by frame: what is heard ([live], for
  * music of this phone's own), and otherwise [source], read a few times a
@@ -800,12 +809,15 @@ private fun PulsingGlowDot(
 ) {
     val visualSettings = LocalLyricVisualSettings.current
 
+    val playing = LocalSongMoving.current
     val jumpProgress = remember { Animatable(0f) }
     LaunchedEffect(isActive, isLooping) {
         if (isActive) {
             if (isLooping) {
                 delay(staggerDelay.toLong())
                 while (isActive) {
+                    // Paused, the pulse under way is finished and no other begun.
+                    snapshotFlow { playing() }.first { it }
                     jumpProgress.animateTo(1f, tween(1800, easing = AppleEase))
                     jumpProgress.snapTo(0f)
                 }
@@ -1509,6 +1521,9 @@ class LyricSpring(initial: Float, private val frequency: Float, private val damp
         }
     }
 
+    /** Where it is going, and no longer moving: another step changes nothing to be seen. */
+    fun rests(): Boolean = abs(position - goal) < SETTLED && abs(velocity) < SETTLED
+
     fun step(dt: Float): Float {
         if (dt <= 0f) return position
         val w = frequency * 2f * Math.PI.toFloat()
@@ -1529,6 +1544,9 @@ class LyricSpring(initial: Float, private val frequency: Float, private val damp
         return position
     }
 }
+
+/** Less than this from its goal a spring counts as there: a twentieth of a pixel at the most. */
+private const val SETTLED = 0.0005f
 
 private val WordScaleSpline = NaturalCubicSpline(floatArrayOf(0f, 0.7f, 1f), floatArrayOf(0.95f, 1.0505f, 1f))
 private val WordYOffsetSpline = NaturalCubicSpline(floatArrayOf(0f, 0.9f, 1f), floatArrayOf(1f / 100f, -(1f / 60f), 0f))
@@ -1556,6 +1574,8 @@ private class GlyphSprings(scale: Float, yOffset: Float, glow: Float) {
     val scale = LyricSpring(scale, 0.70f, 0.75f)
     val yOffset = LyricSpring(yOffset, 1.10f, 0.60f)
     val glow = LyricSpring(glow, 0.90f, 0.70f)
+
+    fun rest(): Boolean = scale.rests() && yOffset.rests() && glow.rests()
 }
 
 private fun phaseOf(now: Long, start: Long, end: Long): Int = when {
@@ -1798,14 +1818,22 @@ private fun KaraokePlainWord(
 
     LaunchedEffect(word) {
         val springs = GlyphSprings(WordScaleSpline.at(0f), WordYOffsetSpline.at(0f), GlowSpline.at(0f))
+        var first = true
         var last = 0L
+        var shownAt = -1L
         while (true) {
+            // With the song standing still and the springs settled there is
+            // nothing to draw: no frame is asked for until it moves on.
+            if (!first && progress() == shownAt && springs.rest()) {
+                snapshotFlow { progress() }.first { it != shownAt }
+                last = 0L
+            }
             withFrameNanos { nanos ->
-                val first = last == 0L
-                val dt = if (first) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                val dt = if (last == 0L) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = nanos
 
                 val now = progress()
+                shownAt = now
                 val pct = progressOf(now, word.startMs, word.endMs)
                 val at = when (phaseOf(now, word.startMs, word.endMs)) {
                     0 -> 0f
@@ -1824,6 +1852,7 @@ private fun KaraokePlainWord(
                     2 -> 1f
                     else -> GRADIENT_REST + 1.2f * pct
                 }
+                first = false
             }
         }
     }
@@ -1910,15 +1939,22 @@ private fun KaraokeLetterGroup(
         val restScale = LetterScaleSpline.at(0f)
         val restY = LetterYOffsetSpline.at(0f)
         val restGlow = GlowSpline.at(0f)
+        var first = true
         var last = 0L
+        var shownAt = -1L
 
         while (true) {
+            // As for a whole word above.
+            if (!first && progress() == shownAt && wordSprings.rest() && letterSprings.all { it.rest() }) {
+                snapshotFlow { progress() }.first { it != shownAt }
+                last = 0L
+            }
             withFrameNanos { nanos ->
-                val first = last == 0L
-                val dt = if (first) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                val dt = if (last == 0L) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = nanos
 
                 val now = progress()
+                shownAt = now
                 val wordPhase = phaseOf(now, word.startMs, word.endMs)
                 val wordAt = when (wordPhase) {
                     0 -> 0f
@@ -2000,6 +2036,7 @@ private fun KaraokeLetterGroup(
                     anim.glow.floatValue = springs.glow.step(dt)
                     anim.gradient.floatValue = tGrad
                 }
+                first = false
             }
         }
     }
