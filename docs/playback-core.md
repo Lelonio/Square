@@ -71,9 +71,9 @@ events 557, 558 and 12, kept on disk while there is no connection and sent
 when there is. The FileVoice keeps going through it, with the context Soloist
 gives the song.
 
-- 557 and 558 were accepted for a file, online. 12, the one that counts, and
-  the sending of what was heard offline are to be seen accepted on a phone
-  before this replaces anything.
+- 557, 558 and 12, the one that counts, were accepted for a file, online.
+  The sending of what was heard offline is still to be seen on a phone before
+  this replaces anything.
 - One listen, once: Soloist waiting on a file's song has played none of it,
   and has to be seen not to report it as well.
 - A `spotify:local:` song has no id of Spotify's and cannot be reported.

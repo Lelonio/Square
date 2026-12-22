@@ -79,12 +79,7 @@ class SoloistPlayer(
     private var sentPosition = -1L
     private var sentPaused = false
 
-    /**
-     * What is known of songs Soloist names without describing (the songs of
-     * a list sent from here come back as bare URIs): the items this app sent,
-     * and catalogue reads for the rest.
-     */
-    private val known = mutableMapOf<String, MediaMetadata>()
+    /** Songs already asked of the catalogue; see [describeUnknown]. */
     private val asked = mutableSetOf<String>()
 
     /**
@@ -554,7 +549,15 @@ class SoloistPlayer(
     private fun showing(): List<MediaItem> = local ?: skipping?.items ?: soloistItems()
 
     private fun remember(items: List<MediaItem>) {
-        items.forEach { if (!it.mediaMetadata.title.isNullOrEmpty()) known[it.mediaId] = it.mediaMetadata }
+        items.forEach {
+            val metadata = it.mediaMetadata
+            if (metadata.title.isNullOrEmpty()) return@forEach
+            // Not for one that says less: a queued song comes back from
+            // Soloist without its length, and kept over the whole of it, the
+            // song was then shown with no length and no time.
+            if ((metadata.durationMs ?: 0) <= 0 && (known[it.mediaId]?.durationMs ?: 0) > 0) return@forEach
+            known[it.mediaId] = metadata
+        }
         // The name of where they came from, for the player's title: kept by
         // song and by context, since what Soloist reports carries neither.
         items.forEach { item ->
@@ -1387,7 +1390,7 @@ class SoloistPlayer(
         val list = fullList
         val now = SoloistEngine.state.value
         if (shuffleShown() && now.song != null) {
-            val known = list.associateBy { it.mediaId }
+            val known = list.filter { (it.mediaMetadata.durationMs ?: 0) > 0 }.associateBy { it.mediaId }
             fun of(entry: SoloistEngine.QueueEntry) = known[entry.song.uri] ?: item(entry.song, entry.source, now.contextUri)
             val said = now.previous.reversed().map(::of) +
                 (known[now.song.uri] ?: item(now.song, "context", now.contextUri)) +
@@ -1443,6 +1446,7 @@ class SoloistPlayer(
     }
 
     override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> {
+        remember(mediaItems)
         val waiting = local
         if (waiting != null && sentUri == null) {
             // Not sent yet: they wait in the list, after the song and before
@@ -2144,8 +2148,8 @@ class SoloistPlayer(
                     .setTitle(song.name)
                     .setArtist(song.artists.joinToString(", ") { it.first })
                     .setAlbumTitle(song.album.takeIf { it.isNotEmpty() })
-                    .setDurationMs(song.durationMs.takeIf { it > 0 })
-                    .setArtworkUri(song.coverUrl?.let(android.net.Uri::parse))
+                    .setDurationMs(song.durationMs.takeIf { it > 0 } ?: known[song.uri]?.durationMs)
+                    .setArtworkUri(song.coverUrl?.let(android.net.Uri::parse) ?: known[song.uri]?.artworkUri)
                     .setExtras(
                         Bundle().apply {
                             if (fromContext) putString(EXTRA_CONTEXT_URI, contextUri)
@@ -2212,6 +2216,17 @@ class SoloistPlayer(
     }
 
     companion object {
+        /**
+         * What is known of songs Soloist names without describing (the songs of
+         * a list sent from here come back as bare URIs): the items this app
+         * sent, and catalogue reads for the rest. Not the player's own: each song from a download is a
+         * new player afterwards, and what was known of a queued song went with
+         * the old one.
+         */
+        private val known = object : LinkedHashMap<String, MediaMetadata>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, MediaMetadata>?) = size > 3_000
+        }
+
         /** Soloist players built so far; see [generation]. */
         private var built = 0
         /** How far the music steps back under a voice note or a prompt. */

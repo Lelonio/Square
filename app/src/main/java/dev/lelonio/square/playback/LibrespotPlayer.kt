@@ -627,10 +627,12 @@ class LibrespotPlayer(
 
     /** Whether the next track is this side's to start rather than the engine's. */
     private fun ownsAdvance(): Boolean =
-        outsideSpirc || runCatching { NativeBridge.isOffline }.getOrDefault(false) ||
+        // Not behind Soloist, which has the next song already: a downloaded
+        // one was started here as well, under it.
+        !parked && (outsideSpirc || runCatching { NativeBridge.isOffline }.getOrDefault(false) ||
             // A device that has gone advances nothing: the song that ended
             // as the network dropped waited for the stall watch to move on.
-            runCatching { NativeBridge.spircLost }.getOrDefault(false)
+            runCatching { NativeBridge.spircLost }.getOrDefault(false))
 
     /** Set when the engine stopped its player; a play then has to load again. */
     private var engineStopped = false
