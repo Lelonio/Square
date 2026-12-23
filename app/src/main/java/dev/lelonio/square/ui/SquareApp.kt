@@ -1808,6 +1808,9 @@ fun SquareApp(
                 // whatever was on screen.
                 LaunchedEffect(link) {
                     val uri = link?.uri ?: return@LaunchedEffect
+                    // The player with it: left open, the page opened unseen behind it.
+                    val page = !uri.startsWith("spotify:track:") && !uri.startsWith("spotify:episode:")
+                    if (page && expand.value > 0f) scope.launch { expand.animateTo(0f, expandSpec) }
                     if (link?.fromWidget == true) {
                         viewModel.openPlaylist(
                             dev.lelonio.square.data.CatalogPlaylist(uri = uri, name = link?.name.orEmpty(), artworkUrl = link?.artworkUrl),
@@ -1815,7 +1818,7 @@ fun SquareApp(
                         if (navController.currentDestination?.route != Routes.PLAYLIST) {
                             navController.navigate(Routes.PLAYLIST) { launchSingleTop = true }
                         }
-                    } else if (uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:")) {
+                    } else if (!page) {
                         sharedTrack = viewModel.resolveTrack(uri)
                     } else {
                         viewModel.openLink(uri)
