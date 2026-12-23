@@ -102,6 +102,9 @@ class MediaBrowseTree(
     /** Track lists already resolved, keyed by the node they were listed under. */
     private val trackCache = mutableMapOf<String, List<CatalogTrack>>()
 
+    /** When each of them was read, on the clock that does not jump. */
+    private val trackReadAt = mutableMapOf<String, Long>()
+
     /** Playlist names, so a queue built from the car is labelled like one built in the app. */
     private val nodeLabels = mutableMapOf<String, String>()
 
@@ -470,26 +473,32 @@ class MediaBrowseTree(
             app.recentStore.tracks.value.map { playable(ID_RECENT, it) }
 
         parentId.startsWith("spotify:") || app.youtubeBackend.owns(parentId) ->
-            tracksOf(parentId).map { playable(parentId, it) }
+            tracksOf(parentId, opened = true).map { playable(parentId, it) }
 
         else -> emptyList()
     }
 
     /**
-     * The tracks of a node, resolved once.
+     * The tracks of a node, read again when it is [opened] a while after the
+     * last time: kept for as long as the service ran, a song added to a list
+     * did not reach the car until the app had been stopped.
      *
      * Each track is its own access-point round trip, so the list is capped: a
      * car screen shows a handful of rows at a time and nobody scrolls two
      * thousand of them while driving.
      */
-    private suspend fun tracksOf(parentId: String): List<CatalogTrack> {
+    private suspend fun tracksOf(parentId: String, opened: Boolean = false): List<CatalogTrack> {
         if (parentId == ID_RECENT) return app.recentStore.tracks.value
-        trackCache[parentId]?.let { return it }
+        fun kept(): List<CatalogTrack>? = trackCache[parentId]?.takeIf {
+            val age = android.os.SystemClock.elapsedRealtime() - (trackReadAt[parentId] ?: 0L)
+            !opened || age < TRACKS_FRESH_MS
+        }
+        kept()?.let { return it }
         val youtube = app.youtubeBackend.owns(parentId)
-        if (!youtube && !engineReady()) return emptyList()
+        if (!youtube && !engineReady()) return trackCache[parentId].orEmpty()
 
         return lock.withLock {
-            trackCache[parentId] ?: runCatching {
+            kept() ?: runCatching {
                 if (youtube) {
                     app.youtubeBackend.tracksOf(parentId).take(TRACK_LIMIT)
                 } else {
@@ -497,8 +506,14 @@ class MediaBrowseTree(
                 }
             }.getOrElse {
                 android.util.Log.w(TAG, "tracks of $parentId failed: $it")
-                emptyList()
-            }.also { if (it.isNotEmpty()) trackCache[parentId] = it }
+                // What was there before, rather than nothing.
+                trackCache[parentId].orEmpty()
+            }.also {
+                if (it.isNotEmpty()) {
+                    trackCache[parentId] = it
+                    trackReadAt[parentId] = android.os.SystemClock.elapsedRealtime()
+                }
+            }
         }
     }
 
@@ -771,6 +786,9 @@ class MediaBrowseTree(
         const val SEARCH_PREFIX = "sq/q/"
 
         const val TRACK_LIMIT = 100
+
+        /** How long a list opened from the car is not read again. */
+        private const val TRACKS_FRESH_MS = 60_000L
         const val SEARCH_LIMIT = 30
 
         const val CONNECT_TRIES = 40
