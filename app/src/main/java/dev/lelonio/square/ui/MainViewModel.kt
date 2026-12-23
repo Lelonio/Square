@@ -1435,6 +1435,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val busy: String? = null,
         /** Name of the playlist the track just went into. */
         val done: String? = null,
+        /** And its address: two lists can have the same name. */
+        val doneUri: String? = null,
         /** And of the one it just came out of, which only Liked Songs can be. */
         val removed: String? = null,
         /**
@@ -1578,7 +1580,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
                 .onSuccess {
-                    _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                    _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                     _inPlaylists.value = _inPlaylists.value + uris
                     invalidateContext(playlist.uri)
                     if (playlist.uri.endsWith(":collection")) uris.forEach(container.likedStore::add)
@@ -1623,7 +1625,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     dev.lelonio.square.nativecore.NativeBridge.addToPlaylist(playlist.uri, entry)
                 }
             }.onSuccess {
-                _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                 _inPlaylists.value = _inPlaylists.value + trackUri
                 invalidateContext(playlist.uri)
                 if (_playlist.value.uri == playlist.uri) openPlaylist(playlist)
@@ -1737,7 +1739,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 runCatching { container.activeBackend.addToPlaylist(playlist.uri, trackUri) }
                     .onSuccess {
-                        _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                        _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                         _inPlaylists.value = _inPlaylists.value + trackUri
                         invalidateContext(playlist.uri)
                         if (_playlist.value.uri == playlist.uri) openPlaylist(playlist)
@@ -1822,7 +1824,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     _addToPlaylist.value = _addToPlaylist.value.copy(
                         busy = null,
-                        done = playlist.name,
+                        done = playlist.name, doneUri = playlist.uri,
                         removed = null,
                         containing = _addToPlaylist.value.containing + playlist.uri,
                     )
@@ -4199,6 +4201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _addToPlaylist.value = _addToPlaylist.value.copy(
                         busy = null,
                         done = if (nowLiked) playlistName ?: string(R.string.liked_songs) else null,
+                        doneUri = null,
                         removed = if (!nowLiked) playlistName ?: string(R.string.liked_songs) else null,
                         liked = nowLiked,
                         error = null,
