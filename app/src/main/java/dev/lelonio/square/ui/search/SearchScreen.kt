@@ -119,11 +119,11 @@ fun SearchScreen(
     onLoadMore: () -> Unit = {},
     backdrop: Backdrop,
 ) {
-    var kind by remember { mutableStateOf(Kind.ALL) }
     // A new search answers a new question, so the page goes back to showing all
     // of the answer rather than staying filtered to what the last one was about.
+    // Coming back from a page it opened is no new search: the filter is kept.
     val query = state.query
-    remember(query) { kind = Kind.ALL }
+    var kind by androidx.compose.runtime.saveable.rememberSaveable(query) { mutableStateOf(Kind.ALL) }
 
     val listState = rememberLazyListState()
 
