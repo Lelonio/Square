@@ -1057,6 +1057,30 @@ class LibrespotPlayer(
         invalidateState()
     }
 
+    /**
+     * Another player's queue taken on as it stands, paused: shown, and loaded
+     * when play is pressed, as [restore] does with the one on disk.
+     */
+    fun takeOn(items: List<MediaItem>, index: Int, positionMs: Long, from: HandedOver) {
+        resetTrackRequests()
+        queue.replaceFromMediaItems(items, index)
+        if (queue.items.isEmpty()) return
+        cutFrom = null
+        Mixes.follow(queue.contextUri)
+        engineIndex = -1
+        sounding = false
+        shuffleEnabled = from.shuffled
+        if (from.shuffled) queue.markShuffled(from.original)
+        this.positionMs = positionMs
+        playWhenReady = false
+        wantPlay = false
+        awaitingEngine = false
+        playbackState = Player.STATE_READY
+        engineQueueStale = true
+        onQueueChanged()
+        invalidateState()
+    }
+
     /** The queue in the order shuffle was turned on in, by uri. */
     val ownOrder: List<String> get() = queue.originalTracks.map { it.uri }
 

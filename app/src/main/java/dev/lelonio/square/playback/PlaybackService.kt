@@ -568,7 +568,7 @@ class PlaybackService : MediaLibraryService() {
                     if (playerKind != PlayerKind.SOLOIST) return@collectLatest
                     android.util.Log.i(TAG, "offline: the queue goes to librespot and the downloads")
                     leftSoloistOffline = true
-                    if (!leaveForOffline()) swapPlayer(PlayerKind.SPOTIFY, restore = true)
+                    if (!leaveForOffline()) leaveSoloist(play = false)
                 } else if (!offline && leftSoloistOffline) {
                     leftSoloistOffline = false
                     // Only what is on the phone was handed over. The rest is
@@ -612,7 +612,7 @@ class PlaybackService : MediaLibraryService() {
                     if (on && playerKind == PlayerKind.SPOTIFY) {
                         swapPlayer(PlayerKind.SOLOIST, restore = true)
                     } else if (!on && playerKind == PlayerKind.SOLOIST) {
-                        swapPlayer(PlayerKind.SPOTIFY, restore = true)
+                        leaveSoloist(play = true)
                         dev.lelonio.square.playback.soloist.SoloistEngine.stop()
                     }
                 }
@@ -1205,6 +1205,37 @@ class PlaybackService : MediaLibraryService() {
         if (same && soloist.playsFile) soloist.giveFile()
         handOver(PlayerKind.SPOTIFY, items, index, position, playing, cutFrom = whole)
         return true
+    }
+
+    /**
+     * Soloist let go of (another player chosen, or it gave up): its queue goes
+     * to librespot whole, at the song it was on, playing on if it was and
+     * [play] says so.
+     *
+     * librespot still holds the queue from before Soloist played. Left with
+     * that, the music came back on a song of hours ago, and the list playing
+     * was gone.
+     */
+    private suspend fun leaveSoloist(play: Boolean) {
+        val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer
+        val (items, index) = soloist?.wholeList() ?: return swapPlayer(PlayerKind.SPOTIFY, restore = true)
+        val position = soloist.currentPosition.coerceAtLeast(0)
+        val playing = play && soloist.playWhenReady && !dev.lelonio.square.playback.OfflineMode.active.value
+        val from = LibrespotPlayer.HandedOver(soloist.shuffled, soloist.ownOrder)
+        val repeat = soloist.repeatMode
+        swapPlayer(PlayerKind.SPOTIFY, restore = false)
+        val engine = player as? LibrespotPlayer ?: return
+        engine.interlude = false
+        engine.repeatMode = repeat
+        if (playing) {
+            engine.handedOver = from
+            engine.setMediaItems(items, index, position)
+            engine.prepare()
+            engine.play()
+        } else {
+            engine.takeOn(items, index, position, from)
+        }
+        handedOverAt = System.currentTimeMillis()
     }
 
     /** The queue moved to the [wanted] player, playing on at [index]. */
