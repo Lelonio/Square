@@ -421,7 +421,7 @@ class DownloadStore(context: Context) {
         save()
     }
 
-    // The four below read the list they change once the index is there. Read
+    // The ones below read the list they change once the index is there. Read
     // before it, a song liked from the notification as the app came up found an
     // empty one, and was written back as the only song the phone was to keep.
 
@@ -468,6 +468,21 @@ class DownloadStore(context: Context) {
                     failures = current.failures - track.uri,
                 ),
             )
+            save()
+        }
+    }
+
+    /**
+     * Names the songs kept without one, out of [tracks]: a liked song whose
+     * title could not be read at the time it was asked for.
+     */
+    suspend fun describe(tracks: List<CatalogTrack>) {
+        writeLock.withLock {
+            ensureLoaded()
+            val current = _index.value
+            val named = tracks.filter { it.name.isNotBlank() && current.tracks[it.uri]?.name?.isBlank() == true }
+            if (named.isEmpty()) return
+            publish(current.copy(tracks = current.tracks + named.associateBy { it.uri }))
             save()
         }
     }

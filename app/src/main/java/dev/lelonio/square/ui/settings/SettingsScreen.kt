@@ -2499,30 +2499,7 @@ private fun DownloadsSection(
             backdrop = backdrop,
             onChange = { enable ->
                 settings.setDownloadLikedSongs(enable)
-                if (enable) {
-                    scope.launch {
-                        val tracks = app.likedStore.likedTracks.value
-                        if (tracks.isNotEmpty()) {
-                            val likedTracksList = tracks.map { uri ->
-                                store.trackOf(uri) ?: dev.lelonio.square.data.CatalogTrack(
-                                    uri = uri,
-                                    name = "",
-                                    artist = "",
-                                )
-                            }
-                            store.setOwner(dev.lelonio.square.data.DownloadStore.LIKED, likedTracksList, label = null)
-                            dev.lelonio.square.download.DownloadService.start(app)
-                        }
-                    }
-                } else {
-                    scope.launch {
-                        store.removeOwner(dev.lelonio.square.data.DownloadStore.LIKED)
-                        store.pruneOrphans().forEach { orphanUri ->
-                            runCatching { dev.lelonio.square.download.YouTubeDownloads.forget(context, orphanUri) }
-                            dev.lelonio.square.download.DownloadExtras.forget(orphanUri)
-                        }
-                    }
-                }
+                dev.lelonio.square.download.LikedDownloads.turn(app, enable)
             },
         )
 

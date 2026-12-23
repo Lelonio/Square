@@ -6200,6 +6200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             container.likedStore.seed(tracks.map { it.uri })
+            container.downloads.describe(tracks)
         }
 
         publishPlaylist(base.copy(tracks = tracks, loadingMore = false))
