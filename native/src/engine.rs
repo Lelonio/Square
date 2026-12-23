@@ -515,11 +515,14 @@ pub fn start(
     // A sleep timer set on this device from another of the account's; the
     // timer is the app's, see librespot-connect's sleep_timer.
     librespot_connect::sleep_timer::on_request(|value| emit_app("sleep_timer", "", value));
+    // What was heard and not yet told is kept with the login, and goes with it
+    // when the account is signed out; see events::settle_in.
+    events::settle_in(cache_dir, credentials_dir);
     spawn_event_pump(
         events_rx,
         listener,
         device_name.to_string(),
-        cache_dir.to_string(),
+        credentials_dir.to_string(),
     );
 
     // In place before the handshake, with no bundle yet, and the handshake
