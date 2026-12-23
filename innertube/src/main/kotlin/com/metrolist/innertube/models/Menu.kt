@@ -42,7 +42,19 @@ data class Menu(
         @Serializable
         data class TopLevelButton(
             val buttonRenderer: ButtonRenderer?,
+            val likeButtonRenderer: LikeButtonRenderer?,
         ) {
+            /** The heart of a row, and what it is a like of. */
+            @Serializable
+            data class LikeButtonRenderer(
+                val target: Target?,
+            ) {
+                @Serializable
+                data class Target(
+                    val videoId: String?,
+                )
+            }
+
             @Serializable
             data class ButtonRenderer(
                 val icon: Icon,

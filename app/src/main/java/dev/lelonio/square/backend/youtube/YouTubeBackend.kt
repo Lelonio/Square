@@ -722,6 +722,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     private suspend fun asSongs(items: List<SongItem>): List<SongItem> {
         SongCounterparts.remember(items)
+        SongCounterparts.learn(items)
         // Never a video whose own audio was downloaded. That was asked for as
         // it is, often for a beat or a cut the album version does not have,
         // and the list put the album version in its place, which played in
@@ -1012,7 +1013,11 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
             val videoId = videoIdOfUri(trackUri)
             if (playlistId == LIKED_MUSIC_ID) {
-                YouTube.likeVideo(videoId, like = false).getOrThrow()
+                // Liked as a video and shown as its song: the like is on the
+                // video, and taken off the song alone the row came back.
+                (SongCounterparts.videosOf(videoId) + videoId).forEach {
+                    YouTube.likeVideo(it, like = false).getOrThrow()
+                }
                 return@withContext
             }
             // Every time it is in there, as its rows go from the screen.

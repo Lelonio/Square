@@ -69,7 +69,10 @@ object SongCounterparts {
     fun known(videoId: String): SongItem? = found[videoId]?.song
 
     /** The video [songId] was found for, if it was. */
-    fun videoOf(songId: String): String? = found.entries.firstOrNull { it.value.song?.id == songId }?.key
+    fun videoOf(songId: String): String? = videosOf(songId).firstOrNull()
+
+    /** Every video [songId] was found for. */
+    fun videosOf(songId: String): List<String> = found.entries.filter { it.value.song?.id == songId }.map { it.key }
 
     /**
      * Whether [videoId] should play as its song: only a video one of the
@@ -81,6 +84,21 @@ object SongCounterparts {
     /** Remembers [items] as shown, so the resolver can find their songs if they are played. */
     fun remember(items: List<SongItem>) {
         items.filter(::isVideo).forEach { shown[it.id] = it }
+    }
+
+    /**
+     * Takes from [items] what YouTube says itself: a liked video it already
+     * lists as its song still has its like on the video. Nothing was looked up
+     * for such a row, so nothing else here would know the two belong together.
+     */
+    fun learn(items: List<SongItem>) {
+        val told = items.filter { item ->
+            val video = item.likeTargetId
+            video != null && video != item.id && !isVideo(item) && known(video)?.id != item.id
+        }
+        if (told.isEmpty()) return
+        told.forEach { found[it.likeTargetId!!] = Found(it) }
+        save()
     }
 
     suspend fun find(video: SongItem): SongItem? {
