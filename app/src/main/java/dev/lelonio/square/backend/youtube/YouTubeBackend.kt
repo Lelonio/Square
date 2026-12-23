@@ -329,10 +329,11 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * language: renaming them would be this app pretending it chose them.
      */
     override suspend fun newRows(): List<HomeRow> = withContext(Dispatchers.IO) {
-        wherever({ it.isEmpty() }) {
+        wherever({ it.isEmpty() }) { failed ->
         coroutineScope {
             val releases = async {
                 runCatching { YouTube.browse(NEW_RELEASES_BROWSE_ID, null).getOrThrow() }
+                    .onFailure(failed)
                     .onFailure { android.util.Log.w(LOG_TAG, "new releases unavailable: $it") }
                     .getOrNull()
                     ?.items.orEmpty()
@@ -340,6 +341,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             }
             val charts = async {
                 runCatching { YouTube.getChartsPage().getOrThrow() }
+                    .onFailure(failed)
                     .onFailure { android.util.Log.w(LOG_TAG, "charts unavailable: $it") }
                     .getOrNull()
                     ?.sections.orEmpty()
@@ -362,8 +364,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * tab should arrive in one breath rather than trickle in over twenty.
      */
     override suspend fun radioRows(): List<HomeRow> = withContext(Dispatchers.IO) {
-        wherever({ it.isEmpty() }) {
+        wherever({ it.isEmpty() }) { failed ->
         val groups = runCatching { YouTube.moodAndGenres().getOrThrow() }
+            .onFailure(failed)
             .onFailure { android.util.Log.w(LOG_TAG, "moods unavailable: $it") }
             .getOrNull()
             .orEmpty()
@@ -376,6 +379,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     runCatching {
                         YouTube.browse(mood.endpoint.browseId, mood.endpoint.params).getOrThrow()
                     }
+                        .onFailure(failed)
                         .getOrNull()
                         ?.items
                         ?.firstOrNull { it.items.isNotEmpty() }
@@ -404,17 +408,22 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      *
      * Remembered for the session once it has worked, so a country that answers
      * with nothing is asked once rather than before every page.
+     *
+     * [ask] says what went wrong on the way: a request that never got through
+     * is no answer, and one dropout had the home page and the charts be
+     * another country's until the app was started again.
      */
-    private suspend fun <T> wherever(empty: (T) -> Boolean, ask: suspend () -> T): T {
+    private suspend fun <T> wherever(empty: (T) -> Boolean, ask: suspend (failed: (Throwable) -> Unit) -> T): T {
         if (!openRegion) {
-            val here = ask()
-            if (!empty(here)) return here
+            val unheard = java.util.concurrent.atomic.AtomicBoolean()
+            val here = ask { if (it is java.io.IOException) unheard.set(true) }
+            if (!empty(here) || unheard.get()) return here
         }
         val answer = regionLock.withLock {
             val kept = YouTube.locale
             YouTube.locale = kept.copy(gl = OPEN_REGION)
             try {
-                ask()
+                ask {}
             } finally {
                 YouTube.locale = kept
             }
