@@ -3085,6 +3085,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
             .distinctBy { it.uri }
 
+    /** Names those two again: the library on screen may be older than the language. */
+    fun nameOwnShelves() {
+        val ready = _state.value as? UiState.Ready ?: return
+        if (ready.playlists.any { it.uri == LocalLibrary.CONTEXT_URI }) {
+            _state.value = ready.copy(playlists = withLocalFiles(ready.playlists))
+        }
+    }
+
     /** Whether files can be put into the account's library; see [importFiles]. */
     val canImport: Boolean get() = container.activeBackend.id == BackendId.SPOTIFY && container.spotifySignedIn
 
