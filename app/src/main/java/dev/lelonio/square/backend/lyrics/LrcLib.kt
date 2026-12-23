@@ -59,17 +59,24 @@ object LrcLib {
             search(cleaned, primary, durationMs)
         }
 
-    private fun parseJson(body: String): Lyrics? {
+    internal fun parseJson(body: String): Lyrics? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
-
-        json.optString("syncedLyrics").takeIf { it.isNotBlank() }?.let { synced ->
-            return LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
-        }
-        json.optString("plainLyrics").takeIf { it.isNotBlank() }?.let { plain ->
-            return LyricifyParser.parsePlainLyrics(plain) ?: parsePlain(plain)
-        }
-        return null
+        return timed(json) ?: untimed(json)
     }
+
+    private fun timed(json: JSONObject): Lyrics? =
+        json.words("syncedLyrics")?.let { LyricifyParser.parseAutoToLyrics(it) ?: parseLrc(it) }
+
+    private fun untimed(json: JSONObject): Lyrics? =
+        json.words("plainLyrics")?.let { LyricifyParser.parsePlainLyrics(it) ?: parsePlain(it) }
+
+    /**
+     * Null where there are none, which LrcLib writes as null and Android's
+     * optString reads as the word "null": a song with only plain lyrics was
+     * taken for one with times, and shown without any.
+     */
+    private fun JSONObject.words(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
     private fun parsePlain(plain: String): Lyrics = Lyrics(
         lines = plain.lines()
@@ -92,9 +99,8 @@ object LrcLib {
 
         for (i in 0 until array.length().coerceAtMost(10)) {
             val item = array.optJSONObject(i) ?: continue
-            val synced = item.optString("syncedLyrics").takeIf { it.isNotBlank() }
-            val plain = item.optString("plainLyrics").takeIf { it.isNotBlank() }
-            if (synced == null && plain == null) continue
+            val synced = timed(item)
+            if (synced == null && item.words("plainLyrics") == null) continue
 
             val itemDuration = item.optDouble("duration", 0.0)
             val diff = if (targetSec > 0 && itemDuration > 0) kotlin.math.abs(itemDuration - targetSec) else 0.0
@@ -102,12 +108,12 @@ object LrcLib {
             if (synced != null) {
                 if (diff <= 4.0 && diff < minDiff) {
                     minDiff = diff
-                    bestSynced = LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
+                    bestSynced = synced
                 } else if (bestSynced == null) {
-                    bestSynced = LyricifyParser.parseAutoToLyrics(synced) ?: parseLrc(synced)
+                    bestSynced = synced
                 }
-            } else if (plain != null && bestPlain == null && diff <= 5.0) {
-                bestPlain = LyricifyParser.parsePlainLyrics(plain) ?: parsePlain(plain)
+            } else if (bestPlain == null && diff <= 5.0) {
+                bestPlain = untimed(item)
             }
         }
 
