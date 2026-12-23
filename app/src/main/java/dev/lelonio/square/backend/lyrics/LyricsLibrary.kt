@@ -412,13 +412,20 @@ object LyricsLibrary {
     suspend fun choose(uri: String, lyrics: Lyrics) {
         keep(uri, lyrics, chosen = true)
         // Not beside a download, which keeps its words for good; see cached.
-        if (!keptForGood(lyrics)) return
-        withContext(Dispatchers.IO) {
-            runCatching {
-                dev.lelonio.square.download.DownloadExtras.rememberLyrics(uri, json.encodeToString(Lyrics.serializer(), lyrics))
+        if (keptForGood(lyrics)) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    dev.lelonio.square.download.DownloadExtras.rememberLyrics(uri, json.encodeToString(Lyrics.serializer(), lyrics))
+                }
             }
         }
+        choices++
     }
+
+    /** How many times words were chosen, for whoever holds the ones from before; see LyricLineTicker. */
+    @Volatile
+    var choices = 0
+        private set
 
     @Serializable
     private data class Entry(

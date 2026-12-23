@@ -38,6 +38,7 @@ class LyricLineTicker(
 
     private suspend fun CoroutineScope.run() {
         var forUri: String? = null
+        var forChoices = 0
         var lyrics: Lyrics? = null
         var fetch: Job? = null
         var shownOn: CarArtworkPlayer? = null
@@ -56,7 +57,9 @@ class LyricLineTicker(
                 delay(IDLE_MS)
                 continue
             }
-            if (uri != forUri) {
+            // Other words picked in the player are other words here.
+            val choices = dev.lelonio.square.backend.lyrics.LyricsLibrary.choices
+            if (uri != forUri || choices != forChoices) {
                 val metadata = p.mediaMetadata
                 val title = metadata.title?.toString().orEmpty()
                 session?.showLine(null)
@@ -68,13 +71,14 @@ class LyricLineTicker(
                     continue
                 }
                 forUri = uri
+                forChoices = choices
                 val artist = metadata.artist?.toString().orEmpty()
                 val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
                 fetch = launch {
                     val found = runCatching {
                         withContext(Dispatchers.IO) { app.activeBackend.lyrics(uri, title, artist, duration) }
                     }.getOrNull()
-                    if (forUri == uri) lyrics = found?.takeIf { it.synced }
+                    if (forUri == uri && forChoices == choices) lyrics = found?.takeIf { it.synced }
                 }
             }
             val words = lyrics
