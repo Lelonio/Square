@@ -5,6 +5,7 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -133,11 +134,14 @@ object YouTubePlayerFactory {
                 }
                 val preferences = (host.context.applicationContext as? dev.lelonio.square.SquareApplication)
                     ?.preferences
+                // Both end with the player: left running, they held on to it
+                // after every change of source, and went on working its queue.
+                val watching = CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher())
                 // What follows in the queue made again in the mode now chosen:
                 // its sources were made in the old one, and the next song
                 // came as sound alone under the last frame of the video. Only
                 // the ones whose mode changed are made again; see ModeBound.
-                CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
+                watching.launch {
                     YouTubeVideoMode.enabled.drop(1).collect {
                         val from = exo.currentMediaItemIndex + 1
                         val until = exo.mediaItemCount
@@ -148,17 +152,24 @@ object YouTubePlayerFactory {
                 }
                 // Each song found for a video in the queue renames its entry, so
                 // the player shows what it plays; see SongCounterparts.
-                CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
+                watching.launch {
                     SongCounterparts.resolved.collect { (video, song) ->
                         if (SongCounterparts.wanted(video)) retitle(exo, video, song)
                     }
                 }
                 // The talking and the sketches around a music video; see SponsorBlock.
-                SponsorBlock(exo) { preferences?.sponsorBlock?.value ?: true }
+                val sponsorBlock = SponsorBlock(exo) { preferences?.sponsorBlock?.value ?: true }
                 // Every change of song the listener asks for goes through the
                 // fade; see SkipFadePlayer.
                 mixer.skipFadeMs = { preferences?.skipFadeMs() ?: 0 }
-                SkipFadePlayer(exo, fades) { preferences?.skipFadeMs() ?: 0 }
+                SkipFadePlayer(
+                    exo,
+                    fades,
+                    onRelease = {
+                        watching.cancel()
+                        sponsorBlock.release()
+                    },
+                ) { preferences?.skipFadeMs() ?: 0 }
             }
     }
 

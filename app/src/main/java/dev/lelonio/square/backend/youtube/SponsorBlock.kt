@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -50,6 +51,11 @@ class SponsorBlock(
     init {
         player.addListener(this)
         load(player.currentMediaItem)
+    }
+
+    fun release() {
+        player.removeListener(this)
+        scope.cancel()
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = load(mediaItem)
