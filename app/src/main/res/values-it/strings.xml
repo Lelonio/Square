@@ -101,10 +101,22 @@
     <string name="sort_descending">Decrescente</string>
     <string name="layout_grid">Griglia</string>
     <string name="layout_list">Elenco</string>
-    <string name="playlist_count">%1$d playlist</string>
-    <string name="item_count">%1$d elementi</string>
-    <string name="artist_count">%1$d artisti</string>
-    <string name="album_count">%1$d album</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d elemento</item>
+        <item quantity="other">%1$d elementi</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d artista</item>
+        <item quantity="other">%1$d artisti</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d album</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordine della playlist</string>
     <string name="recently_added">Aggiunti di recente</string>
@@ -531,7 +543,10 @@
         <item quantity="one">%s ascoltatore mensile</item>
         <item quantity="other">%s ascoltatori mensili</item>
     </plurals>
-    <string name="songs_and_length">%1$d brani, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d brano, %2$s</item>
+        <item quantity="other">%1$d brani, %2$s</item>
+    </plurals>
     <string name="more_notes">ALTRO</string>
     <string name="updated_ago">Aggiornata: %1$s</string>
     <string name="ago_just_now">poco fa</string>
@@ -743,7 +758,10 @@
     <string name="episode_played">Ascoltato</string>
     <string name="podcasts">Podcast</string>
     <string name="new_episodes">Nuovi episodi dei tuoi podcast</string>
-    <string name="podcast_count">%1$d podcast</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d podcast</item>
+        <item quantity="other">%1$d podcast</item>
+    </plurals>
     <string name="lyrics_delay">Ritardo testi</string>
     <string name="theme_pure_black">Nero puro</string>
     <string name="theme_pure_black_note">Nel tema scuro, pagine su nero vero: su uno schermo OLED quei pixel sono spenti.</string>

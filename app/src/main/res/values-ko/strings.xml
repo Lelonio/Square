@@ -102,10 +102,18 @@
     <string name="sort_descending">내림차순</string>
     <string name="layout_grid">격자</string>
     <string name="layout_list">목록</string>
-    <string name="playlist_count">플레이리스트 %1$d개</string>
-    <string name="item_count">항목 %1$d개</string>
-    <string name="artist_count">아티스트 %1$d명</string>
-    <string name="album_count">앨범 %1$d개</string>
+    <plurals name="playlist_count">
+        <item quantity="other">플레이리스트 %1$d개</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">항목 %1$d개</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">아티스트 %1$d명</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">앨범 %1$d개</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">플레이리스트 순서</string>
     <string name="recently_added">최근 추가됨</string>
@@ -521,7 +529,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">월간 리스너 %s명</item>
     </plurals>
-    <string name="songs_and_length">%1$d곡, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d곡, %2$s</item>
+    </plurals>
     <string name="more_notes">더 보기</string>
     <string name="updated_ago">업데이트: %1$s</string>
     <string name="ago_just_now">방금</string>
@@ -738,7 +748,9 @@
     <string name="episode_played">재생함</string>
     <string name="podcasts">팟캐스트</string>
     <string name="new_episodes">내 팟캐스트의 새 에피소드</string>
-    <string name="podcast_count">팟캐스트 %1$d개</string>
+    <plurals name="podcast_count">
+        <item quantity="other">팟캐스트 %1$d개</item>
+    </plurals>
     <string name="lyrics_delay">가사 지연</string>
     <string name="theme_pure_black">완전한 검정</string>
     <string name="theme_pure_black_note">다크 테마에서 페이지를 진짜 검정으로 표시합니다. OLED 화면에서는 해당 픽셀이 꺼집니다.</string>

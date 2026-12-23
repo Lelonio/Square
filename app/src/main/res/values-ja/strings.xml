@@ -102,10 +102,18 @@
     <string name="sort_descending">降順</string>
     <string name="layout_grid">グリッド</string>
     <string name="layout_list">リスト</string>
-    <string name="playlist_count">プレイリスト %1$d件</string>
-    <string name="item_count">%1$d件</string>
-    <string name="artist_count">アーティスト %1$d組</string>
-    <string name="album_count">アルバム %1$d枚</string>
+    <plurals name="playlist_count">
+        <item quantity="other">プレイリスト %1$d件</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d件</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">アーティスト %1$d組</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">アルバム %1$d枚</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">プレイリスト順</string>
     <string name="recently_added">最近追加した順</string>
@@ -521,7 +529,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">月間リスナー %s人</item>
     </plurals>
-    <string name="songs_and_length">%1$d曲、%2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d曲、%2$s</item>
+    </plurals>
     <string name="more_notes">もっと見る</string>
     <string name="updated_ago">更新：%1$s</string>
     <string name="ago_just_now">たった今</string>
@@ -738,7 +748,9 @@
     <string name="episode_played">再生済み</string>
     <string name="podcasts">ポッドキャスト</string>
     <string name="new_episodes">フォロー中のポッドキャストの新着エピソード</string>
-    <string name="podcast_count">%1$d 件のポッドキャスト</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d 件のポッドキャスト</item>
+    </plurals>
     <string name="lyrics_delay">歌詞の遅延</string>
     <string name="theme_pure_black">完全な黒</string>
     <string name="theme_pure_black_note">ダークテーマでページを本当の黒にします。OLED 画面ではその画素が消灯します。</string>

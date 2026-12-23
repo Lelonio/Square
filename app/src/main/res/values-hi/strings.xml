@@ -101,10 +101,22 @@
     <string name="sort_descending">अवरोही</string>
     <string name="layout_grid">ग्रिड</string>
     <string name="layout_list">सूची</string>
-    <string name="playlist_count">%1$d प्लेलिस्ट</string>
-    <string name="item_count">%1$d आइटम</string>
-    <string name="artist_count">%1$d कलाकार</string>
-    <string name="album_count">%1$d एल्बम</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d प्लेलिस्ट</item>
+        <item quantity="other">%1$d प्लेलिस्ट</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d आइटम</item>
+        <item quantity="other">%1$d आइटम</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d कलाकार</item>
+        <item quantity="other">%1$d कलाकार</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d एल्बम</item>
+        <item quantity="other">%1$d एल्बम</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">प्लेलिस्ट का क्रम</string>
     <string name="recently_added">हाल में जोड़े गए</string>
@@ -522,7 +534,10 @@
         <item quantity="one">%s मासिक श्रोता</item>
         <item quantity="other">%s मासिक श्रोता</item>
     </plurals>
-    <string name="songs_and_length">%1$d गाने, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d गाना, %2$s</item>
+        <item quantity="other">%1$d गाने, %2$s</item>
+    </plurals>
     <string name="more_notes">और</string>
     <string name="updated_ago">अपडेट: %1$s</string>
     <string name="ago_just_now">अभी</string>
@@ -700,7 +715,10 @@
     <string name="episode_played">सुना गया</string>
     <string name="podcasts">पॉडकास्ट</string>
     <string name="new_episodes">आपके पॉडकास्ट के नए एपिसोड</string>
-    <string name="podcast_count">%1$d पॉडकास्ट</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d पॉडकास्ट</item>
+        <item quantity="other">%1$d पॉडकास्ट</item>
+    </plurals>
     <string name="lyrics_delay">बोल की देरी</string>
     <string name="theme_pure_black">शुद्ध काला</string>
     <string name="theme_pure_black_note">डार्क थीम में पेज असली काले पर: OLED स्क्रीन पर वे पिक्सल बंद रहते हैं।</string>

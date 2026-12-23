@@ -102,10 +102,18 @@
     <string name="sort_descending">降序</string>
     <string name="layout_grid">网格</string>
     <string name="layout_list">列表</string>
-    <string name="playlist_count">%1$d 个播放列表</string>
-    <string name="item_count">%1$d 个项目</string>
-    <string name="artist_count">%1$d 位艺术家</string>
-    <string name="album_count">%1$d 张专辑</string>
+    <plurals name="playlist_count">
+        <item quantity="other">%1$d 个播放列表</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d 个项目</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">%1$d 位艺术家</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">播放列表顺序</string>
     <string name="recently_added">最近添加</string>
@@ -523,7 +531,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">%s 位月度听众</item>
     </plurals>
-    <string name="songs_and_length">%1$d 首歌曲，%2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d 首歌曲，%2$s</item>
+    </plurals>
     <string name="more_notes">更多</string>
     <string name="updated_ago">更新：%1$s</string>
     <string name="ago_just_now">刚才</string>
@@ -740,7 +750,9 @@
     <string name="episode_played">已播放</string>
     <string name="podcasts">播客</string>
     <string name="new_episodes">你播客的新剧集</string>
-    <string name="podcast_count">%1$d 个播客</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d 个播客</item>
+    </plurals>
     <string name="lyrics_delay">歌词延迟</string>
     <string name="theme_pure_black">纯黑</string>
     <string name="theme_pure_black_note">在深色主题中，页面使用纯黑：在 OLED 屏幕上，这些像素会关闭。</string>

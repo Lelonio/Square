@@ -1176,8 +1176,9 @@ fun PlaylistScreen(
             heroHeight = heroHeight,
             full = { full },
             facts = if (state.kind != MainViewModel.DetailKind.SHOW && state.tracks.isNotEmpty()) {
-                stringResource(
-                    R.string.songs_and_length,
+                pluralStringResource(
+                    R.plurals.songs_and_length,
+                    state.tracks.size,
                     state.tracks.size,
                     formatTotal(state.tracks.sumOf { it.durationMs }),
                 )
@@ -1641,8 +1642,9 @@ fun PlaylistScreen(
                 ) {
                     item(contentType = "totals") {
                         Text(
-                            stringResource(
-                                R.string.songs_and_length,
+                            pluralStringResource(
+                                R.plurals.songs_and_length,
+                                state.tracks.size,
                                 state.tracks.size,
                                 formatTotal(state.tracks.sumOf { it.durationMs }),
                             ),

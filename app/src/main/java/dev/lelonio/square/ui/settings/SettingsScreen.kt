@@ -384,7 +384,7 @@ fun SettingsScreen(
                 name = ready?.displayName?.takeUnless { signedOutOfYouTube },
                 note = when {
                     signedOutOfYouTube -> stringResource(R.string.youtube_sign_in)
-                    ready != null -> stringResource(R.string.playlist_count, ready.playlists.size)
+                    ready != null -> pluralStringResource(R.plurals.playlist_count, ready.playlists.size, ready.playlists.size)
                     else -> stringResource(R.string.log_in_to_resume)
                 },
                 avatarUrl = ready?.avatarUrl?.takeUnless { signedOutOfYouTube },
@@ -423,7 +423,7 @@ fun SettingsScreen(
                 )
                 Text(
                     if (ready != null) {
-                        stringResource(R.string.playlist_count, ready.playlists.size)
+                        pluralStringResource(R.plurals.playlist_count, ready.playlists.size, ready.playlists.size)
                     } else {
                         stringResource(R.string.log_in_to_resume)
                     },

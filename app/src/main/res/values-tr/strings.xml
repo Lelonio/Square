@@ -101,10 +101,22 @@
     <string name="sort_descending">Azalan</string>
     <string name="layout_grid">Izgara</string>
     <string name="layout_list">Liste</string>
-    <string name="playlist_count">%1$d çalma listesi</string>
-    <string name="item_count">%1$d öğe</string>
-    <string name="artist_count">%1$d sanatçı</string>
-    <string name="album_count">%1$d albüm</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d çalma listesi</item>
+        <item quantity="other">%1$d çalma listesi</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d öğe</item>
+        <item quantity="other">%1$d öğe</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d sanatçı</item>
+        <item quantity="other">%1$d sanatçı</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d albüm</item>
+        <item quantity="other">%1$d albüm</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Çalma listesi sırası</string>
     <string name="recently_added">Son eklenenler</string>
@@ -514,7 +526,10 @@
     <string name="new_songs">Yeni şarkılar</string>
     <string name="new_this_week">Bu hafta yeni</string>
     <string name="new_release_tag">Yeni çıkan</string>
-    <string name="songs_and_length">%1$d şarkı, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d şarkı, %2$s</item>
+        <item quantity="other">%1$d şarkı, %2$s</item>
+    </plurals>
     <string name="more_notes">DAHA</string>
     <string name="updated_ago">Güncellendi: %1$s</string>
     <string name="ago_just_now">az önce</string>
@@ -692,7 +707,10 @@
     <string name="episode_played">Dinlendi</string>
     <string name="podcasts">Podcast\'ler</string>
     <string name="new_episodes">Podcast\'lerinden yeni bölümler</string>
-    <string name="podcast_count">%1$d podcast</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d podcast</item>
+        <item quantity="other">%1$d podcast</item>
+    </plurals>
     <string name="lyrics_delay">Şarkı sözü gecikmesi</string>
     <string name="theme_pure_black">Saf siyah</string>
     <string name="theme_pure_black_note">Koyu temada sayfalar gerçek siyah üzerinde: OLED ekranda bu pikseller kapalıdır.</string>

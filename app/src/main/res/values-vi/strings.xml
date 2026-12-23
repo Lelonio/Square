@@ -102,10 +102,18 @@
     <string name="sort_descending">Giảm dần</string>
     <string name="layout_grid">Lưới</string>
     <string name="layout_list">Danh sách</string>
-    <string name="playlist_count">%1$d danh sách phát</string>
-    <string name="item_count">%1$d mục</string>
-    <string name="artist_count">%1$d nghệ sĩ</string>
-    <string name="album_count">%1$d album</string>
+    <plurals name="playlist_count">
+        <item quantity="other">%1$d danh sách phát</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d mục</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">%1$d nghệ sĩ</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">%1$d album</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Thứ tự danh sách phát</string>
     <string name="recently_added">Thêm gần đây</string>
@@ -521,7 +529,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">%s người nghe hàng tháng</item>
     </plurals>
-    <string name="songs_and_length">%1$d bài hát, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d bài hát, %2$s</item>
+    </plurals>
     <string name="more_notes">THÊM</string>
     <string name="updated_ago">Cập nhật: %1$s</string>
     <string name="ago_just_now">vừa xong</string>
@@ -738,7 +748,9 @@
     <string name="episode_played">Đã nghe</string>
     <string name="podcasts">Podcast</string>
     <string name="new_episodes">Tập mới từ podcast của bạn</string>
-    <string name="podcast_count">%1$d podcast</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d podcast</item>
+    </plurals>
     <string name="lyrics_delay">Độ trễ lời bài hát</string>
     <string name="theme_pure_black">Đen tuyệt đối</string>
     <string name="theme_pure_black_note">Trong giao diện tối, trang nằm trên nền đen thật: trên màn hình OLED các điểm ảnh đó được tắt.</string>
