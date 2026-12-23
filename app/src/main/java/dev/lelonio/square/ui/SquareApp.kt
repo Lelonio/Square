@@ -236,6 +236,15 @@ private fun toast(context: android.content.Context, text: Int) {
     android.widget.Toast.makeText(context, context.getString(text), android.widget.Toast.LENGTH_SHORT).show()
 }
 
+/** What the page at [uri] is, in a word. */
+@androidx.annotation.StringRes
+private fun pageKind(uri: String): Int = when {
+    uri.startsWith("spotify:album:") || uri.startsWith("ytmusic:album:") -> R.string.album
+    uri.startsWith("spotify:artist:") || uri.startsWith("ytmusic:artist:") -> R.string.artist
+    uri.startsWith("spotify:show:") || uri.startsWith("ytmusic:playlist:MPSP") -> R.string.podcast
+    else -> R.string.playlist
+}
+
 /** A track menu waiting to be drawn: what it is about, and where it points. */
 private data class TrackMenuRequest(
     val track: dev.lelonio.square.data.CatalogTrack,
@@ -4137,7 +4146,7 @@ fun SquareApp(
                 TrackSheet(
                     visible = playlistMenu != null,
                     title = shownPlaylist?.name.orEmpty(),
-                    subtitle = stringResource(R.string.playlist),
+                    subtitle = stringResource(pageKind(shownPlaylist?.uri.orEmpty())),
                     artworkUrl = shownPlaylist?.artworkUrl,
                     backdrop = overlayBackdrop,
                     onDismiss = { playlistMenu = null },
@@ -4183,8 +4192,10 @@ fun SquareApp(
                         // "delete the list an editor made", and the app offering
                         // one meant offering a button whose only outcome was an
                         // error.
-                        val editable = !shownPlaylist.uri.endsWith(":collection") &&
-                            playlistMenuMine
+                        // A record, an artist and a podcast have neither: their
+                        // pages are nobody's, and "nobody said whose" is all
+                        // the page knows of them.
+                        val editable = playlistMenuMine && viewModel.isAccountPlaylist(shownPlaylist.uri)
                         // The rows' handles, for putting the songs in another
                         // order; shown only once asked for, so a list being
                         // scrolled is not a list being rearranged by accident.

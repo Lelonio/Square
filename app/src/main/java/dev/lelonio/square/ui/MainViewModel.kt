@@ -5727,6 +5727,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Whether [uri] is a playlist an account can have made, to be edited and
+     * deleted: not a record, an artist or a podcast, nor the liked songs.
+     */
+    fun isAccountPlaylist(uri: String): Boolean =
+        if (uri.startsWith("spotify:")) uri.startsWith("spotify:playlist:")
+        else container.activeBackend.owns(uri) && container.activeBackend.canReorder(uri)
+
     /** Whether a track can be taken out of this particular list. */
     fun canRemoveFrom(page: PlaylistState): Boolean {
         val uri = page.uri ?: return false
