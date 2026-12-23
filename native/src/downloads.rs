@@ -27,12 +27,14 @@
 //! The sidecar is written last and atomically, so its presence is the single
 //! signal that a download is complete. A `.part` file beside the audio is a
 //! download in progress or an interrupted one, and either way it is where the
-//! next attempt resumes from.
+//! next attempt at the same file resumes from; see [`part_path`].
 
 use crate::engine::{self, EngineResult};
 use http::{header::RANGE, Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use librespot_core::{cdn_url::CdnUrl, session::Session, spotify_uri::SpotifyUri, SpotifyId};
+use librespot_core::{
+    cdn_url::CdnUrl, session::Session, spotify_uri::SpotifyUri, FileId, SpotifyId,
+};
 use librespot_metadata::audio::{AudioFileFormat, AudioItem, UniqueFields};
 use librespot_playback::config::{DownloadLookup, DownloadedTrack};
 use serde_json::{json, Value};
@@ -166,6 +168,35 @@ fn audio_path(root: &Path, id: &str) -> Option<PathBuf> {
 
 fn meta_path(root: &Path, id: &str) -> Option<PathBuf> {
     shard(root, "meta", id, ".json")
+}
+
+/// Where `file_id` is written while it is on its way to `audio`.
+///
+/// Named for the file and not only for the track: a track has one file for
+/// each quality. Carried on with after the quality was changed, a download put
+/// the rest of one onto the start of another, and what came out was counted as
+/// downloaded and could not be played.
+fn part_path(audio: &Path, file_id: FileId) -> PathBuf {
+    audio.with_extension(format!("{file_id}.part"))
+}
+
+/// Removes what was left of unfinished downloads to `audio`, all but `keep`.
+fn drop_parts(audio: &Path, keep: Option<&Path>) {
+    let (Some(dir), Some(name)) = (audio.parent(), audio.file_name().and_then(|n| n.to_str()))
+    else {
+        return;
+    };
+    let prefix = format!("{name}.");
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let part = entry.path();
+        let ours = part
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".part"));
+        if ours && keep != Some(part.as_path()) {
+            let _ = fs::remove_file(part);
+        }
+    }
 }
 
 /// The base-16 track id, which is what everything here is keyed on.
@@ -527,7 +558,7 @@ pub fn remove_track(uri: &str) -> EngineResult<()> {
     }
     if let Some(audio) = audio_path(&root, &id) {
         let _ = fs::remove_file(&audio);
-        let _ = fs::remove_file(audio.with_extension("part"));
+        drop_parts(&audio, None);
     }
     Ok(())
 }
@@ -756,10 +787,11 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
     // its longest gap, where it stayed. See DownloadQueue.noteKeyWait.
     let key_wait_ms = key_began.elapsed().as_millis() as u64;
 
-    let part = audio.with_extension("part");
+    let part = part_path(&audio, file_id);
     if let Some(parent) = part.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("download dir failed: {e}"))?;
     }
+    drop_parts(&audio, Some(&part));
     let mut done = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0) as usize;
     let mut file = fs::OpenOptions::new()
         .create(true)
