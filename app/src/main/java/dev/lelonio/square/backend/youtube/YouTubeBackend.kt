@@ -606,7 +606,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             if (isPodcast(uri)) return@withContext podcastEpisodes(id)
             val playlist = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
             if (!playlist || isStation(uri)) return@withContext Read(tracksOf(uri))
-            val first = YouTube.playlist(id).getOrThrow()
+            val first = firstPage(id)
             val now = stampOf(first)
             if (stamp != null && now == stamp) return@withContext Read(null, now)
             val listed = wholePlaylist(id, first)
@@ -619,6 +619,17 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
     /** As [Read], before its songs are Square's. */
     private class Listed(val songs: List<SongItem>, val whole: Boolean)
+
+    /**
+     * A playlist's first page, which says whether the list is the account's own.
+     *
+     * Heard here as well as from the library, which is read only while this
+     * source is the one in use: with Spotify in use, an own list was taken for
+     * somebody else's and its videos were left as videos, so a downloaded one
+     * lost its songs and had the videos downloaded instead.
+     */
+    private suspend fun firstPage(id: String): com.metrolist.innertube.pages.PlaylistPage =
+        YouTube.playlist(id).getOrThrow().also { if (it.playlist.isEditable) editable.add(id) }
 
     /** What a list's first page says about all of it; see [tracksIfChanged]. */
     private fun stampOf(first: com.metrolist.innertube.pages.PlaylistPage): String {
@@ -662,7 +673,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         given: com.metrolist.innertube.pages.PlaylistPage? = null,
         cap: Int = PLAYLIST_CAP,
     ): Listed {
-        val first = given ?: YouTube.playlist(id).getOrThrow()
+        val first = given ?: firstPage(id)
         val songs = first.songs.toMutableList()
         var token = first.songsContinuation ?: first.continuation
         var pages = 0
