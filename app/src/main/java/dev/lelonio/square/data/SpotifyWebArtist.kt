@@ -113,7 +113,9 @@ object SpotifyWebArtist {
     private fun parseArtistData(data: JSONObject, artistId: String, resources: Resources?): ArtistPage {
         val profile = data.optJSONObject("profile")
         val name = profile?.optString("name").orEmpty()
-        val biography = profile?.optJSONObject("biography")?.optString("text")
+        // optString reads a null as the word "null", which stood under "About".
+        val biography = profile?.optJSONObject("biography")?.takeUnless { it.isNull("text") }
+            ?.optString("text")?.takeIf { it.isNotBlank() }
 
         val stats = data.optJSONObject("stats")
         val followersCount = stats?.optInt("followers") ?: 0

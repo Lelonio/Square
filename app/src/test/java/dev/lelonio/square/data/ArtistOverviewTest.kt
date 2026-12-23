@@ -65,6 +65,14 @@ class ArtistOverviewTest {
         assertEquals("https://i.scdn.co/image/a320", page.artworkUrl)
     }
 
+    @Test fun anArtistNobodyWroteAboutHasNoText() {
+        val page = SpotifyWebArtist.parseOverview(
+            """{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"Kaxx","biography":{"text":null}}}}}""", "x",
+        )!!
+        assertEquals("Kaxx", page.name)
+        assertNull(page.biography)
+    }
+
     @Test fun anythingButAnArtistIsNoAnswer() {
         assertNull(SpotifyWebArtist.parseOverview("""{"data":{"artistUnion":{"__typename":"NotFound"}}}""", "x"))
         assertNull(SpotifyWebArtist.parseOverview("""{"errors":[{"message":"PersistedQueryNotFound"}]}""", "x"))
