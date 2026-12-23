@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">よく聴くアーティストの新着</string>
     <string name="all_time_favourites">あなたの定番曲</string>
     <string name="cannot_connect">Spotifyに接続できませんでした。</string>
+    <string name="did_not_work">うまくいきませんでした。しばらくしてから再試行してください。</string>
     <string name="rootlist_unavailable">プレイリストを利用できません</string>
     <!-- Library -->
     <string name="recently_opened">最近開いた項目</string>

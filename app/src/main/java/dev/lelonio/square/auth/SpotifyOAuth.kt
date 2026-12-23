@@ -241,7 +241,7 @@ object SpotifyOAuth {
                 // `invalid_grant` is Spotify saying the refresh token is dead —
                 // revoked, or replaced by a later login. Retrying is pointless.
                 if (body.contains("invalid_grant")) {
-                    throw SessionExpired("sessione scaduta o revocata: accedi di nuovo")
+                    throw SessionExpired("the session expired or was revoked")
                 }
                 error("token request failed (${response.code}): $body")
             }

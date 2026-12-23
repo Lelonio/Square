@@ -92,6 +92,7 @@
     <string name="new_from_your_artists">आपके कलाकारों का नया</string>
     <string name="all_time_favourites">हमेशा के पसंदीदा</string>
     <string name="cannot_connect">Spotify तक नहीं पहुँच सके।</string>
+    <string name="did_not_work">यह नहीं हो सका। थोड़ी देर बाद फिर कोशिश करें।</string>
     <string name="rootlist_unavailable">प्लेलिस्ट उपलब्ध नहीं</string>
     <!-- Library -->
     <string name="recently_opened">हाल में खोले गए</string>

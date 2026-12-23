@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">Nouveautés de vos artistes</string>
     <string name="all_time_favourites">Vos favoris de toujours</string>
     <string name="cannot_connect">Impossible de joindre Spotify.</string>
+    <string name="did_not_work">Cela n\'a pas fonctionné. Réessayez dans un instant.</string>
     <string name="rootlist_unavailable">playlists indisponibles</string>
 
     <!-- Library -->

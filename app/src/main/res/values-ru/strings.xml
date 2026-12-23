@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">Новое у ваших исполнителей</string>
     <string name="all_time_favourites">Ваши любимые за всё время</string>
     <string name="cannot_connect">Не удалось связаться со Spotify.</string>
+    <string name="did_not_work">Не получилось. Попробуйте ещё раз чуть позже.</string>
     <string name="rootlist_unavailable">плейлисты недоступны</string>
     <!-- Library -->
     <string name="recently_opened">Недавно открытые</string>

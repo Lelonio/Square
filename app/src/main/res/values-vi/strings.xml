@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">Mới từ nghệ sĩ của bạn</string>
     <string name="all_time_favourites">Yêu thích nhất mọi thời đại</string>
     <string name="cannot_connect">Không kết nối được tới Spotify.</string>
+    <string name="did_not_work">Không thực hiện được. Thử lại sau giây lát.</string>
     <string name="rootlist_unavailable">danh sách phát không khả dụng</string>
     <!-- Library -->
     <string name="recently_opened">Mở gần đây</string>

@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">你关注的艺术家的新歌</string>
     <string name="all_time_favourites">你的永久收藏</string>
     <string name="cannot_connect">无法连接到 Spotify。</string>
+    <string name="did_not_work">操作未成功。请稍后再试。</string>
     <string name="rootlist_unavailable">播放列表不可用</string>
     <!-- Library -->
     <string name="recently_opened">最近打开</string>

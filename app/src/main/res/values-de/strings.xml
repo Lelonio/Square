@@ -92,6 +92,7 @@
     <string name="new_from_your_artists">Neues von deinen Künstlern</string>
     <string name="all_time_favourites">Deine Dauerbrenner</string>
     <string name="cannot_connect">Spotify ist nicht erreichbar.</string>
+    <string name="did_not_work">Das hat nicht geklappt. Versuch es gleich noch einmal.</string>
     <string name="rootlist_unavailable">Playlists nicht verfügbar</string>
     <!-- Library -->
     <string name="recently_opened">Zuletzt geöffnet</string>

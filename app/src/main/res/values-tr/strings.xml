@@ -92,6 +92,7 @@
     <string name="new_from_your_artists">Sanatçılarından yeni çıkanlar</string>
     <string name="all_time_favourites">Her zaman favorilerin</string>
     <string name="cannot_connect">Spotify\'a ulaşılamadı.</string>
+    <string name="did_not_work">Bu işe yaramadı. Birazdan tekrar dene.</string>
     <string name="rootlist_unavailable">çalma listeleri alınamadı</string>
     <!-- Library -->
     <string name="recently_opened">Son açılanlar</string>

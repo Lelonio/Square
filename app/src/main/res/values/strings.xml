@@ -95,6 +95,7 @@
     <string name="new_from_your_artists">New from your artists</string>
     <string name="all_time_favourites">Your all-time favourites</string>
     <string name="cannot_connect">Could not reach Spotify.</string>
+    <string name="did_not_work">That did not work. Try again in a moment.</string>
     <string name="rootlist_unavailable">playlists unavailable</string>
 
     <!-- Library -->

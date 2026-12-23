@@ -93,6 +93,7 @@
     <string name="new_from_your_artists">내 아티스트의 신곡</string>
     <string name="all_time_favourites">역대 최애곡</string>
     <string name="cannot_connect">Spotify에 연결할 수 없습니다.</string>
+    <string name="did_not_work">작업을 완료하지 못했습니다. 잠시 후 다시 시도하세요.</string>
     <string name="rootlist_unavailable">플레이리스트를 사용할 수 없음</string>
     <!-- Library -->
     <string name="recently_opened">최근에 연 항목</string>
