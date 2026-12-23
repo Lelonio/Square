@@ -1819,6 +1819,8 @@ impl SpircTask {
             });
 
         self.connect_state.reset_options();
+        // LOCAL PATCH: the player goes by it for its crossfade.
+        self.player.emit_repeat_changed_event(false, false);
 
         let autoplay = matches!(cmd.context_options, Some(LoadContextOptions::Autoplay));
         match cmd.context {
@@ -1880,6 +1882,8 @@ impl SpircTask {
             self.connect_state.set_shuffle(options.shuffle);
             self.connect_state.set_repeat_context(options.repeat);
             self.connect_state.set_repeat_track(options.repeat_track);
+            self.player
+                .emit_repeat_changed_event(options.repeat, options.repeat_track);
         }
 
         if matches!(cmd_options.context_options, Some(LoadContextOptions::Options(ref o)) if o.shuffle)
@@ -2185,6 +2189,7 @@ impl SpircTask {
             self.play_status
         );
 
+        let repeated = self.connect_state.repeat_track();
         let current_uri = self.connect_state.current_track(|t| &t.uri);
         let mut has_next_track =
             matches!(track_uri, Some(ref track_uri) if current_uri == track_uri);
@@ -2201,6 +2206,11 @@ impl SpircTask {
                 }
             };
         };
+        // LOCAL PATCH: a skip ends the repeat of the song skipped, see next_track.
+        if repeated && !self.connect_state.repeat_track() {
+            self.player
+                .emit_repeat_changed_event(self.connect_state.repeat_context(), false);
+        }
 
         if has_next_track {
             self.add_autoplay_resolving_when_required();
