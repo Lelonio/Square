@@ -311,6 +311,7 @@ internal fun EffectsPanel(
     backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop,
 ) {
     var naming by remember { mutableStateOf(false) }
+    val eightD by dev.lelonio.square.playback.AudioEffects.eightD.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -323,6 +324,7 @@ internal fun EffectsPanel(
             speed = speed,
             pitch = pitch,
             reverb = reverb,
+            eightD = eightD,
             onApply = onApplyPreset,
             onDelete = onDeletePreset,
             onSaveCurrent = { naming = true },
@@ -375,7 +377,6 @@ internal fun EffectsPanel(
 
         // The song turning round the head: kept in AudioEffects and read from
         // there, as the karaoke is.
-        val eightD by dev.lelonio.square.playback.AudioEffects.eightD.collectAsStateWithLifecycle()
         EffectSlider(
             label = stringResource(R.string.eight_d),
             value = eightD,
@@ -528,6 +529,7 @@ private fun PresetRow(
     speed: Float,
     pitch: Float,
     reverb: Float,
+    eightD: Float,
     onApply: (EffectPreset) -> Unit,
     onDelete: (String) -> Unit,
     onSaveCurrent: () -> Unit,
@@ -550,7 +552,7 @@ private fun PresetRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         presets.forEach { preset ->
-            val selected = preset.matches(speed, pitch, reverb)
+            val selected = preset.matches(speed, pitch, reverb, eightD)
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))

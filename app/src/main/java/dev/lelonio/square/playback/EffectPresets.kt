@@ -30,14 +30,17 @@ data class EffectPreset(
      * parse.
      */
     val reverbAmount: Float = 0f,
+    /** How far the song turns round the head, 0 to 1; none in what was saved before it was. */
+    val eightD: Float = 0f,
     /** Built-ins cannot be deleted, so the UI hides the control for them. */
     val builtIn: Boolean = false,
 ) {
     /** True when playback currently sounds like this preset. */
-    fun matches(speed: Float, pitch: Float, reverb: Float): Boolean =
+    fun matches(speed: Float, pitch: Float, reverb: Float, eightD: Float): Boolean =
         kotlin.math.abs(this.speed - speed) < TOLERANCE &&
             kotlin.math.abs(this.pitch - pitch) < TOLERANCE &&
-            kotlin.math.abs(this.reverbAmount - reverb) < TOLERANCE
+            kotlin.math.abs(this.reverbAmount - reverb) < TOLERANCE &&
+            kotlin.math.abs(this.eightD - eightD) < TOLERANCE
 
     companion object {
         /**
@@ -104,13 +107,14 @@ class EffectPresetStore(context: Context) {
     /** Built-ins first, then the user's own in the order they were saved. */
     val presets: StateFlow<List<EffectPreset>> = _custom.asStateFlow()
 
-    fun save(name: String, speed: Float, pitch: Float, reverb: Float): EffectPreset {
+    fun save(name: String, speed: Float, pitch: Float, reverb: Float, eightD: Float): EffectPreset {
         val preset = EffectPreset(
             id = java.util.UUID.randomUUID().toString(),
             name = name.trim().ifEmpty { app.getString(R.string.unnamed) },
             speed = speed,
             pitch = pitch,
             reverbAmount = reverb,
+            eightD = eightD,
         )
         _custom.value = _custom.value + preset
         persist()
