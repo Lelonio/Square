@@ -76,7 +76,9 @@ class SponsorBlock(
             return
         }
         fetch = scope.launch {
-            val found = withContext(Dispatchers.IO) { runCatching { ask(id) }.getOrDefault(emptyList()) }
+            // Null where the question did not get through, which is not kept:
+            // the next play of the song asks again.
+            val found = withContext(Dispatchers.IO) { runCatching { ask(id) }.getOrNull() } ?: return@launch
             known[id] = found
             if (videoIdOf(player.currentMediaItem?.mediaId.orEmpty()) == id) {
                 segments = found
@@ -128,7 +130,8 @@ class SponsorBlock(
         }
     }
 
-    private fun ask(videoId: String): List<Segment> {
+    /** Null when the answer is no answer: only a 404 says there is nothing. */
+    private fun ask(videoId: String): List<Segment>? {
         val categories = URLEncoder.encode("[\"music_offtopic\"]", "UTF-8")
         val url = URL("$API?videoID=${URLEncoder.encode(videoId, "UTF-8")}&categories=$categories")
         val connection = (url.openConnection() as HttpURLConnection).apply {
@@ -138,7 +141,11 @@ class SponsorBlock(
         }
         return try {
             // 404 is SponsorBlock saying it has nothing for this video.
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
+            when (connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> Unit
+                HttpURLConnection.HTTP_NOT_FOUND -> return emptyList()
+                else -> return null
+            }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val array = JSONArray(body)
             (0 until array.length()).mapNotNull { index ->
