@@ -55,7 +55,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -120,12 +119,8 @@ fun GlassSearchBar(
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
 
-    // Held with a selection, so a field that opens on words already typed puts
-    // the cursor after them. Kept in step with the query from outside.
-    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
-    LaunchedEffect(query) {
-        if (field.text != query) field = TextFieldValue(query, TextRange(query.length))
-    }
+    val field = remember { QueryField(query) }
+    LaunchedEffect(query) { field.follow(query) }
 
     // GlassTextField's press: 1.03 over 220 ms, eased out, while a finger is down.
     var pressed by remember { mutableStateOf(false) }
@@ -182,7 +177,7 @@ fun GlassSearchBar(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 val style = TextStyle(fontSize = 16.sp, lineHeight = 1.2.em, color = textColor)
-                if (field.text.isEmpty()) {
+                if (field.value.text.isEmpty()) {
                     Text(
                         placeholder,
                         style = style.copy(color = placeholderColor),
@@ -191,18 +186,15 @@ fun GlassSearchBar(
                     )
                 }
                 BasicTextField(
-                    value = field,
-                    onValueChange = {
-                        field = it
-                        if (it.text != query) onQuery(it.text)
-                    },
+                    value = field.value,
+                    onValueChange = { if (field.type(it)) onQuery(it.text) },
                     singleLine = true,
                     textStyle = style,
                     cursorBrush = SolidColor(textColor),
                     keyboardOptions = KeyboardOptions(imeAction = imeAction),
                     keyboardActions = KeyboardActions(
-                        onSearch = { onSubmit?.invoke(field.text) },
-                        onDone = { onSubmit?.invoke(field.text) },
+                        onSearch = { onSubmit?.invoke(field.value.text) },
+                        onDone = { onSubmit?.invoke(field.value.text) },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -211,7 +203,7 @@ fun GlassSearchBar(
                 )
             }
             AnimatedVisibility(
-                visible = field.text.isNotEmpty(),
+                visible = field.value.text.isNotEmpty(),
                 enter = fadeIn(tween(180)) + scaleIn(tween(180)),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180)),
             ) {
@@ -227,7 +219,7 @@ fun GlassSearchBar(
                                 awaitFirstDown()
                                 val up = waitForUpOrCancellation()
                                 if (up != null) {
-                                    field = TextFieldValue("")
+                                    field.type(TextFieldValue(""))
                                     onQuery("")
                                 }
                             }
@@ -242,7 +234,7 @@ fun GlassSearchBar(
         ) {
             LiquidButton(
                 onClick = {
-                    field = TextFieldValue("")
+                    field.type(TextFieldValue(""))
                     focusManager.clearFocus()
                     onCancel?.invoke()
                     onQuery("")

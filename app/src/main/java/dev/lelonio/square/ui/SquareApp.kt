@@ -5218,20 +5218,10 @@ private fun BarSearchField(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    // Held as a value with a selection, so a field that opens on words already
-    // typed puts the cursor after them, where the listener carries on typing;
-    // a plain string put it before the first letter. Kept in step with the
-    // query from outside, which the cross and a search from history change.
-    var field by remember {
-        mutableStateOf(
-            androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length)),
-        )
-    }
-    LaunchedEffect(query) {
-        if (field.text != query) {
-            field = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
-        }
-    }
+    // Its own copy of the words, kept in step with the query from outside,
+    // which the cross and a search from history change.
+    val field = remember { dev.lelonio.square.ui.components.QueryField(query) }
+    LaunchedEffect(query) { field.follow(query) }
 
     // The field inside the searchable bar, at GlassTextField.search's
     // measures: 12 in from the bar's edge, the magnifier 20 across and 8 from
@@ -5251,11 +5241,8 @@ private fun BarSearchField(
             modifier = Modifier.size(20.dp),
         )
         BasicTextField(
-            value = field,
-            onValueChange = {
-                field = it
-                if (it.text != query) onQuery(it.text)
-            },
+            value = field.value,
+            onValueChange = { if (field.type(it)) onQuery(it.text) },
             singleLine = true,
             textStyle = textStyle,
             cursorBrush = androidx.compose.ui.graphics.SolidColor(textColor),
