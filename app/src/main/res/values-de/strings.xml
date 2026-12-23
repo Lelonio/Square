@@ -345,6 +345,7 @@
     <string name="settings_group_permissions_summary">Was die App von Spotify anfordert</string>
     <string name="youtube_sign_in_required">Dieser Song lässt sich nur mit Anmeldung bei YouTube Music abspielen</string>
     <string name="youtube_signed_in_unplayable">YouTube gibt diesen Song nur angemeldeten Konten frei, und Square kann ihn noch nicht lesen</string>
+    <string name="youtube_premium_required">YouTube gibt diesen Song nur Konten mit YouTube Music Premium frei</string>
     <string name="page_app_summary">Sprache, Leiste, System und Links</string>
     <string name="page_downloads">Downloads und Speicher</string>
     <string name="storage_cleanup">Aufräumen</string>

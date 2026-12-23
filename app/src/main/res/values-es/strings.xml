@@ -342,6 +342,7 @@
     <string name="settings_group_permissions_summary">Lo que la app pide a Spotify</string>
     <string name="youtube_sign_in_required">Esta canción solo se puede escuchar con la sesión de YouTube Music iniciada</string>
     <string name="youtube_signed_in_unplayable">YouTube solo ofrece esta canción con la sesión iniciada y Square todavía no puede leerla</string>
+    <string name="youtube_premium_required">YouTube solo ofrece esta canción a las cuentas con YouTube Music Premium</string>
     <string name="page_app_summary">Idioma, barra, sistema y enlaces</string>
     <string name="page_downloads">Descargas y almacenamiento</string>
     <string name="storage_cleanup">Limpieza</string>
