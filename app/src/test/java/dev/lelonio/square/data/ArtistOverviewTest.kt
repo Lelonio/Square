@@ -69,4 +69,14 @@ class ArtistOverviewTest {
         assertNull(SpotifyWebArtist.parseOverview("""{"data":{"artistUnion":{"__typename":"NotFound"}}}""", "x"))
         assertNull(SpotifyWebArtist.parseOverview("""{"errors":[{"message":"PersistedQueryNotFound"}]}""", "x"))
     }
+
+    @Test fun keepsTwoAlbumsOfTheSameName() {
+        fun album(uri: String, year: Int) =
+            """{"releases":{"items":[{"uri":"$uri","name":"Fleetwood Mac","type":"ALBUM","date":{"year":$year}}]}}"""
+        val shelf = """{"data":{"artistUnion":{"__typename":"Artist","discography":{"albums":{"totalCount":3,"items":[
+            ${album("spotify:album:68", 1968)},${album("spotify:album:75", 1975)},${album("spotify:album:75b", 1975)}]}}}}}"""
+        val (albums, _) = SpotifyWebArtist.parseDiscography(shelf, "albums")!!
+        // The same record twice is still shown once.
+        assertEquals(listOf("spotify:album:75", "spotify:album:68"), albums.map { it.uri })
+    }
 }

@@ -6992,7 +6992,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 offset += DISCOGRAPHY_PAGE
             }
         }
-        val full = gathered.distinctBy { it.title.lowercase() }
+        val full = gathered.distinctBy(dev.lelonio.square.data.SpotifyWebArtist::releaseKey)
         if (full.size > first.size) {
             android.util.Log.i(TAG, "artist $id: ${full.size} of $total $shelf from the gateway")
             val listed = full.mapTo(mutableSetOf()) { it.uri }
@@ -7203,7 +7203,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             date = date,
                         )
                     }
-                    .distinctBy { it.item.title.lowercase() }
+                    .distinctBy { dev.lelonio.square.data.SpotifyWebArtist.releaseKey(it.item) }
                     .sortedByDescending { it.date }
                     .map { it.item }
 

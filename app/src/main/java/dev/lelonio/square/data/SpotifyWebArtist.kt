@@ -318,10 +318,17 @@ object SpotifyWebArtist {
                 list += SearchItem(uri = uri, title = title, subtitle = subtitle, artworkUrl = cover) to yearInt
             }
         }
-        return list.distinctBy { it.first.title.lowercase() }
+        return list.distinctBy { releaseKey(it.first) }
             .sortedByDescending { it.second }
             .map { it.first }
     }
+
+    /**
+     * What makes two releases the same one to a reader: the name, and the kind
+     * and year under it. By the name alone, a second album called what an
+     * earlier one was called was left out as a copy of it.
+     */
+    fun releaseKey(release: SearchItem): String = "${release.title.lowercase()}|${release.subtitle.lowercase()}"
 
     /**
      * One page of a discography shelf from the gateway's own query for it
