@@ -668,7 +668,9 @@ class SoloistPlayer(
                     fileStart = null
                     return
                 }
-                val start = fileStart?.takeIf { it.first == command.uri }?.second
+                // Repeated, from its beginning: Soloist's place in it, which
+                // waits there paused, is where it was taken up.
+                val start = if (command.again) 0L else fileStart?.takeIf { it.first == command.uri }?.second
                     // Taken up from another device, in the middle of it.
                     ?: state.anchor?.positionMs?.takeIf { state.anchorUri == command.uri && it > FILE_FROM_START_MS }
                     ?: 0L
