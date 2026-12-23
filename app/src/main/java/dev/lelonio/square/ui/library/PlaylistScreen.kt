@@ -3369,13 +3369,16 @@ private fun AlbumStrip(
     /** The whole shelf, where the source has a page for it. */
     onMore: (() -> Unit)? = null,
 ) {
+    // The source may name the same record twice in one shelf, and a list with
+    // the same key twice is a crash.
+    val once = remember(albums) { albums.distinctBy { it.uri } }
     Column(Modifier.padding(top = 18.dp)) {
         ShelfTitle(title, onMore)
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items = albums, key = { it.uri }) { album ->
+            items(items = once, key = { it.uri }) { album ->
                 dev.lelonio.square.ui.perf.PrefetchPageTint(album.uri, album.title)
                 PageCard { card ->
                     Column(
