@@ -54,6 +54,8 @@
     <string name="previous">Anterior</string>
     <string name="next">Próxima</string>
     <string name="repeat">Repetir</string>
+    <string name="repeat_all">Todas as músicas</string>
+    <string name="repeat_one">Uma música</string>
     <string name="reset">Zerar</string>
     <string name="off">Off</string>
     <string name="queue">Fila</string>

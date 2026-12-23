@@ -56,6 +56,8 @@
     <string name="previous">Previous</string>
     <string name="next">Next</string>
     <string name="repeat">Repeat</string>
+    <string name="repeat_all">All songs</string>
+    <string name="repeat_one">One song</string>
     <string name="reset">Reset</string>
     <string name="off">Off</string>
     <string name="queue">Queue</string>

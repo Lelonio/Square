@@ -54,6 +54,8 @@
     <string name="previous">Önceki</string>
     <string name="next">Sonraki</string>
     <string name="repeat">Tekrarla</string>
+    <string name="repeat_all">Tüm şarkılar</string>
+    <string name="repeat_one">Tek şarkı</string>
     <string name="reset">Sıfırla</string>
     <string name="off">Kapalı</string>
     <string name="queue">Sıra</string>

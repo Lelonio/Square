@@ -55,6 +55,8 @@
     <string name="previous">Предыдущий</string>
     <string name="next">Следующий</string>
     <string name="repeat">Повтор</string>
+    <string name="repeat_all">Все треки</string>
+    <string name="repeat_one">Один трек</string>
     <string name="reset">Сбросить</string>
     <string name="off">Выкл.</string>
     <string name="queue">Очередь</string>

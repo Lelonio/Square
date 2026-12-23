@@ -55,6 +55,8 @@
     <string name="previous">Bài trước</string>
     <string name="next">Bài tiếp</string>
     <string name="repeat">Lặp lại</string>
+    <string name="repeat_all">Tất cả bài hát</string>
+    <string name="repeat_one">Một bài hát</string>
     <string name="reset">Đặt lại</string>
     <string name="off">Tắt</string>
     <string name="queue">Hàng đợi</string>

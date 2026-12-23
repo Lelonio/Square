@@ -54,6 +54,8 @@
     <string name="previous">Precedente</string>
     <string name="next">Successivo</string>
     <string name="repeat">Ripeti</string>
+    <string name="repeat_all">Tutti i brani</string>
+    <string name="repeat_one">Un brano</string>
     <string name="reset">Azzera</string>
     <string name="off">Off</string>
     <string name="queue">Coda</string>

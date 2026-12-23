@@ -55,6 +55,8 @@
     <string name="previous">上一首</string>
     <string name="next">下一首</string>
     <string name="repeat">循环</string>
+    <string name="repeat_all">所有歌曲</string>
+    <string name="repeat_one">单曲</string>
     <string name="reset">重置</string>
     <string name="off">关闭</string>
     <string name="queue">队列</string>

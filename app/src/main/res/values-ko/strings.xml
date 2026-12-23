@@ -55,6 +55,8 @@
     <string name="previous">이전</string>
     <string name="next">다음</string>
     <string name="repeat">반복</string>
+    <string name="repeat_all">모든 곡</string>
+    <string name="repeat_one">한 곡</string>
     <string name="reset">초기화</string>
     <string name="off">끄기</string>
     <string name="queue">대기열</string>

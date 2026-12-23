@@ -54,6 +54,8 @@
     <string name="previous">Précédent</string>
     <string name="next">Suivant</string>
     <string name="repeat">Répéter</string>
+    <string name="repeat_all">Tous les titres</string>
+    <string name="repeat_one">Un titre</string>
     <string name="reset">Réinitialiser</string>
     <string name="off">Désactivé</string>
     <string name="queue">File d\'attente</string>

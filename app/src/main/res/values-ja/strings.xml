@@ -55,6 +55,8 @@
     <string name="previous">前へ</string>
     <string name="next">次へ</string>
     <string name="repeat">リピート</string>
+    <string name="repeat_all">すべての曲</string>
+    <string name="repeat_one">1曲</string>
     <string name="reset">リセット</string>
     <string name="off">オフ</string>
     <string name="queue">キュー</string>

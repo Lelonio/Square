@@ -54,6 +54,8 @@
     <string name="previous">पिछला</string>
     <string name="next">अगला</string>
     <string name="repeat">दोहराएँ</string>
+    <string name="repeat_all">सभी गाने</string>
+    <string name="repeat_one">एक गाना</string>
     <string name="reset">रीसेट</string>
     <string name="off">बंद</string>
     <string name="queue">कतार</string>

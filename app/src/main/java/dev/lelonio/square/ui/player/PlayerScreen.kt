@@ -77,6 +77,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -2928,6 +2934,10 @@ internal fun Controls(
                     description = stringResource(if (state.smartShuffle) R.string.smart_shuffle else R.string.shuffle_play),
                     active = state.shuffleEnabled,
                     smart = state.smartShuffle,
+                    modifier = Modifier.semantics {
+                        role = Role.Switch
+                        toggleableState = ToggleableState(state.shuffleEnabled)
+                    },
                     onClick = { if (togglesOn) onToggleShuffle() },
                 )
             }
@@ -3005,7 +3015,15 @@ internal fun Controls(
             }
 
             Box(Modifier.graphicsLayer { alpha = toggles }) {
+                val repeated = stringResource(
+                    when (state.repeatMode) {
+                        Player.REPEAT_MODE_ONE -> R.string.repeat_one
+                        Player.REPEAT_MODE_ALL -> R.string.repeat_all
+                        else -> R.string.off
+                    },
+                )
                 ToggleIcon(
+                    modifier = Modifier.semantics { stateDescription = repeated },
                     icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) {
                         PhosphorIcons.Regular.RepeatOnce
                     } else {
@@ -3129,10 +3147,12 @@ private fun ToggleIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     active: Boolean,
+    /** Says its state to a screen reader, which cannot see the ink. */
+    modifier: Modifier = Modifier,
     smart: Boolean = false,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, modifier = modifier) {
         Box(Modifier.size(if (smart) 28.dp else 22.dp)) {
         Icon(
             icon,
