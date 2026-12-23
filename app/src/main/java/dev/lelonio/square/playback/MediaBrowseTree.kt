@@ -568,6 +568,11 @@ class MediaBrowseTree(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+        // Asked for in words: the item has nothing in it but those.
+        mediaItems.singleOrNull()?.takeIf { it.mediaId.isEmpty() }?.let {
+            return@future spoken(mediaSession, it.requestMetadata.searchQuery)
+        }
+
         ensurePlayerFor(
             mediaItems.getOrNull(startIndex.coerceAtLeast(0))?.mediaId
                 ?: mediaItems.firstOrNull()?.mediaId,
@@ -597,6 +602,30 @@ class MediaBrowseTree(
             index,
             startPositionMs,
         )
+    }
+
+    /**
+     * "Play … on Square", said to the assistant or in the car: what the search
+     * finds for the words, from the first of it on.
+     *
+     * With nothing found this fails, which the session takes as a request to
+     * ignore. Handed on as it came, the item had no address any player knows,
+     * and took the place of the queue that was playing.
+     */
+    private suspend fun spoken(session: MediaSession, query: String?): MediaSession.MediaItemsWithStartPosition {
+        if (query.isNullOrBlank()) {
+            // Only "play music": what is there already, or was last.
+            if (session.player.mediaItemCount == 0) {
+                return resumption() ?: throw UnsupportedOperationException("nothing to resume")
+            }
+            session.player.play()
+            throw UnsupportedOperationException("playing on")
+        }
+        val tracks = search(query)
+        if (tracks.isEmpty()) throw UnsupportedOperationException("nothing found for what was asked")
+        ensurePlayerFor(tracks.first().uri)
+        val node = searchNode(query)
+        return MediaSession.MediaItemsWithStartPosition(tracks.map { queueItem(it, node) }, 0, 0L)
     }
 
     override fun onAddMediaItems(
