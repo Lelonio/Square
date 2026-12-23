@@ -2026,8 +2026,29 @@ class PlaybackService : MediaLibraryService() {
      * session.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CONNECT) connectEngine()
+        when (intent?.action) {
+            ACTION_CONNECT -> connectEngine()
+            ACTION_SIGNED_OUT -> endEngine()
+        }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /**
+     * Stops the native session, whose account has been signed out.
+     *
+     * Left up, it was still there when somebody signed in again, and as an
+     * engine already started it was not started for them: the library, the
+     * search and the music all stayed the first account's until the app was
+     * closed. The queue is kept, paused, and given to the next session.
+     */
+    private fun endEngine() = scope.launch {
+        if (!engineStarted) return@launch
+        if (playerKind == PlayerKind.SPOTIFY || playerKind == PlayerKind.SPOTIFY_WEB || playerKind == PlayerKind.SOLOIST) {
+            player.pause()
+        }
+        withContext(Dispatchers.IO) { runCatching { NativeBridge.shutdown() } }
+        engineStarted = false
+        android.util.Log.i(TAG, "signed out: engine stopped")
     }
 
     /**
@@ -2882,10 +2903,18 @@ class PlaybackService : MediaLibraryService() {
 
         /** Tells the service a Spotify session now exists. */
         const val ACTION_CONNECT = "dev.lelonio.square.action.CONNECT"
+        const val ACTION_SIGNED_OUT = "dev.lelonio.square.action.SIGNED_OUT"
 
         fun connect(context: android.content.Context) {
             context.startService(
                 Intent(context, PlaybackService::class.java).setAction(ACTION_CONNECT),
+            )
+        }
+
+        /** Tells it the account is gone, and the session with it; see [endEngine]. */
+        fun signedOut(context: android.content.Context) {
+            context.startService(
+                Intent(context, PlaybackService::class.java).setAction(ACTION_SIGNED_OUT),
             )
         }
     }
