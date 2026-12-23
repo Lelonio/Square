@@ -36,6 +36,9 @@ fun CatalogPlaylist.openLink(): String {
             "https://music.youtube.com/playlist?list=$id"
         uri.startsWith(YouTubeBackend.ARTIST_PREFIX) ->
             "https://music.youtube.com/channel/$id"
+        // A record is a page of its own, and named as one by its address.
+        uri.startsWith(YouTubeBackend.ALBUM_PREFIX) ->
+            "https://music.youtube.com/browse/$id"
         uri.startsWith("spotify:album:") -> "https://open.spotify.com/album/$id"
         uri.startsWith("spotify:artist:") -> "https://open.spotify.com/artist/$id"
         else -> "https://open.spotify.com/playlist/$id"
