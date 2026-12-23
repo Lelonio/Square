@@ -2755,6 +2755,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _savedAlbums.value = emptyList()
         _savedShows.value = emptyList()
         _followedArtists.value = emptyList()
+        // What the followed podcasts put out goes with them.
+        newEpisodesJob?.cancel()
+        _newEpisodes.value = emptyList()
+        newEpisodesAt = 0L
     }
 
     /**
@@ -2763,7 +2767,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * and kept, so it stood there for whoever signed in next.
      */
     private fun forgetAccountPages() {
-        listOf(newPageJob, browseJob, homeShelvesJob, podcastShelvesJob, wrappedShelvesJob, newEpisodesJob)
+        listOf(newPageJob, browseJob, homeShelvesJob, podcastShelvesJob, wrappedShelvesJob)
             .forEach { it?.cancel() }
         _newPage.value = NewPage()
         _homeShelves.value = emptyList()
@@ -2775,8 +2779,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _podcastShelves.value = emptyList()
         _wrappedShelves.value = emptyList()
         dev.lelonio.square.data.SpotifyWrapped.forget()
-        _newEpisodes.value = emptyList()
-        newEpisodesAt = 0L
         container.likedStore.replaceSource("spotify:", emptyList())
         likedListTrusted = false
         likedAsked.clear()
