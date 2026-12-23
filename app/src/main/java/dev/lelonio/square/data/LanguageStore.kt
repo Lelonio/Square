@@ -46,16 +46,44 @@ class LanguageStore(context: Context) {
     }
 
     fun set(tag: String) {
-        _tag.value = tag
-        prefs.edit().putString(KEY_LANGUAGE, tag).apply()
-        tellEngine()
-        applyToYouTube()
+        keep(tag)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val manager = app.getSystemService(android.app.LocaleManager::class.java)
             manager?.applicationLocales =
                 if (tag.isEmpty()) LocaleList.getEmptyLocaleList()
                 else LocaleList.forLanguageTags(tag)
         }
+    }
+
+    private fun keep(tag: String) {
+        _tag.value = tag
+        prefs.edit().putString(KEY_LANGUAGE, tag).putBoolean(KEY_SHARED, true).apply()
+        tellEngine()
+        applyToYouTube()
+    }
+
+    /**
+     * Takes over a language chosen in the phone's own settings.
+     *
+     * Asked each time the app's screen is made, which it is again when the
+     * language changes under it.
+     */
+    fun follow() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val chosen = app.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales ?: return
+        val theirs = if (chosen.isEmpty) "" else listedAs(chosen[0])
+        if (theirs == _tag.value) return
+        // Chosen before the phone had a picker of its own, or put back from a
+        // backup: the phone has not heard of it yet.
+        if (theirs.isEmpty() && !prefs.getBoolean(KEY_SHARED, false)) set(_tag.value) else keep(theirs)
+    }
+
+    /** [locale] as [AppLanguages] has it: the phone may add a country to it. */
+    private fun listedAs(locale: Locale): String {
+        val tag = locale.toLanguageTag()
+        return AppLanguages.firstOrNull { (listed, _) -> listed == tag }?.first
+            ?: AppLanguages.firstOrNull { (listed, _) -> listed.substringBefore('-') == locale.language }?.first
+            ?: tag
     }
 
     /**
@@ -129,6 +157,9 @@ class LanguageStore(context: Context) {
     private companion object {
         const val FILE_NAME = "square_language"
         const val KEY_LANGUAGE = "language"
+
+        /** Set once the phone's own setting has been told of the choice kept here. */
+        const val KEY_SHARED = "shared"
     }
 }
 
