@@ -350,9 +350,11 @@ fun LibraryScreen(
             }
 
             // The pins as they stand during a drag; the rest below them.
-            var pinnedRows by remember(playlists, pinned) {
-                mutableStateOf(playlists.filter { it.uri in pinned })
-            }
+            // One state for all of them: a tile's handle keeps what it was
+            // given when it first came up, and with a new one after every
+            // drag the second drag was read from the order before the first.
+            var pinnedRows by remember { mutableStateOf(emptyList<CatalogPlaylist>()) }
+            remember(playlists, pinned) { pinnedRows = playlists.filter { it.uri in pinned } }
             val rows = if (reorderingPinned) pinnedRows + playlists.filterNot { it.uri in pinned } else playlists
             val movePin: (Any, Any) -> Unit = { from, to ->
                 val a = pinnedRows.indexOfFirst { "pl_${it.uri}" == from }
