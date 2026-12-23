@@ -2469,6 +2469,9 @@ fun SquareApp(
                                     // Whose it is, from the library's own index;
                                     // unknown is still offered, as before.
                                     playlistMenuMine = it.mine != false
+                                    // Said no by a page that is not kept, it
+                                    // stayed no for the library's own rows.
+                                    playlistMenuSaved = true
                                     playlistMenu = it
                                 },
                                 artists = followedArtists,
