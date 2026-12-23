@@ -2716,7 +2716,7 @@ fun SquareApp(
                                             // also holds lists it only saved.
                                             removable = page.kind ==
                                                 MainViewModel.DetailKind.PLAYLIST &&
-                                                viewModel.canRemoveFrom(page.uri),
+                                                viewModel.canRemoveFrom(page),
                                         )
                                     },
                                     storedSort = (trackOrders[page.uri] ?: viewModel.defaultTrackOrder).sort,

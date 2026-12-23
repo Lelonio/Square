@@ -179,6 +179,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * meant offering a button that could only fail. Renaming is the same.
          */
         val mine: Boolean? = null,
+        /**
+         * Whether the account may change what is in this playlist: its own, or
+         * one it was invited to. Null while unknown.
+         */
+        val editable: Boolean? = null,
         /** Populated for artists only. */
         val albums: List<SearchItem> = emptyList(),
         /** Their singles and EPs, kept apart from the albums above. */
@@ -3444,6 +3449,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 description = state.description.ifEmpty { current.description },
                 saved = state.saved ?: current.saved,
                 mine = state.mine ?: current.mine,
+                editable = state.editable ?: current.editable,
                 // Everything the other catalogue answered, kept across the
                 // republishes the page makes while it loads. It arrives once, on
                 // its own schedule, and the batch of tracks that lands after it
@@ -3488,6 +3494,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val description: String?,
         val mine: Boolean?,
         val owner: String?,
+        val editable: Boolean? = mine,
     )
 
     private suspend fun detailsOf(uri: String): PlaylistDetails? {
@@ -3501,6 +3508,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }?.takeIf { it.isNotEmpty() },
                 mine = if (meta.ownerId == null || me == null) null else meta.ownerId == me,
                 owner = meta.ownerName,
+                editable = meta.editable,
             )
         }
         if (!container.webApi.isReady) return null
@@ -4979,12 +4987,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 base = base.copy(
                     description = text.orEmpty(),
                     mine = mine,
+                    editable = details.editable,
                     byline = details.owner.orEmpty(),
                 )
                 if (isActive && _playlist.value.uri == playlist.uri) {
                     _playlist.value = _playlist.value.copy(
                         description = text.orEmpty().ifEmpty { _playlist.value.description },
                         mine = mine,
+                        editable = details.editable,
                         byline = details.owner.orEmpty(),
                     )
                 }
@@ -5718,10 +5728,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Whether a track can be taken out of this particular list. */
-    fun canRemoveFrom(playlistUri: String?): Boolean {
-        val uri = playlistUri ?: return false
+    fun canRemoveFrom(page: PlaylistState): Boolean {
+        val uri = page.uri ?: return false
         return if (uri.startsWith("spotify:")) {
-            container.activeBackend.id == BackendId.SPOTIFY
+            // Not Liked Songs: the heart is what takes a song out of those.
+            uri.startsWith("spotify:playlist:") && container.activeBackend.id == BackendId.SPOTIFY &&
+                (page.editable ?: (page.mine != false))
         } else {
             container.activeBackend.owns(uri) && container.activeBackend.canWriteTo(uri)
         }
