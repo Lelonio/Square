@@ -4749,6 +4749,7 @@ fun SquareApp(
                             showTutorial = false
                             viewModel.setOnboarded(true)
                         },
+                        fromSettings = showTutorial,
                     )
                 }
             }
