@@ -1,6 +1,8 @@
 package dev.lelonio.square.data
 
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Turns a link somebody shared into the URI the app works in.
@@ -43,6 +45,36 @@ object SpotifyLink {
 
         return "spotify:$kind:$id".takeIf { it.isKind() }
     }
+
+    /** Whether [uri] is one of the short links, which say nothing of where they lead. */
+    fun isShort(uri: Uri?): Boolean = uri?.host?.lowercase() in SHORT && parse(uri) == null
+
+    /** The one Spotify's app shares now, and the one it shared before, long gone. */
+    private val SHORT = setOf("spotify.link", "link.tospotify.com")
+
+    /**
+     * The page a short link leads to, or null when nobody would say.
+     *
+     * Asked of the link itself, as a browser on a computer: on a phone it
+     * answers with a page that opens Spotify's app, or the store. The address
+     * is where the asking ends up, or is written in the page it ends at.
+     */
+    suspend fun follow(client: okhttp3.OkHttpClient, uri: Uri): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = okhttp3.Request.Builder()
+                .url(uri.buildUpon().scheme("https").build().toString())
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                .build()
+            client.newCall(request).execute().use { answer ->
+                val ended = Uri.parse(answer.request.url.toString())
+                if (parse(ended) != null) return@use ended
+                PAGE.find(answer.peekBody(PAGE_BYTES).string())?.let { Uri.parse(it.value) }
+            }
+        }.onFailure { android.util.Log.w("SpotifyLink", "short link not followed: ${it.message}") }.getOrNull()
+    }
+
+    private val PAGE = Regex("""https://open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:track|episode|album|playlist|artist|show|socialsession)/[A-Za-z0-9]+""")
+    private const val PAGE_BYTES = 512L * 1024
 
     /** Whether this is one of the pages the app has somewhere to put. */
     private fun String.isKind(): Boolean =

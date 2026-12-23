@@ -697,6 +697,7 @@
     <string name="spotify_dj_failed">DJ 当前不可用。请稍后再试。</string>
     <string name="spotify_dj_talking">正在说话</string>
     <string name="link_copied_open_browser">无法打开浏览器。链接已复制：粘贴到那里。</string>
+    <string name="link_unknown">无法打开此链接</string>
     <string name="youtube_signing_in">正在登录……</string>
     <string name="youtube_sign_in_private">你的密码仅发送给 Google。Square 保留 Google 返回的会话。</string>
     <string name="equalizer">均衡器</string>

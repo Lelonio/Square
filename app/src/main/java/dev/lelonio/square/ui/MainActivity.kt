@@ -291,15 +291,29 @@ class MainActivity : ComponentActivity() {
             joinBlend(it)
             return
         }
+        val data = intent.data
+        if (data != null && dev.lelonio.square.data.SpotifyLink.isShort(data)) {
+            lifecycleScope.launch {
+                val app = application as dev.lelonio.square.SquareApplication
+                val page = dev.lelonio.square.data.SpotifyLink.follow(app.sharedHttpClient, data)
+                if (page != null) takePage(page) else say(dev.lelonio.square.R.string.link_unknown)
+            }
+            return
+        }
+        takePage(data)
+    }
+
+    /** A page of Spotify's, by its address. */
+    private fun takePage(data: android.net.Uri?) {
         // A playlist shared to add to: this account made a contributor, then
         // the playlist opened as any shared one.
-        dev.lelonio.square.data.SpotifyCreate.contributorInviteIn(intent.data)?.let { (playlist, token) ->
+        dev.lelonio.square.data.SpotifyCreate.contributorInviteIn(data)?.let { (playlist, token) ->
             lifecycleScope.launch {
                 val joined = dev.lelonio.square.data.SpotifyCreate.claimContributor(playlist, token)
                 say(if (joined) dev.lelonio.square.R.string.contributor_joined else dev.lelonio.square.R.string.contributor_join_failed)
             }
         }
-        val uri = dev.lelonio.square.data.SpotifyLink.parse(intent.data) ?: return
+        val uri = dev.lelonio.square.data.SpotifyLink.parse(data) ?: return
         dev.lelonio.square.data.Jam.tokenIn(uri)?.let {
             joinJam(it)
             return

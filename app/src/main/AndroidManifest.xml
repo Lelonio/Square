@@ -118,6 +118,7 @@
                 <data android:scheme="https" android:host="open.spotify.com" />
                 <data android:scheme="http" android:host="open.spotify.com" />
                 <data android:scheme="https" android:host="link.tospotify.com" />
+                <data android:scheme="https" android:host="spotify.link" />
             </intent-filter>
         </activity>
 
