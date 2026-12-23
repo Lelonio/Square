@@ -635,6 +635,11 @@ fun PlayerScreen(
     var qualityOpen by remember { mutableStateOf(false) }
     var qualityAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     val qualityTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
+    // The player is kept while it is shut, and an open menu with it.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { PlayerMorph.progress() <= 0.001f }
+            .collect { if (it) qualityOpen = false }
+    }
     val upperBackdrop = when {
         panel != PlayerPanel.NONE -> groundBackdrop
         coverMoving -> groundBackdrop
