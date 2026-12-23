@@ -2554,6 +2554,9 @@ class SoloistPlayer(
                 skipping != null -> "a skip on its way"
                 frozen != null -> "the last title still held"
                 state.upcoming.isEmpty() -> "nothing up next"
+                // Skipped ahead of its end, the song was over for the service
+                // as if by hand, and the timer went on to the next one.
+                dev.lelonio.square.playback.SleepTimer.atTrackEnd.value -> "a sleep timer waits for its end"
                 SoloistEngine.ownCrossfade -> "Soloist's own crossfade"
                 // A playlist mixed in Spotify's app, played as itself: Soloist
                 // makes its transitions (see SoloistRuntime's audio.automix),

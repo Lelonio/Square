@@ -227,6 +227,8 @@ class PlaybackService : MediaLibraryService() {
         engineChange = scope.launch {
             kotlinx.coroutines.delay(wait.coerceAtLeast(0))
             if (player.currentMediaItem?.mediaId != current || !player.isPlaying || handingOver) return@launch
+            // The music stops with this song: nothing to hand over for.
+            if (SleepTimer.atTrackEnd.value) return@launch
             val at = player.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return@launch
             if (player.getMediaItemAt(at).mediaId != next) return@launch
             val whole = (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.handOverList(next)
