@@ -54,13 +54,17 @@ object LyricsLibrary {
     private val json = Json { ignoreUnknownKeys = true }
     private var directory: File? = null
 
+    /** The listener's own choices, kept out of the cache: it is emptied to make room, and those are not to be had again. */
+    private var chosenDirectory: File? = null
+
     fun attach(
         context: Context,
         spicyKey: () -> String = { "" },
         preferred: () -> String = { "" },
         lyricsFolder: () -> String = { "" },
     ) {
-        directory = File(context.applicationContext.cacheDir, "lyrics").apply { mkdirs() }
+        directory = File(context.applicationContext.cacheDir, "lyrics")
+        chosenDirectory = File(context.applicationContext.filesDir, "lyrics")
         LocalLyrics.attach(context)
         LocalLyrics.folder = lyricsFolder
         SpicyLyrics.key = spicyKey
@@ -393,7 +397,7 @@ object LyricsLibrary {
         listOfNotNull(
             download,
             memory.get(uri)?.lyrics ?: withContext(Dispatchers.IO) {
-                runCatching { json.decodeFromString<Entry>(file(uri)!!.readText()).lyrics }.getOrNull()
+                runCatching { json.decodeFromString<Entry>(read(uri)!!).lyrics }.getOrNull()
             },
         ).firstOrNull { it.lines.isNotEmpty() && !Instrumental.only(it) }
 
@@ -441,7 +445,7 @@ object LyricsLibrary {
      */
     private suspend fun cached(uri: String, title: String? = null): Entry? {
         val entry = memory.get(uri) ?: withContext(Dispatchers.IO) {
-            runCatching { json.decodeFromString<Entry>(file(uri)?.readText() ?: return@withContext null) }.getOrNull()
+            runCatching { json.decodeFromString<Entry>(read(uri) ?: return@withContext null) }.getOrNull()
         } ?: return null
         if (title != null && !entry.chosen && (entry.title == null || same(entry.title) != same(title))) return null
         // Refresh auto-picked non-word-synced entries written before the Lyricofy providers were added.
@@ -459,12 +463,24 @@ object LyricsLibrary {
         val entry = Entry(System.currentTimeMillis(), chosen, lyrics, title, CACHE_SCHEMA)
         memory.put(uri, entry)
         withContext(Dispatchers.IO) {
-            runCatching { file(uri)?.writeText(json.encodeToString(Entry.serializer(), entry)) }
+            runCatching {
+                val file = file(uri, if (chosen) chosenDirectory else directory) ?: return@runCatching
+                // Made here, not once as the app starts: the cache goes
+                // whenever Android or the listener empties it, folder and all.
+                file.parentFile?.mkdirs()
+                file.writeText(json.encodeToString(Entry.serializer(), entry))
+                // The other copy with it: the choice is what is read first.
+                file(uri, if (chosen) directory else chosenDirectory)?.delete()
+            }
         }
     }
 
-    private fun file(uri: String): File? {
-        val dir = directory ?: return null
+    /** What is kept for the song as it was written: the listener's choice, or what the order picked. */
+    private fun read(uri: String): String? =
+        listOf(chosenDirectory, directory).firstNotNullOfOrNull { file(uri, it)?.takeIf(File::exists) }?.readText()
+
+    private fun file(uri: String, dir: File?): File? {
+        if (dir == null) return null
         val digest = MessageDigest.getInstance("SHA-1").digest(uri.toByteArray())
         return File(dir, digest.joinToString("") { "%02x".format(it) } + ".json")
     }
