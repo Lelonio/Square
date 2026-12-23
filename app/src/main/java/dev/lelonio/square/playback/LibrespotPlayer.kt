@@ -145,6 +145,16 @@ class LibrespotPlayer(
                 if (generation != queueLoadGeneration) return@engine
                 NativeBridge.djSetActive(djActive)
                 NativeBridge.loadQueue(tracks.map { it.uri }, index, wanted, positionMs, contextUri)
+                // A load leaves the engine with nothing repeated, whatever was
+                // on before it, while the button went on saying it was.
+                if (repeatMode != Player.REPEAT_MODE_OFF) {
+                    runCatching {
+                        NativeBridge.setRepeat(
+                            repeatContext = repeatMode == Player.REPEAT_MODE_ALL,
+                            repeatTrack = repeatMode == Player.REPEAT_MODE_ONE,
+                        )
+                    }.onFailure { android.util.Log.w("SquarePlayer", "repeat not set again", it) }
+                }
                 handler.post {
                     if (!released && generation == queueLoadGeneration) engineQueueStale = false
                 }
