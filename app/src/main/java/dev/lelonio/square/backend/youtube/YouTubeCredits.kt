@@ -83,8 +83,9 @@ object YouTubeCredits {
                 )
             }
             // The last section names who supplied the data, which is the label.
+            // Its heading comes in the language the page was asked in.
             if (heading.contains("provided by", ignoreCase = true) || i == sections.length() - 1 &&
-                heading.contains("metadata", ignoreCase = true)
+                METADATA.any { heading.contains(it, ignoreCase = true) }
             ) {
                 sources += people.map { it.name }
             } else if (people.isNotEmpty()) {
@@ -106,6 +107,12 @@ object YouTubeCredits {
         is JSONArray -> (0 until node.length()).firstNotNullOfOrNull { find(node.opt(it), key) }
         else -> null
     }
+
+    /** "Metadata" as YouTube Music writes it, in the languages Square comes in. */
+    private val METADATA = listOf(
+        "metadat", "métadonnées", "metadados", "метадан", "meta veri", "मेटाडेटा",
+        "メタデータ", "메타데이터", "元数据", "siêu dữ liệu",
+    )
 
     private const val TAG = "SquareYTCredits"
 }
