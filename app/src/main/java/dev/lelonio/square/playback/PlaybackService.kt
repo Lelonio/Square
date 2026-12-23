@@ -1979,7 +1979,10 @@ class PlaybackService : MediaLibraryService() {
      * the queue back afterwards, since the new Connect device has never seen it.
      */
     private fun reconfigureEngine(reason: String) {
-        if (rebuilding) return
+        if (rebuilding) {
+            rebuildAgain = true
+            return
+        }
         val engine = librespot ?: return
         if (!engineStarted) return
         rebuilding = true
@@ -1989,18 +1992,22 @@ class PlaybackService : MediaLibraryService() {
         android.util.Log.i(TAG, "rebuilding the player ($reason)")
 
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    android.util.Log.i(
-                        TAG,
-                        "quality: asking for ${quality.bitrateKbps()} kbps" +
-                            " (link estimate ${quality.linkKbps()} kbps)",
-                    )
-                    NativeBridge.setQuality(quality.bitrateKbps(), crossfade.durationMs())
+            var ok: Boolean
+            do {
+                rebuildAgain = false
+                ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        android.util.Log.i(
+                            TAG,
+                            "quality: asking for ${quality.bitrateKbps()} kbps" +
+                                " (link estimate ${quality.linkKbps()} kbps)",
+                        )
+                        NativeBridge.setQuality(quality.bitrateKbps(), crossfade.durationMs())
+                    }
+                        .onFailure { android.util.Log.e(TAG, "could not rebuild the player: $it") }
+                        .isSuccess
                 }
-                    .onFailure { android.util.Log.e(TAG, "could not rebuild the player: $it") }
-                    .isSuccess
-            }
+            } while (rebuildAgain)
             rebuilding = false
             if (!ok) return@launch
             // The queue on screen is untouched and is still the right one; the
@@ -2018,6 +2025,12 @@ class PlaybackService : MediaLibraryService() {
      */
     private var rebuilding = false
 
+    /**
+     * A setting changed while the player was being rebuilt for another: the
+     * one under way has read the old value, so it goes round once more. It was
+     * dropped, and the settings showed what the player did not use.
+     */
+    private var rebuildAgain = false
 
     /**
      * Re-runs [connectEngine] on demand.
