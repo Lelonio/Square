@@ -374,8 +374,11 @@ fun PlaylistScreen(
     // this sequence for this listener a minute ago, and sorting it by title
     // throws away the only thing that made it a radio rather than a bag of
     // songs. So the stored preference does not reach it.
+    // The page of the phone's own files too, where imported ones are all it
+    // has: nothing on it said that the rest are missing.
     val audioPermissionNeeded = state.tracks.any {
-        dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(it.uri)
+        state.uri == dev.lelonio.square.data.LocalLibrary.CONTEXT_URI ||
+            dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(it.uri)
     } && !dev.lelonio.square.data.LocalLibrary.granted(LocalContext.current)
     val isStation = state.uri?.startsWith("spotify:station:") == true ||
         dev.lelonio.square.backend.youtube.YouTubeBackend.isStation(state.uri)
