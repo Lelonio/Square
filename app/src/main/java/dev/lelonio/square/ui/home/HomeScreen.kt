@@ -1482,10 +1482,12 @@ private fun QuickPicks(tracks: List<CatalogTrack>, onPlay: (Int) -> Unit) {
     // was the whole screen with two lines of text at its edges and nothing
     // between them (#180).
     val width = (LocalConfiguration.current.screenWidthDp.dp - 44.dp).coerceAtMost(400.dp)
+    val row = rememberLazyListState()
     LazyRow(
+        state = row,
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        flingBehavior = rememberSnapFlingBehavior(rememberLazyListState()),
+        flingBehavior = rememberSnapFlingBehavior(row),
         modifier = Modifier.padding(top = 14.dp),
     ) {
         itemsIndexed(columns, key = { _, column -> column.first().uri }) { columnIndex, column ->
