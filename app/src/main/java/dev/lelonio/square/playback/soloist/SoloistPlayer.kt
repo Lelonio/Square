@@ -1219,6 +1219,9 @@ class SoloistPlayer(
     /** The other device, while it is the one playing and Soloist is not. */
     private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active && !chosenHere }
 
+    /** Whether what this shows is playing on another device; see LibrespotPlayer.isRemotePlayback. */
+    val isRemotePlayback: Boolean get() = mirrored() != null
+
     /**
      * A list was chosen to play on this phone while another device is the
      * account's player: from the play that follows it, this phone's. Taken for

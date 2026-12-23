@@ -2460,7 +2460,8 @@ class PlaybackService : MediaLibraryService() {
                         sampledPlayer = player
                         player.addListener(listener)
                     }
-                    val remote = (player as? LibrespotPlayer)?.isRemotePlayback == true
+                    val remote = (player as? LibrespotPlayer)?.isRemotePlayback == true ||
+                        (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.isRemotePlayback == true
                     val item = player.currentMediaItem
                     val metadata = item?.mediaMetadata
                     val track = if (!remote && account != null && item != null &&
