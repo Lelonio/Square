@@ -647,15 +647,15 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         // already its songs.
         val own = id == LIKED_MUSIC_ID || id in editable
         val songs = if (own) asSongs(listed) else listed
-        listed.zip(songs).forEach { (entry, song) ->
-            // What taking a song out of this list will need: YouTube removes an
-            // entry, not a song, and names the entry here — under the song it
-            // now plays as, too, if it was a video.
-            entry.setVideoId?.let {
-                entries["$id/${entry.id}"] = it
-                entries["$id/${song.id}"] = it
-            }
-        }
+        // What taking a song out of this list will need: YouTube removes an
+        // entry, not a song, and names the entry here — under the song it
+        // now plays as, too, if it was a video.
+        entries.read(
+            id,
+            listed.zip(songs).mapNotNull { (entry, song) ->
+                entry.setVideoId?.let { PlaylistEntries.Entry(entry.id, it) to song.id }
+            },
+        )
         return songs.map(::toCatalogTrack)
     }
 
@@ -846,8 +846,25 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override fun canReorder(playlistUri: String): Boolean =
         canWriteTo(playlistUri) && playlistUri.removePrefix(PLAYLIST_PREFIX) != LIKED_MUSIC_ID
 
-    /** Playlist entry ids, by "playlist/video"; see [removeFromPlaylist]. */
-    private val entries = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** What YouTube removes from and moves in a playlist by; see [entriesOf]. */
+    private val entries = PlaylistEntries()
+
+    /**
+     * The entries of [uri] in a playlist, in its order; the list is read again
+     * when it was not read here.
+     */
+    private suspend fun entriesOf(playlistUri: String, uri: String): List<PlaylistEntries.Entry> {
+        val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+        val videoId = videoIdOfUri(uri)
+        // Shown as a song since: the list holds the video it is shown in place of.
+        fun known() = entries.of(playlistId, videoId).ifEmpty {
+            SongCounterparts.videoOf(videoId)?.let { entries.of(playlistId, it) }.orEmpty()
+        }
+        return known().ifEmpty {
+            tracksOf(playlistUri)
+            known().ifEmpty { error("no entry for $videoId in $playlistId") }
+        }
+    }
 
     /**
      * The id an artist's public page answers to.
@@ -998,33 +1015,36 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                 YouTube.likeVideo(videoId, like = false).getOrThrow()
                 return@withContext
             }
-            // The list holds the video a song was shown in place of.
-            val listedId = SongCounterparts.videoOf(videoId) ?: videoId
-            val key = "$playlistId/$listedId"
-            // Read again when the list was not read here: the entry id is the
-            // only thing YouTube removes by.
-            if (entries[key] == null) tracksOf(playlistUri)
-            val entry = entries[key] ?: error("no entry for $videoId in $playlistId")
-            YouTube.removeFromPlaylist(playlistId, listedId, entry).getOrThrow()
-            entries.remove(key)
+            // Every time it is in there, as its rows go from the screen.
+            entriesOf(playlistUri, trackUri).forEach {
+                YouTube.removeFromPlaylist(playlistId, it.videoId, it.id).getOrThrow()
+                entries.remove(playlistId, listOf(it))
+            }
         }
     }
 
-    override suspend fun moveInPlaylist(playlistUri: String, trackUri: String, beforeUri: String?) {
+    override suspend fun moveInPlaylist(playlistUri: String, order: List<String>, from: Int, to: Int) {
         withContext(Dispatchers.IO) {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+            var twice = false
+            // The row at [index], told from the same song in another row by how
+            // many of it come before.
+            suspend fun entryAt(index: Int): String {
+                val of = entriesOf(playlistUri, order[index])
+                if (of.size > 1) twice = true
+                val nth = order.take(index).count { videoIdOfUri(it) == videoIdOfUri(order[index]) }
+                return (of.getOrNull(nth) ?: of.last()).id
+            }
             // Entries, not videos, are what YouTube moves: the one moved and
             // the one it goes before.
-            fun keyOf(uri: String): String {
-                val videoId = videoIdOfUri(uri)
-                return "$playlistId/${SongCounterparts.videoOf(videoId) ?: videoId}"
+            val moved = entryAt(from)
+            val successor = (if (to >= from) to + 1 else to).takeIf { it in order.indices }?.let { entryAt(it) }
+            try {
+                YouTube.moveSongPlaylist(playlistId, moved, successor).getOrThrow()
+            } finally {
+                // Which of the two comes first may be the other way round now.
+                if (twice) entries.forget(playlistId)
             }
-            val moved = keyOf(trackUri)
-            val successor = beforeUri?.let(::keyOf)
-            if (entries[moved] == null || (successor != null && entries[successor] == null)) tracksOf(playlistUri)
-            val entry = entries[moved] ?: error("no entry for $trackUri in $playlistId")
-            val before = successor?.let { entries[it] ?: error("no entry for $beforeUri in $playlistId") }
-            YouTube.moveSongPlaylist(playlistId, entry, before).getOrThrow()
         }
     }
 

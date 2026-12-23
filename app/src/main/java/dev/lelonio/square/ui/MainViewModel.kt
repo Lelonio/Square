@@ -5695,7 +5695,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (uri.startsWith("spotify:")) {
                     moveOnSpotify(uri, track.uri, from, to)
                 } else {
-                    container.activeBackend.moveInPlaylist(uri, track.uri, moved.getOrNull(to + 1)?.uri)
+                    container.activeBackend.moveInPlaylist(uri, before.map { it.uri }, from, to)
                 }
             }.onFailure {
                 android.util.Log.e(TAG, "move in playlist failed: ${chain(it)}", it)
