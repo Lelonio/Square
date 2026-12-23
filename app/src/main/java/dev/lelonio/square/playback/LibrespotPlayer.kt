@@ -1233,7 +1233,17 @@ class LibrespotPlayer(
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 -> onRemote("previous", dev.lelonio.square.data.RemoteConnect::previous)
 
-                else -> onRemote("seek") { id -> dev.lelonio.square.data.RemoteConnect.seek(id, newPositionMs) }
+                else -> if (mediaItemIndex == 0) {
+                    onRemote("seek") { id -> dev.lelonio.square.data.RemoteConnect.seek(id, newPositionMs.coerceAtLeast(0)) }
+                } else {
+                    // A song further down that device's queue, as on Soloist:
+                    // played there from it, the rest of the queue after it.
+                    val playing = remote
+                    val from = (listOfNotNull(playing?.uri) + playing?.next.orEmpty().map { it.uri }).drop(mediaItemIndex)
+                    if (from.isNotEmpty()) onRemote("jump") { id ->
+                        dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(id, from, 0, 0, playing?.realContext)
+                    }
+                }
             }
             return Futures.immediateVoidFuture()
         }
