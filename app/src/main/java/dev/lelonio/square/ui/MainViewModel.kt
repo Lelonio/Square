@@ -4575,7 +4575,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val tracks = container.downloads.files.value.keys
             dev.lelonio.square.download.DownloadExtras.sweep(
                 trackUris = tracks,
-                coverUrls = tracks.mapNotNull { container.downloads.trackOf(it)?.artworkUrl },
+                // And the pictures that are no song's: of the pages kept, and
+                // of the account.
+                coverUrls = tracks.mapNotNull { container.downloads.trackOf(it)?.artworkUrl } +
+                    container.downloads.owners.value.keys.mapNotNull { container.downloads.labelOf(it)?.artworkUrl } +
+                    listOfNotNull(container.preferences.profile().second),
             )
         }
     }
