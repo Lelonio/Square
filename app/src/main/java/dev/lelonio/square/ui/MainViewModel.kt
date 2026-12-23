@@ -2728,6 +2728,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastListeningSync = 0L
         viewModelScope.launch { container.listeningStore.clear() }
         container.playlistOrder.clear()
+        // Whose playlists are one's own is told by it; the old account's left
+        // the next one without "edit" and "delete" on its own lists.
+        meId = null
         // Somebody else's library must not be sitting in the cache when the
         // next account signs in.
         contextCache.clear()
