@@ -461,6 +461,7 @@ private fun VisualSliderRow(
             modifier = Modifier.padding(top = 4.dp),
             label = label,
             reading = { valueText },
+            inList = true,
         )
     }
 }

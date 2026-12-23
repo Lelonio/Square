@@ -739,6 +739,7 @@ private fun EffectSlider(
             modifier = Modifier.padding(top = 4.dp),
             label = label,
             reading = { reading(shown) },
+            inList = true,
         )
     }
 }

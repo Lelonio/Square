@@ -14,6 +14,7 @@ import dev.lelonio.square.ui.glass.morph.liquidGlassIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -91,6 +92,10 @@ fun LiquidSlider(
     label: String? = null,
     reading: (() -> String)? = null,
     readValue: () -> Float = value,
+    // LOCAL CHANGE: for a slider that is a row of a scrolling list. It then
+    // waits for the finger to go sideways or lift, and leaves one that goes up
+    // or down to the list.
+    inList: Boolean = false,
 ) {
 
     val trackBackdrop = rememberLayerBackdrop()
@@ -209,11 +214,26 @@ fun LiquidSlider(
                     }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        var start = down
+                        var tapped = false
+                        if (inList) {
+                            val slid = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                            if (slid == null) {
+                                // Lifted where it was put down is a tap; anything
+                                // else that ends here was the list scrolling.
+                                val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                                if (up == null || up.pressed || up.isConsumed) return@awaitEachGesture
+                                tapped = true
+                            } else {
+                                start = slid
+                            }
+                        }
                         dampedDragAnimation.press()
-                        down.consume()
-                        seekTo(down.position.x)
+                        start.consume()
+                        seekTo(start.position.x)
 
                         try {
+                            if (tapped) return@awaitEachGesture
                             while (true) {
                                 val change = awaitPointerEvent().changes
                                     .firstOrNull { it.id == down.id }
