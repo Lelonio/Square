@@ -631,7 +631,6 @@ fun PlaylistScreen(
     // its copies it is: a key with the row's number in it would change under
     // the finger at every step.
     var dragRows by remember(visible) { mutableStateOf(keyedRows(visible)) }
-    var dragFrom by remember { mutableStateOf<Int?>(null) }
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         val a = dragRows.indexOfFirst { it.first == from.key }
         val b = dragRows.indexOfFirst { it.first == to.key }
@@ -1609,20 +1608,23 @@ fun PlaylistScreen(
                         )
                     }
                     if (reorderable) {
+                        // The handle keeps the actions it was first given for
+                        // as long as the row is there: dragged a second time, a
+                        // track was looked up in the list as it stood before
+                        // the first, and the one now in its old place moved.
+                        val moved by androidx.compose.runtime.rememberUpdatedState {
+                            val from = keyedRows(visible).indexOfFirst { it.first == rowKey }
+                            val to = dragRows.indexOfFirst { it.first == rowKey }
+                            if (from >= 0 && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
+                        }
                         ReorderableItem(reorder, key = rowKey) { isDragging ->
                             row(
                                 isDragging,
                                 Modifier.draggableHandle(
                                     onDragStarted = {
                                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        dragFrom = visible.indices.firstOrNull { keyedRows(visible)[it].first == rowKey }
                                     },
-                                    onDragStopped = {
-                                        val from = dragFrom
-                                        dragFrom = null
-                                        val to = dragRows.indexOfFirst { it.first == rowKey }
-                                        if (from != null && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
-                                    },
+                                    onDragStopped = { moved() },
                                 ),
                             )
                         }
