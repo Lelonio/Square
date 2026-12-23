@@ -2728,6 +2728,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastListeningSync = 0L
         viewModelScope.launch { container.listeningStore.clear() }
         container.playlistOrder.clear()
+        container.widgetPlaylists.clear(BackendId.SPOTIFY)
+        dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
         // Whose playlists are one's own is told by it; the old account's left
         // the next one without "edit" and "delete" on its own lists.
         meId = null

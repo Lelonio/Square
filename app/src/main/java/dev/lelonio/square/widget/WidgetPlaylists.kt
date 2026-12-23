@@ -52,7 +52,8 @@ class WidgetPlaylists(context: Context) {
 
     fun recent(backend: BackendId): List<Entry> = all().filter { it.backend == backend.name }
 
-    fun clear() = prefs.edit().remove(KEY).apply()
+    /** Forgets one source's, whose account has been signed out. */
+    fun clear(backend: BackendId) = save(backend, emptyList())
 
     /** This source's entries replaced, the other source's kept. */
     private fun save(backend: BackendId, entries: List<Entry>) {

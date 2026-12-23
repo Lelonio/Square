@@ -1832,7 +1832,11 @@ private fun YouTubeAccountSection(onSignIn: () -> Unit, onChannelChange: () -> U
                 label = stringResource(R.string.youtube_sign_out),
                 selected = false,
             ) {
-                scope.launch { app.youtubeBackend.logOut() }
+                scope.launch {
+                    app.youtubeBackend.logOut()
+                    app.widgetPlaylists.clear(dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)
+                    dev.lelonio.square.widget.SquareWidget.refresh(app)
+                }
             }
         }
     }
