@@ -194,8 +194,8 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
     /**
      * Whether there is an active link that can carry traffic.
      *
-     * Wi-Fi, Ethernet and VPNs are treated as connected without strictly
-     * requiring NET_CAPABILITY_VALIDATED, because Android's captive portal check
+     * Wi-Fi, Ethernet, another phone over Bluetooth or a cable, and VPNs are
+     * treated as connected without strictly requiring NET_CAPABILITY_VALIDATED, because Android's captive portal check
      * (Google 204 probe) frequently fails or is blocked on local/regional networks
      * despite having working internet.
      *
@@ -216,10 +216,13 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         val isWifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
         val isEthernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         val isCellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        val isTether = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB)
         val isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
-        if (!hasInternet || !(isWifi || isEthernet || isCellular || isVpn)) return false
-        if (isVpn && !(isWifi || isEthernet || isCellular) && beneathVpn?.isEmpty() == true) return false
+        val hasLink = isWifi || isEthernet || isCellular || isTether
+        if (!hasInternet || !(hasLink || isVpn)) return false
+        if (!hasLink && beneathVpn?.isEmpty() == true) return false
         if (!onMobileData(capabilities)) return true
         val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val reached = reachable.takeIf { probed == current?.first }
