@@ -303,6 +303,9 @@ class PlaybackService : MediaLibraryService() {
             try {
                 val more = dev.lelonio.square.backend.spotify.SpotifyDj.more(this@PlaybackService)
                 withContext(Dispatchers.Main) {
+                    // Something else put on while the page was fetched: not
+                    // the DJ's songs to follow.
+                    if (!dev.lelonio.square.backend.spotify.SpotifyDj.isDj(contextOf(player.currentMediaItem))) return@withContext
                     val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
                     val fresh = more.filter { it.uri !in queued }
                     dev.lelonio.square.backend.spotify.SpotifyDj.prepare(this@PlaybackService, fresh)
@@ -369,6 +372,8 @@ class PlaybackService : MediaLibraryService() {
         if (autoplayInFlight || currentUri == lastAutoplayTrackUri) return
         autoplayInFlight = true
         lastAutoplayTrackUri = currentUri
+        val endsWith = player.getMediaItemAt(totalCount - 1).let { it.mediaId to contextOf(it) }
+        var overtaken = false
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -377,6 +382,14 @@ class PlaybackService : MediaLibraryService() {
                 val stationTrackUris = dev.lelonio.square.data.Catalog.contextTrackUris(stationUri)
                 val catalogTracks = dev.lelonio.square.data.Catalog.tracks(stationTrackUris)
                 withContext(Dispatchers.Main) {
+                    // The network takes its time, and the listener may have put
+                    // on another album meanwhile, or gone back up this list:
+                    // the songs were added to the end of whatever was there.
+                    val count = player.mediaItemCount
+                    val last = if (count > 0) player.getMediaItemAt(count - 1) else null
+                    overtaken = last == null || last.mediaId != endsWith.first || contextOf(last) != endsWith.second ||
+                        count - player.currentMediaItemIndex - 1 > 2
+                    if (overtaken) return@withContext
                     val currentUris = (0 until player.mediaItemCount)
                         .mapNotNull { player.getMediaItemAt(it).mediaId }
                         .toSet()
@@ -411,6 +424,12 @@ class PlaybackService : MediaLibraryService() {
                 android.util.Log.w(TAG, "Autoplay: failed to fetch tracks for $currentUri", t)
             } finally {
                 autoplayInFlight = false
+            }
+            // What is on now asked while these songs were on their way, and
+            // was not answered: a song on its own would have had none follow.
+            if (overtaken) withContext(Dispatchers.Main) {
+                lastAutoplayTrackUri = null
+                maybeTriggerAutoplay(null)
             }
         }
     }
