@@ -3186,6 +3186,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
         if (before.isNotEmpty()) show(before)
+        // Shown at once, and put together again after a day: other songs may
+        // be the first ones by now.
+        val now = System.currentTimeMillis()
+        val old = before.keys.filterTo(mutableSetOf()) { now - kept.getLong("at:$it", 0L) !in 0..COVER_KEPT_MS }
 
         // The covers found put on screen together, at most once a second and
         // once at the end: one at a time, each one a new library, the whole
@@ -3202,12 +3206,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         // The last opened first: they are the ones at the top of the library.
         val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
-        missing.filterNot { it.uri in before }
+        missing.filter { it.uri !in before || it.uri in old }
             .sortedBy { order[it.uri] ?: Int.MAX_VALUE }
             .forEach { playlist ->
                 val own = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
                 val cover = own?.takeIf { it.isNotEmpty() }
-                    ?: coverFromSongs(playlist.uri)?.also { kept.edit().putString(playlist.uri, it).apply() }
+                    ?: coverFromSongs(playlist.uri)?.also {
+                        kept.edit().putString(playlist.uri, it).putLong("at:${playlist.uri}", now).apply()
+                    }
                     ?: return@forEach
                 coverCache[playlist.uri] = cover
 
@@ -3222,6 +3228,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How often covers found by [loadMissingCovers] are put on screen together. */
     private val COVERS_SHOWN_EVERY_MS = 1_000L
+
+    /** How long a cover put together from a playlist's songs is taken as it is. */
+    private val COVER_KEPT_MS = 24 * 60 * 60 * 1_000L
 
     /**
      * The first four different covers among a playlist's songs as one picture,
