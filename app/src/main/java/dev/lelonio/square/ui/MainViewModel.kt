@@ -4618,6 +4618,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val pageStack = ArrayDeque<PlaylistState>()
 
+    /** How far down a detail page was read; filled in by the page as it goes. */
+    class PagePlace {
+        var row = 0
+        var offset = 0
+        /** How much of its header was closed, in pixels, and how far past shut it could go. */
+        var closed = 0f
+        var past = 0f
+    }
+
+    /** Where the pages in [pageStack] were left, by what they show and how deep they are. */
+    private val pagePlaces = HashMap<Pair<String?, Int>, PagePlace>()
+
+    /** Where [uri]'s page at [depth] was left: at its top unless it is one gone back to. */
+    fun placeOf(uri: String?, depth: Int): PagePlace = pagePlaces.getOrPut(uri to depth) { PagePlace() }
+
     /**
      * Whether there is a page behind this one, as something the screen can watch.
      *
@@ -4703,6 +4718,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlist.value = previous
         _hasPreviousPage.value = pageStack.isNotEmpty()
         _pageDepth.value = pageStack.size
+        // Opened again, the page left starts at its top.
+        pagePlaces.keys.removeAll { (_, depth) -> depth > pageStack.size }
         return true
     }
 
@@ -4715,6 +4732,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun clearPageHistory() {
         pageStack.clear()
+        pagePlaces.clear()
         _hasPreviousPage.value = false
         _pageDepth.value = 0
     }

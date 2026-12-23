@@ -226,6 +226,8 @@ fun PlaylistScreen(
     state: MainViewModel.PlaylistState,
     contentPadding: PaddingValues,
     nowPlayingUri: String?,
+    /** Where the page was left, if it is one gone back to; kept up as it goes away. */
+    place: MainViewModel.PagePlace = remember { MainViewModel.PagePlace() },
     /** Whether what is current is playing; an episode's card shows pause then. */
     nowPlaying: Boolean = false,
     /** Pauses or resumes what is current, for that card's button. */
@@ -587,7 +589,7 @@ fun PlaylistScreen(
     val sortTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
 
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(place.row, place.offset)
     // On a page growing out of its cover the header is made first and the rows
     // a few to a frame after it: all of it at once was one long frame just as
     // the page set off. A mid-range phone makes it in one go, as before.
@@ -652,19 +654,37 @@ fun PlaylistScreen(
     // list, so a single gesture closes the cover and then carries on into the
     // tracks.
     val collapseRange = with(density) { (heroHeight - collapsedHeight).toPx() }
-    var collapsed by remember(state.uri) { mutableFloatStateOf(0f) }
+    val firstUri = remember { state.uri }
+    var collapsed by remember(state.uri) {
+        mutableFloatStateOf(if (state.uri == firstUri) place.closed.coerceAtMost(collapseRange + place.past) else 0f)
+    }
     // How much further than shut it goes: by what of its title and buttons
     // would otherwise be left standing in the bar. The rows come with it, so
     // everything keeps the finger's pace, and a short list gets them out too.
-    val past = remember(collapseRange) { mutableFloatStateOf(0f) }
+    val past = remember(collapseRange) { mutableFloatStateOf(if (state.uri == firstUri) place.past else 0f) }
     LaunchedEffect(state.uri) {
-        listState.scrollToItem(0)
+        // Gone back to, it stays where it was left.
+        if (state.uri != firstUri) listState.scrollToItem(0)
+    }
+    val searchedFor by androidx.compose.runtime.rememberUpdatedState(query)
+    androidx.compose.runtime.DisposableEffect(place) {
+        onDispose {
+            // A search is not kept, so neither is a place among its matches.
+            val whole = searchedFor.isBlank()
+            place.row = if (whole) listState.firstVisibleItemIndex else 0
+            place.offset = if (whole) listState.firstVisibleItemScrollOffset else 0
+            place.closed = if (whole) collapsed else 0f
+            place.past = past.floatValue
+        }
     }
     // Every change to the search starts the list again from its first row:
     // the matches are at the top of what is left, and a list held where it
     // was showed an empty stretch below the last of them, or nothing at all.
     // The header stays as it is, so the field over it stays put.
+    val lastQuery = remember(state.uri) { arrayOf(query) }
     LaunchedEffect(query) {
+        if (query == lastQuery[0]) return@LaunchedEffect
+        lastQuery[0] = query
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             listState.scrollToItem(0)
         }

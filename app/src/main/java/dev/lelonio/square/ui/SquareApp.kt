@@ -2635,6 +2635,7 @@ fun SquareApp(
                                     if (uri != null && page.mine == true && !page.loadingMore) viewModel.loadSuggestions(uri)
                                 }
                                 PlaylistScreen(
+                                    place = remember(page.uri, pageAt) { viewModel.placeOf(page.uri, pageAt) },
                                     suggestions = suggested.tracks.takeIf { suggested.playlistUri == page.uri }.orEmpty(),
                                     suggestionsLoading = suggested.loading && suggested.playlistUri == page.uri,
                                     onAddSuggestion = viewModel::addSuggestion,
