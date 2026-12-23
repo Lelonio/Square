@@ -87,13 +87,19 @@ class PlaybackService : MediaLibraryService() {
             player.pause()
             return
         }
-        val was = player.volume
-        repeat(SLEEP_FADE_STEPS) { step ->
-            player.volume = was * (1f - (step + 1f) / SLEEP_FADE_STEPS)
-            kotlinx.coroutines.delay(SLEEP_FADE_MS / SLEEP_FADE_STEPS)
+        val fading = player
+        val was = fading.volume
+        try {
+            repeat(SLEEP_FADE_STEPS) { step ->
+                fading.volume = was * (1f - (step + 1f) / SLEEP_FADE_STEPS)
+                kotlinx.coroutines.delay(SLEEP_FADE_MS / SLEEP_FADE_STEPS)
+            }
+            player.pause()
+        } finally {
+            // Also when the timer is turned off on the way down, which ends
+            // this here: the music went on as quiet as it had got.
+            fading.volume = was
         }
-        player.pause()
-        player.volume = was
     }
 
     /**
