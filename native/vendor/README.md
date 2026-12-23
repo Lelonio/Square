@@ -135,6 +135,12 @@ cannot log in and says only that it is offline. The new contents are written to
 a file beside it and renamed over it, so the old one stays whole until the new
 one is.
 
+#### 7. `src/lib.rs`: a refused login can be told from a failed one
+
+Upstream's `AuthenticationError` is private to the crate, so all the app saw of
+a login that did not work was its text. It is exported as `LoginError`: the
+engine drops its kept credential when Spotify refuses it, and only then.
+
 ### Maintenance
 
 Re-apply this patch when bumping `librespot-core`. If the whole file is replaced,

@@ -12,13 +12,14 @@ use librespot_connect::{
 };
 use librespot_core::{
     authentication::Credentials, cache::Cache, config::DeviceType, config::SessionConfig,
-    session::Session, spotify_uri::SpotifyUri,
+    session::Session, spotify_uri::SpotifyUri, LoginError,
 };
 use librespot_playback::{
     config::{AudioFormat, Bitrate, NormalisationMethod, PlayerConfig},
     mixer::{softmixer::SoftMixer, Mixer, MixerConfig},
     player::{Player, PlayerEvent},
 };
+use librespot_protocol::keyexchange::ErrorCode;
 use crate::events::{self, EndReason, EventService, Listen};
 use once_cell::sync::OnceCell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -730,8 +731,15 @@ fn build_bundle(
                 player.clone(),
                 mixer_for_spirc.clone(),
             );
+            let mut refused = false;
             let connected = tokio::select! {
-                result = handshake => result.map_err(|e| e.to_string()),
+                result = handshake => result.map_err(|e| {
+                    refused = matches!(
+                        e.error.downcast_ref::<LoginError>(),
+                        Some(LoginError::LoginFailed(ErrorCode::BadCredentials))
+                    );
+                    e.to_string()
+                }),
                 why = handshake_abandoned() => Err(why.to_string()),
             };
 
@@ -751,11 +759,21 @@ fn build_bundle(
                     // is a dead end, not a reason to stop: it is thrown away so
                     // the token behind it gets its turn, and so the next launch
                     // does not try it again.
+                    //
+                    // Only for that, though. A network just back fails in other
+                    // ways, and the credential thrown away for one of those
+                    // left the token from the start of the app, good for an
+                    // hour and refused after it. And only the file: a login
+                    // with the token writes a new one into the directory.
                     if n < last {
                         log::warn!("{failure}, trying the next credential");
-                        let _ = std::fs::remove_dir_all(
-                            std::path::Path::new(&recipe.credentials_dir).join("reusable"),
-                        );
+                        if refused {
+                            let _ = std::fs::remove_file(
+                                std::path::Path::new(&recipe.credentials_dir)
+                                    .join("reusable")
+                                    .join("credentials.json"),
+                            );
+                        }
                         continue;
                     }
                     return Err(failure);
