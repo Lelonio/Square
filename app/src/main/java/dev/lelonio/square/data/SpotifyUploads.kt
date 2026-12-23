@@ -134,7 +134,10 @@ object SpotifyUploads {
     }
 
     /** The uploaded files, as songs; null when they could not be read. */
-    suspend fun tracks(): List<CatalogTrack>? {
+    suspend fun tracks(): List<CatalogTrack>? = entries()?.filterNot { ImportedFiles.isEmpty(it.uri) }
+
+    /** The same with the entries nothing was sent for; see [ImportedFiles.sending]. */
+    private suspend fun entries(): List<CatalogTrack>? {
         refresh()
         return Catalog.playlistWhole(LIST)
     }
@@ -182,8 +185,15 @@ object SpotifyUploads {
         show(track.name, Stage.PREPARING)
         val local = LocalLibrary.spotifyUri(track)
         // Known for certain only from the list itself.
-        val there = checkNotNull(tracks()) { "the uploaded files could not be read" }
-        if (there.any { ImportedFiles.fileOf(it, listOf(track)) != null }) return Outcome.AlreadyThere
+        val there = checkNotNull(entries()) { "the uploaded files could not be read" }
+            .filter { ImportedFiles.fileOf(it, listOf(track)) != null }
+        // One whose sending broke off may have got there all the same: with
+        // the connection lost only after its last byte.
+        val arrived = there.filter {
+            !ImportedFiles.isEmpty(it.uri) || readiness(it.uri.substringAfterLast(':'))?.optString("readiness") == "READY"
+        }
+        arrived.forEach { ImportedFiles.sent(it.uri) }
+        if (arrived.isNotEmpty()) return Outcome.AlreadyThere
 
         val quota = JSONObject(NativeBridge.uploadQuota())
         if (quota.optLong("remaining_file_count", 1) < 1 ||
@@ -212,18 +222,21 @@ object SpotifyUploads {
         val uri = entry.getString("uri")
         android.util.Log.i(TAG, "uploading $size bytes of $mime as $uri, cover=${cover != null}")
         show(track.name, Stage.SENDING)
+        ImportedFiles.sending(uri)
         put(context, client, entry.getString("url"), source, mime, size) { show(track.name, Stage.SENDING, it) }
+        ImportedFiles.sent(uri)
         ImportedFiles.learn(mapOf(uri to local), all = false)
         show(track.name, Stage.READYING)
 
         val until = System.currentTimeMillis() + READY_WITHIN_MS
         while (System.currentTimeMillis() < until) {
-            val said = runCatching { JSONObject(NativeBridge.uploadReadiness(entry.getString("id"))) }.getOrNull()
+            val said = readiness(entry.getString("id"))
             when (val ready = said?.optString("readiness")) {
                 "READY" -> return Outcome.Done(uri)
                 null, "", "PROCESSING" -> Unit
                 else -> if (ready.contains("FAIL") || ready.contains("NOT_FOUND")) {
                     ImportedFiles.forget(uri)
+                    ImportedFiles.sending(uri)
                     return Outcome.Failed(said.toString())
                 }
             }
@@ -231,6 +244,10 @@ object SpotifyUploads {
         }
         return Outcome.Pending(uri)
     }
+
+    /** How far Spotify is with the entry [id]; null when it did not say. */
+    private fun readiness(id: String): JSONObject? =
+        runCatching { JSONObject(NativeBridge.uploadReadiness(id)) }.getOrNull()
 
     /** The bytes, to the address the entry was answered with: signed, and wanting nothing of the account. */
     private fun put(
