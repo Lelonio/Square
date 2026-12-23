@@ -6100,8 +6100,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val source = resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
             ?: error("cannot read $uri")
         val side = minOf(source.width, source.height)
+        // A camera writes the picture as the sensor lies and says beside it
+        // which way up it goes. The preview reads that, the decoder does not.
+        val upright = runCatching {
+            resolver.openInputStream(uri)?.use { uprightOf(android.media.ExifInterface(it)) }
+        }.getOrNull()
         val square = android.graphics.Bitmap.createBitmap(
-            source, (source.width - side) / 2, (source.height - side) / 2, side, side,
+            source, (source.width - side) / 2, (source.height - side) / 2, side, side, upright, true,
         )
         val scaled = if (side > COVER_SIDE) {
             android.graphics.Bitmap.createScaledBitmap(square, COVER_SIDE, COVER_SIDE, true)
@@ -6118,6 +6123,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (bytes.size * 4 / 3 <= COVER_MAX_BASE64 || quality <= 30) return bytes
             quality -= 10
         }
+    }
+
+    /** The turn that puts a picture the right way up, or null where it is already. */
+    private fun uprightOf(exif: android.media.ExifInterface): android.graphics.Matrix? {
+        val turn = android.graphics.Matrix()
+        when (
+            exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+        ) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> turn.setRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> turn.setRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> turn.setRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> turn.setScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> turn.setScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+                turn.setRotate(90f)
+                turn.postScale(-1f, 1f)
+            }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+                turn.setRotate(270f)
+                turn.postScale(-1f, 1f)
+            }
+            else -> return null
+        }
+        return turn
     }
 
     private val COVER_SIDE = 640
