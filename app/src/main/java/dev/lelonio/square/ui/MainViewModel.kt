@@ -4449,14 +4449,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (page.tracks.isEmpty()) return
         viewModelScope.launch {
             if (container.downloads.owners.value.containsKey(uri)) {
-                // Only what is actually being fetched. Cancelling every track
-                // of the playlist would work — the engine clears the mark
-                // before each download — but it would also be several hundred
-                // JNI calls to stop the one or two that are running.
-                val inFlight = container.downloads.progress.value.keys.toList()
-                container.downloads.removeOwner(uri)
-                inFlight.forEach { runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(it) } }
-                sweepOrphans()
+                letGoOf(uri)
             } else {
                 // The page's own cover, kept like the songs are. It is one
                 // picture against a playlist's worth of audio, and without it
@@ -4563,6 +4556,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 startRequestedDownloads()
             }
         }
+    }
+
+    /** Stops keeping the page [uri] on the phone, and deletes what only it wanted. */
+    private suspend fun letGoOf(uri: String) {
+        // Only what is actually being fetched. Cancelling every track
+        // of the playlist would work — the engine clears the mark
+        // before each download — but it would also be several hundred
+        // JNI calls to stop the one or two that are running.
+        val inFlight = container.downloads.progress.value.keys.toList()
+        container.downloads.removeOwner(uri)
+        inFlight.forEach { runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(it) } }
+        sweepOrphans()
     }
 
     /** Everything, gone. The files first, then what pointed at them. */
@@ -6117,7 +6122,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         runCatching { container.activeBackend.deletePlaylist(uri) }
-            .onSuccess { dev.lelonio.square.data.PlaylistCovers.forget(uri) }
+            .onSuccess {
+                dev.lelonio.square.data.PlaylistCovers.forget(uri)
+                // Its songs with it: there is no page left to let go of them from.
+                container.downloads.ensureLoaded()
+                if (container.downloads.owners.value.containsKey(uri)) letGoOf(uri)
+            }
             .onFailure {
                 android.util.Log.e(TAG, "delete playlist failed: ${chain(it)}", it)
                 val current = _state.value as? UiState.Ready
@@ -6125,7 +6135,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _state.value = current.copy(playlists = before)
                 }
             }
-        invalidateContext(uri)
+        dropContext(uri)
     }
 
     /**
