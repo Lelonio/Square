@@ -3336,6 +3336,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The account's name and picture on screen, and kept for when there is no network. */
     private fun showProfile(name: String?, picture: String?) {
+        // The header is the source's: on YouTube Music its own account's, or none.
+        if (container.activeBackend.id != BackendId.SPOTIFY) return
         val ready = _state.value as? UiState.Ready ?: return
         _state.value = ready.copy(
             displayName = name?.takeIf(String::isNotBlank) ?: ready.displayName,
