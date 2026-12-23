@@ -97,6 +97,12 @@ object SpotifyWrapped {
     /** The account's own Wrapped playlists the stories point to ("Your Top Songs 2026"). */
     val playlists: StateFlow<List<String>> = _playlists
 
+    /** Unasked again, for the next account to sign in. */
+    fun forget() {
+        _stories.value = null
+        _playlists.value = emptyList()
+    }
+
     /**
      * Reads the Wrapped once per run of the app. [token] is a token good for
      * spclient; null (another source, signed out) leaves it unasked.

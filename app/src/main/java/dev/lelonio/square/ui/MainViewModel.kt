@@ -2735,6 +2735,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlist.value = PlaylistState()
         _feed.value = FeedState()
         forgetShelves()
+        forgetAccountPages()
         // Signed out of Spotify while playing from somewhere else leaves that
         // source exactly as usable as it was: its library is read again rather
         // than replaced with a screen asking to sign in to Spotify.
@@ -2754,6 +2755,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _savedAlbums.value = emptyList()
         _savedShows.value = emptyList()
         _followedArtists.value = emptyList()
+    }
+
+    /**
+     * Empties what Spotify made for the account signed out: Home, New, Radio,
+     * the podcasts, the Wrapped, and the marks on songs. All of it is read once
+     * and kept, so it stood there for whoever signed in next.
+     */
+    private fun forgetAccountPages() {
+        listOf(newPageJob, browseJob, homeShelvesJob, podcastShelvesJob, wrappedShelvesJob, newEpisodesJob)
+            .forEach { it?.cancel() }
+        _newPage.value = NewPage()
+        _homeShelves.value = emptyList()
+        shelvesBeforeOffline = emptyList()
+        _releasesPage.value = emptyList()
+        _chartsPage.value = emptyList()
+        _madeForYouPage.value = emptyList()
+        _browseLoading.value = false
+        _podcastShelves.value = emptyList()
+        _wrappedShelves.value = emptyList()
+        dev.lelonio.square.data.SpotifyWrapped.forget()
+        _newEpisodes.value = emptyList()
+        newEpisodesAt = 0L
+        container.likedStore.replaceSource("spotify:", emptyList())
+        likedListTrusted = false
+        likedAsked.clear()
+        _inPlaylists.value = emptySet()
+        _takenOut.value = emptySet()
     }
 
     /** Starts over on the newly chosen source; see the note in `init`. */
