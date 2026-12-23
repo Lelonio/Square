@@ -728,8 +728,10 @@ fun PlayerScreen(
     // the phone's own timeout it dimmed and locked halfway through a verse,
     // which on a page meant to be read from across the room is the page going
     // away. Only while it plays: paused, the phone sleeps as it would anyway.
+    // And only while they can be read: the player can stay made while shut (see
+    // NowPlayingSheet), with its lyrics open.
     val hostView = androidx.compose.ui.platform.LocalView.current
-    val keepAwake = lyricsReading && state.wantsPlay
+    val keepAwake = lyricsReading && state.wantsPlay && !shut
     DisposableEffect(hostView, keepAwake) {
         if (keepAwake) hostView.keepScreenOn = true
         onDispose { if (keepAwake) hostView.keepScreenOn = false }
