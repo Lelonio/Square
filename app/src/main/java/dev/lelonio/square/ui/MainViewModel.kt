@@ -1874,6 +1874,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val loadingMore: Boolean = false,
         /** Set once a page comes back with nothing new to add. */
         val exhausted: Boolean = false,
+        /** The last page asked for never came; there may well be more. */
+        val moreFailed: Boolean = false,
     )
 
     private val _search = MutableStateFlow(SearchState())
@@ -1900,7 +1902,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onSearchQuery(query: String) {
         val backend = container.activeBackend
-        _search.value = _search.value.copy(query = query)
+        _search.value = _search.value.copy(query = query, moreFailed = false)
         searchJob?.cancel()
 
         searchMoreJob?.cancel()
@@ -2077,7 +2079,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.exhausted) return
         val backend = container.activeBackend
         searchMoreJob?.cancel()
-        _search.value = state.copy(loadingMore = true)
+        _search.value = state.copy(loadingMore = true, moreFailed = false)
         searchMoreJob = viewModelScope.launch {
             runCatching {
                 backend.search(
@@ -2108,7 +2110,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "search page failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loadingMore = false, exhausted = true)
+                    // Not the end of the results: asked again at the next
+                    // scroll, see SearchScreen.
+                    _search.value = _search.value.copy(loadingMore = false, moreFailed = true)
                 }
         }
     }
