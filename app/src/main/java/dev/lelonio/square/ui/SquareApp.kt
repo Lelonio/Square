@@ -3711,13 +3711,12 @@ fun SquareApp(
                               dev.lelonio.square.ui.player.SONG_SETTLES_MS,
                               ambientArt, playerTone, clipColumns, playback.isPlaying,
                           )
+                          playerBackdrop.plays = remember { { dev.lelonio.square.ui.player.PlayerMorph.clipRuns() } }
+                          val roomHidden = remember {
+                              { dev.lelonio.square.ui.player.PlayerMorph.roomHidden() }
+                          }
                           Box(
-                              Modifier.fillMaxSize().layerBackdrop(
-                                  playerBackdrop,
-                                  hidden = remember {
-                                      { dev.lelonio.square.ui.player.PlayerMorph.roomHidden() }
-                                  },
-                              ),
+                              Modifier.fillMaxSize().layerBackdrop(playerBackdrop, hidden = roomHidden),
                           ) {
                             // The player's own room, out of the record it is
                             // playing: see AmbientArtworkBackground. The tone
@@ -3761,6 +3760,7 @@ fun SquareApp(
                                 // its frames came in late.
                                 motion = false,
                                 columns = clipColumns,
+                                hidden = roomHidden,
                             )
                             // Darkened on pause with the Canvas or the cover
                             // above it: the colour that carries the picture on

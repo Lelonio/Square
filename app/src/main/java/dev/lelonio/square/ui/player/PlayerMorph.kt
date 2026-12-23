@@ -246,6 +246,9 @@ internal object PlayerMorph {
      */
     var coverComes by mutableStateOf<() -> Boolean>({ false })
 
+    /** Whether a clip is all that moves in the player; see LayerBackdrop.plays. */
+    var clipRuns by mutableStateOf<() -> Boolean>({ false })
+
     /**
      * Whether the room can stay off the screen on this frame. Under the picture
      * it can; and while the player opens, for as long as the plain ground has

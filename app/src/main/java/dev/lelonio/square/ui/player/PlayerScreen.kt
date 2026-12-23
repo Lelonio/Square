@@ -20,6 +20,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -225,6 +227,14 @@ private const val DETAIL_ASPECT = 3f / 4f
  * ramp has a corner at each end, and a corner across a moving picture is a band.
  */
 private val CLIP_FOOT_EDGE = 72.dp
+
+/**
+ * [spec], or no time at all while the player is shut. It can stay made then, and
+ * what it is put back to, the cover in the clip's place, nobody sees: eased, the
+ * page under it was drawn again for half a second after every closing.
+ */
+private fun <T> seen(spec: androidx.compose.animation.core.FiniteAnimationSpec<T>) =
+    if (Snapshot.withoutReadObservation { PlayerMorph.open() }) spec else snap()
 
 /** How long after its first frame a clip has faded in, crossfade and all. */
 private const val CLIP_WHOLE_AFTER_MS = 600L
@@ -592,6 +602,9 @@ fun PlayerScreen(
     // Its view goes when the player shuts and starts from nothing when it is
     // made again: the cover stands in for it on the way, as on the first one.
     LaunchedEffect(clipAllowed) { if (!clipAllowed) canvasReady = false }
+    // How often its colours have been read. Kept while the player is shut:
+    // they are still there when it opens again on the same song.
+    val clipReads = remember(canvas?.url, state.mediaId) { mutableIntStateOf(0) }
     // Let go again once shut: the player can stay made while it is (see
     // NowPlayingSheet), and the clip must not play on where nobody sees it.
     // Watched from an effect: asked for here, the whole player was composed
@@ -835,8 +848,11 @@ fun PlayerScreen(
     val songCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
         SONG_SETTLES_MS,
         state.artworkUrl, coverHeroUrl, coverSquareUrl, coverMotionUrl, coverPending, coverTone, auraColors,
-        canvas?.url, canvasReady, videoOn, ambient, djSpeaking, sideways,
+        canvas?.url, videoOn, ambient, djSpeaking, sideways,
     )
+    // A clip takes no longer than its fade: it starts anew every time the
+    // player opens, on a song whose picture and colours have long been there.
+    val clipCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(CLIP_WHOLE_AFTER_MS, canvasReady)
     val viewCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
         VIEW_SETTLES_MS, panelOpen, state.isPlaying,
     )
@@ -848,18 +864,31 @@ fun PlayerScreen(
     val clipPlays = androidx.compose.runtime.rememberUpdatedState(
         showingClip && canvas?.isVideo == true && !panelOpen && !djSpeaking && !videoOn,
     )
-    val settled = remember(songCalm, viewCalm) {
+    val settledBefore = remember(songCalm, viewCalm) {
         {
             songCalm() && viewCalm() &&
                 PlayerMorph.progress() == 1f && PlayerMorph.ownCover() >= 1f &&
                 coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
         }
     }
-    lightBackdrop.rests = remember(songCalm) { { !pictureMoves.value && songCalm() } }
+    val settled = remember(settledBefore, clipCalm) { { settledBefore() && clipCalm() } }
+    lightBackdrop.rests = remember(songCalm, clipCalm) { { !pictureMoves.value && songCalm() && clipCalm() } }
     canvasBackdrop.rests = remember(settled) { { !pictureMoves.value && settled() } }
     // Under a clip the light stands still, but for the first moments of a song.
-    lightBackdrop.plays = remember(settled) { { clipPlays.value && settled() } }
-    canvasBackdrop.plays = lightBackdrop.plays
+    // On a mid-range phone the panes do not follow the clip's fade frame by
+    // frame either: with both, it was the heaviest part of the opening.
+    val clipRuns = remember(settled, settledBefore) {
+        val calm = if (dev.lelonio.square.ui.perf.DeviceTier.midRange) settledBefore else settled
+        val runs = { clipPlays.value && calm() }
+        runs
+    }
+    lightBackdrop.plays = clipRuns
+    canvasBackdrop.plays = clipRuns
+    // And the room behind both, which the clip covers from edge to edge.
+    DisposableEffect(clipRuns) {
+        PlayerMorph.clipRuns = clipRuns
+        onDispose { if (PlayerMorph.clipRuns === clipRuns) PlayerMorph.clipRuns = { false } }
+    }
 
     // The glass keeps its frost under a panel too. It used to give way as
     // the room behind blurred, and the transport, the title and the tab bar
@@ -947,7 +976,7 @@ fun PlayerScreen(
                 // stand-in is the record's extended artwork, often another
                 // picture, and it was what showed behind the sleeve.
                 targetValue = if (!sideways && !videoOn && (canvas == null || !canvasReady)) 1f else 0f,
-                animationSpec = tween(CANVAS_HANDOVER),
+                animationSpec = seen(tween(CANVAS_HANDOVER)),
                 label = "coverFade",
             )
 
@@ -980,7 +1009,8 @@ fun PlayerScreen(
                 val hides = {
                     // On the way there is a plain ground under it, one colour,
                     // for as long as it takes to come on.
-                    ((coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) && coverFade >= 1f ||
+                    ((coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) &&
+                        (coverFade >= 1f || clipOn.value != null && coverFadeOn) ||
                         clipOn.value != null && clipWhole.value == clipOn.value &&
                         PlayerMorph.progress() >= 0.999f) &&
                         coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
@@ -1016,7 +1046,10 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = coverFade }
+                        // Whole for as long as a clip fades in over it, which
+                        // hides it then: no room to be drawn behind the two,
+                        // and no buffer of the window's size for this one.
+                        .graphicsLayer { alpha = if (clipOn.value != null) 1f else coverFade }
                         .drawWithContent {
                             drawContent()
                             // One shade over the picture and, while it is on its
@@ -1151,7 +1184,7 @@ fun PlayerScreen(
             // to a cover crossfading out reads as two separate events.
             val clipAlpha by animateFloatAsState(
                 targetValue = if (canvasReady) 1f else 0f,
-                animationSpec = tween(420),
+                animationSpec = seen(tween(420)),
                 label = "clipAlpha",
             )
 
@@ -1206,6 +1239,7 @@ fun PlayerScreen(
                         // stutter. A still frame is blurred once.
                         isPlaying = state.isPlaying && !panelOpen && !light && dev.lelonio.square.ui.perf.FrameRate.diag != "nocanvas",
                         onFirstFrame = { canvasReady = true },
+                        reads = clipReads,
                         // Only while this clip is still the one playing.
                         //
                         // A Crossfade keeps the outgoing content alive for the
@@ -1542,8 +1576,8 @@ fun PlayerScreen(
                         val toClip = panel == PlayerPanel.NONE
                         val phase by animateFloatAsState(
                             targetValue = if (coverShowing) 0f else 1f,
-                            animationSpec = tween(
-                                if (toClip) CLIP_FADE_MS else STAGE_FADE_MS * 2,
+                            animationSpec = seen(
+                                tween(if (toClip) CLIP_FADE_MS else STAGE_FADE_MS * 2),
                             ),
                             label = "stageFade",
                         )
@@ -1656,8 +1690,8 @@ fun PlayerScreen(
                             // or from the cover it is held at nothing until its
                             // turn: the second half of `phase`, below.
                             transitionSpec = {
-                                fadeIn(tween(STAGE_FADE_MS)) togetherWith
-                                    fadeOut(tween(STAGE_FADE_MS)) using null
+                                fadeIn(seen(tween(STAGE_FADE_MS))) togetherWith
+                                    fadeOut(seen(tween(STAGE_FADE_MS))) using null
                             },
                             label = "stage",
                             modifier = Modifier
