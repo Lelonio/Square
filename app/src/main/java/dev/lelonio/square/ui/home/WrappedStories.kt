@@ -635,7 +635,7 @@ private class StorySound(context: android.content.Context) {
     private val focus =
         android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes)
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener(::onFocus)
             .build()
 
     private var player: android.media.MediaPlayer? = null
@@ -643,8 +643,22 @@ private class StorySound(context: android.content.Context) {
     /** Whether [player] has got far enough to be started. */
     private var ready = false
 
-    /** Whether it may be heard: only in front. */
+    /** Whether it may be heard: in front, and with the focus. */
     private var allowed = false
+
+    /** Somebody else is playing for good, a song started from the story itself among them. */
+    private var lost = false
+
+    private fun onFocus(change: Int) {
+        when (change) {
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> allow(true)
+            android.media.AudioManager.AUDIOFOCUS_LOSS -> {
+                lost = true
+                allow(false)
+            }
+            else -> allow(false)
+        }
+    }
 
     private fun allow(yes: Boolean) {
         allowed = yes
@@ -653,6 +667,7 @@ private class StorySound(context: android.content.Context) {
     }
 
     fun resume() {
+        if (lost) return
         audio?.requestAudioFocus(focus)
         allow(true)
     }
