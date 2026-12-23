@@ -3594,7 +3594,8 @@ private fun LyricsStage(
             VocalsNotice(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 6.dp, bottom = 56.dp),
+                    // Beside the column of buttons, not on the lowest of them.
+                    .padding(start = 6.dp, end = 58.dp, bottom = 64.dp),
             )
         }
     }
