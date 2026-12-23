@@ -1811,6 +1811,17 @@ class LibrespotPlayer(
             handler.post { onKeyRefused(positionMs) }
             return
         }
+        // An episode from the home page, or a song of the Wrapped, came without
+        // its length, and there was no time beside the bar and no seeking in it.
+        if (type == "duration") {
+            handler.post {
+                if (!released && queue.learnDuration(uri, positionMs)) {
+                    cachedPlaylist = null
+                    invalidateState()
+                }
+            }
+            return
+        }
         // Set on this device from another of the account's; the timer is the
         // app's own, so the screen and the countdown are the ones it always has.
         if (type == "sleep_timer") {

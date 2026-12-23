@@ -1602,6 +1602,11 @@ fn spawn_event_pump(
                     PlayerEvent::Unavailable { track_id, .. } => {
                         ("unavailable", uri_string(&track_id), 0)
                     }
+                    // How long the song is, for one queued without its length:
+                    // a row of the home page does not say.
+                    PlayerEvent::TrackChanged { audio_item } if audio_item.duration_ms > 0 => {
+                        ("duration", audio_item.uri.clone(), audio_item.duration_ms as i64)
+                    }
                     // Where a seek actually landed, and where the player says
                     // it really is when that differs from the clock: the app
                     // moves its progress bar to these rather than waiting up

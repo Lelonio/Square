@@ -306,6 +306,18 @@ class PlayQueue {
         return true
     }
 
+    /** Gives [uri] the length the engine found for it, where its source gave none. */
+    fun learnDuration(uri: String, durationMs: Long): Boolean {
+        var learned = false
+        _entries.forEachIndexed { at, entry ->
+            if (entry.track.uri != uri || entry.track.durationMs > 0) return@forEachIndexed
+            _entries[at] = Entry(entry.id, entry.track.copy(durationMs = durationMs))
+            learned = true
+        }
+        if (learned) cachedItems = null
+        return learned
+    }
+
     /** [fill], from another player's items. */
     fun fillFromMediaItems(whole: List<MediaItem>, given: Set<String>, original: List<String>): Boolean =
         fill(whole.mapNotNull(::toTrack), given, original)

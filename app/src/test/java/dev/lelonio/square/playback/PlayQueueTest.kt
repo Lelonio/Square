@@ -178,4 +178,15 @@ class PlayQueueTest {
         assertEquals(order.map { it.title }, queue.titles)
         assertEquals("0", queue.playing)
     }
+
+    @Test fun aLengthFoundOutLaterIsOnlyForSongsWithoutOne() {
+        val queue = PlayQueue()
+        queue.replace(listOf(track("a").copy(durationMs = 0), track("b"), track("a").copy(durationMs = 0)), 1)
+        val ids = queue.entries.map { it.id }
+        assertTrue(queue.learnDuration("spotify:track:a", 5000))
+        assertFalse(queue.learnDuration("spotify:track:b", 5000))
+        assertEquals(listOf(5000L, 1000L, 5000L), queue.items.map { it.durationMs })
+        assertEquals(ids, queue.entries.map { it.id })
+        assertEquals("b", queue.playing)
+    }
 }

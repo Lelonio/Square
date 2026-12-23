@@ -162,6 +162,10 @@ fun GlassProgressBar(
                 if (target != null && durationMs > 0) {
                     onSeek((target * durationMs).toLong())
                     settling = target
+                } else {
+                    // Nowhere to go in a song whose length is not known yet;
+                    // held, the thumb stayed there once it was.
+                    scrubbing = null
                 }
             },
             valueRange = 0f..1f,
