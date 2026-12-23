@@ -132,9 +132,17 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Tells Spotify's engine whether to hold the end of the track; see SleepTimer. */
+    /**
+     * Tells Spotify's engine whether to hold the end of the track; see SleepTimer.
+     *
+     * Told even when the timer is turned off, which cancels what was watching
+     * it: the engine was never told to let go, and faded no song into the next
+     * until the app was started again.
+     */
     private suspend fun holdEngineEnd(hold: Boolean) {
-        withContext(Dispatchers.IO) { runCatching { NativeBridge.setHoldEnd(hold) } }
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            runCatching { NativeBridge.setHoldEnd(hold) }
+        }
     }
 
     private var autoplayInFlight = false
