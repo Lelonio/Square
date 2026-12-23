@@ -116,6 +116,7 @@ open class SquareWidget : AppWidgetProvider() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var drawing: Job? = null
+        @Volatile
         private var last: NowPlaying? = null
 
         /** Playing, or about to as soon as it can. */
@@ -131,7 +132,6 @@ open class SquareWidget : AppWidgetProvider() {
                 .putString("title", now.title)
                 .putString("artist", now.artist)
                 .putString("artwork", now.artworkUri)
-                .putBoolean("playing", now.playing)
                 .apply()
             refresh(context)
         }
@@ -162,7 +162,9 @@ open class SquareWidget : AppWidgetProvider() {
         private fun stored(context: Context): NowPlaying? {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val title = prefs.getString("title", null)?.takeIf { it.isNotBlank() } ?: return null
-            return NowPlaying(title, prefs.getString("artist", "").orEmpty(), prefs.getString("artwork", null), prefs.getBoolean("playing", false))
+            // Only what this run of the app said is playing: the phone turned
+            // off, or a crash, left "playing" kept with nothing that plays.
+            return NowPlaying(title, prefs.getString("artist", "").orEmpty(), prefs.getString("artwork", null), last?.playing == true)
         }
 
         private suspend fun load(context: Context, data: String, size: Int): Bitmap? = runCatching {
