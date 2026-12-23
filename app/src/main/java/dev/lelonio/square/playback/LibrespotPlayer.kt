@@ -166,6 +166,7 @@ class LibrespotPlayer(
             !parked && (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
         },
+        isPlaying = { playWhenReady },
     )
 
     /**

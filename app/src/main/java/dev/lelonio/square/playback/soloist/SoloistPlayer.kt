@@ -181,6 +181,7 @@ class SoloistPlayer(
             (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
         },
+        isPlaying = { wantPlay },
     )
 
     /** Another app has the sound for a moment: stopped, without letting go of the focus. */
