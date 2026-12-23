@@ -362,7 +362,8 @@ class PlaybackService : MediaLibraryService() {
         if (!container.preferences.autoplayInfinite.value) return
         // A queue being handed between engines is not one running out.
         if (handingOver || System.currentTimeMillis() - handedOverAt < HANDOVER_SETTLE_MS) return
-        if (player.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) return
+        // The player in front has it, the video's too.
+        if (this.player.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) return
 
         val current = (if (video) null else mediaItem) ?: player.currentMediaItem ?: return
         val currentUri = current.mediaId
@@ -976,7 +977,10 @@ class PlaybackService : MediaLibraryService() {
                 // end, and the time shown stopped short of it.
                 val metadata = playing?.mediaMetadata?.buildUpon()?.setDurationMs(null)?.build()
 
+                val repeat = player.repeatMode
                 swapPlayer(PlayerKind.VIDEO, restore = false)
+                // The queue's, not the video player's own: see onVideoEnd.
+                player.repeatMode = repeat
                 val item = androidx.media3.common.MediaItem.Builder()
                     .setUri(android.net.Uri.fromFile(file))
                     .setMediaId(identity ?: request.fileId)
@@ -999,19 +1003,45 @@ class PlaybackService : MediaLibraryService() {
             }
 
             is dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Skip -> {
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
-                swapPlayer(audioKind(), restore = true)
+                leaveVideo()
                 if (request.forward) player.seekToNext() else player.seekToPrevious()
                 player.play()
             }
 
             is dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Listen -> {
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
-                swapPlayer(audioKind(), restore = true)
+                leaveVideo()
                 player.seekTo(request.positionMs)
                 player.play()
+            }
+        }
+    }
+
+    /** From the video back to the song, with the repeat as it was left on the video. */
+    private suspend fun leaveVideo() {
+        dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
+        dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
+        val repeat = player.repeatMode.takeIf { playerKind == PlayerKind.VIDEO }
+        swapPlayer(audioKind(), restore = true)
+        if (repeat != null && player.repeatMode != repeat) player.repeatMode = repeat
+    }
+
+    /**
+     * The end of a video, which is a song that ended: "repeat this song" plays
+     * it again, and anything else goes on with the queue.
+     */
+    private fun onVideoEnd(video: androidx.media3.common.Player) {
+        if (video.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+            video.seekTo(0)
+            video.play()
+            return
+        }
+        scope.launch {
+            runCatching {
+                playVideoRequest(
+                    dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Skip(forward = true),
+                )
+            }.onFailure {
+                android.util.Log.w(TAG, "after the video: $it")
             }
         }
     }
@@ -1450,20 +1480,29 @@ class PlaybackService : MediaLibraryService() {
                     // whole queue waited behind it. What happens instead is
                     // what happens when a song finishes: back to the audio
                     // player, on to the next track.
+                    //
+                    // It stops at that end by itself whatever the repeat: told
+                    // to repeat the queue, a player of one item would play
+                    // that item for ever.
+                    built.pauseAtEndOfMediaItems = true
                     built.addListener(object : androidx.media3.common.Player.Listener {
+                        /** Said twice where nothing is repeated, as a stop and as the end. */
+                        private var left = false
+
+                        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                            if (!playWhenReady &&
+                                reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                            ) ended()
+                        }
+
                         override fun onPlaybackStateChanged(state: Int) {
-                            if (state != androidx.media3.common.Player.STATE_ENDED) return
-                            if (playerKind != PlayerKind.VIDEO) return
-                            scope.launch {
-                                runCatching {
-                                    playVideoRequest(
-                                        dev.lelonio.square.backend.spotify.SpotifyVideoMode
-                                            .Request.Skip(forward = true),
-                                    )
-                                }.onFailure {
-                                    android.util.Log.w(TAG, "after the video: $it")
-                                }
-                            }
+                            if (state == androidx.media3.common.Player.STATE_ENDED) ended()
+                        }
+
+                        private fun ended() {
+                            if (playerKind != PlayerKind.VIDEO || left) return
+                            left = built.repeatMode != androidx.media3.common.Player.REPEAT_MODE_ONE
+                            onVideoEnd(built)
                         }
                     })
                 }
