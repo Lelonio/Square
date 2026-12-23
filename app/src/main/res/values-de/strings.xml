@@ -385,6 +385,14 @@
     <string name="page_about_summary">Version, Berechtigungen, Lizenzen und Entwickler</string>
     <string name="playing_on">Wiedergabe auf %1$s</string>
     <string name="switching">Wechsel…</string>
+    <string name="device_computer">Computer</string>
+    <string name="device_phone">Handy</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Lautsprecher</string>
+    <string name="device_tv">Fernseher</string>
+    <string name="device_console">Spielkonsole</string>
+    <string name="device_car">Auto</string>
+    <string name="device_watch">Uhr</string>
     <string name="in_a_playlist">Schon in einer Playlist</string>
     <string name="effect_quality">Effektqualität</string>
     <string name="effect_quality_high">Originalgetreu</string>

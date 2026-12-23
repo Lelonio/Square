@@ -382,6 +382,14 @@
     <string name="page_about_summary">Versão, permissões, licenças e desenvolvedor</string>
     <string name="playing_on">Reproduzindo em %1$s</string>
     <string name="switching">Trocando…</string>
+    <string name="device_computer">Computador</string>
+    <string name="device_phone">Celular</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Caixa de som</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Videogame</string>
+    <string name="device_car">Carro</string>
+    <string name="device_watch">Relógio</string>
     <string name="in_a_playlist">Já está numa playlist</string>
     <string name="effect_quality">Qualidade dos efeitos</string>
     <string name="effect_quality_high">Fiel</string>

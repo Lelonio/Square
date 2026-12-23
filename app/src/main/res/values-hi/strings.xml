@@ -382,6 +382,14 @@
     <string name="page_about_summary">संस्करण, अनुमतियाँ, लाइसेंस और डेवलपर</string>
     <string name="playing_on">%1$s पर चल रहा है</string>
     <string name="switching">बदला जा रहा है…</string>
+    <string name="device_computer">कंप्यूटर</string>
+    <string name="device_phone">फ़ोन</string>
+    <string name="device_tablet">टैबलेट</string>
+    <string name="device_speaker">स्पीकर</string>
+    <string name="device_tv">टीवी</string>
+    <string name="device_console">गेम कंसोल</string>
+    <string name="device_car">कार</string>
+    <string name="device_watch">घड़ी</string>
     <string name="in_a_playlist">पहले से एक प्लेलिस्ट में</string>
     <string name="effect_quality">इफ़ेक्ट गुणवत्ता</string>
     <string name="effect_quality_high">सटीक</string>

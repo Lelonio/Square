@@ -284,7 +284,7 @@ private fun DeviceRow(
                     switching -> stringResource(R.string.switching)
                     device.restricted -> stringResource(R.string.connect_device_restricted)
                     device.isActive -> stringResource(R.string.now_playing)
-                    else -> device.type
+                    else -> kindOf(device.type)?.let { stringResource(it) } ?: device.type
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = GlassInkDim,
@@ -303,6 +303,20 @@ private fun DeviceRow(
             )
         }
     }
+}
+
+/** Spotify's device types as words; null for one there is none for here. */
+@androidx.annotation.StringRes
+private fun kindOf(type: String): Int? = when (type.lowercase()) {
+    "computer", "chromebook" -> R.string.device_computer
+    "smartphone" -> R.string.device_phone
+    "tablet" -> R.string.device_tablet
+    "speaker", "avr", "audiodongle", "castaudio" -> R.string.device_speaker
+    "tv", "stb", "castvideo" -> R.string.device_tv
+    "gameconsole" -> R.string.device_console
+    "automobile", "carthing" -> R.string.device_car
+    "smartwatch" -> R.string.device_watch
+    else -> null
 }
 
 /** Spotify's device types, as far as they map onto icons worth telling apart. */

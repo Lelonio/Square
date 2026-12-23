@@ -379,6 +379,14 @@
     <string name="page_about_summary">版本、权限、许可和开发者</string>
     <string name="playing_on">正在 %1$s 上播放</string>
     <string name="switching">正在切换……</string>
+    <string name="device_computer">电脑</string>
+    <string name="device_phone">手机</string>
+    <string name="device_tablet">平板电脑</string>
+    <string name="device_speaker">音箱</string>
+    <string name="device_tv">电视</string>
+    <string name="device_console">游戏机</string>
+    <string name="device_car">汽车</string>
+    <string name="device_watch">手表</string>
     <string name="in_a_playlist">已在播放列表中</string>
     <string name="effect_quality">效果质量</string>
     <string name="effect_quality_high">忠实</string>

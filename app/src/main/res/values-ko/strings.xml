@@ -379,6 +379,14 @@
     <string name="page_about_summary">버전, 권한, 라이선스, 개발자</string>
     <string name="playing_on">%1$s에서 재생 중</string>
     <string name="switching">전환 중…</string>
+    <string name="device_computer">컴퓨터</string>
+    <string name="device_phone">휴대전화</string>
+    <string name="device_tablet">태블릿</string>
+    <string name="device_speaker">스피커</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">게임 콘솔</string>
+    <string name="device_car">자동차</string>
+    <string name="device_watch">시계</string>
     <string name="in_a_playlist">이미 플레이리스트에 있음</string>
     <string name="effect_quality">효과 품질</string>
     <string name="effect_quality_high">충실</string>

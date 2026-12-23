@@ -379,6 +379,14 @@
     <string name="page_about_summary">バージョン、権限、ライセンス、開発者</string>
     <string name="playing_on">%1$sで再生中</string>
     <string name="switching">切り替え中…</string>
+    <string name="device_computer">パソコン</string>
+    <string name="device_phone">スマートフォン</string>
+    <string name="device_tablet">タブレット</string>
+    <string name="device_speaker">スピーカー</string>
+    <string name="device_tv">テレビ</string>
+    <string name="device_console">ゲーム機</string>
+    <string name="device_car">車</string>
+    <string name="device_watch">スマートウォッチ</string>
     <string name="in_a_playlist">プレイリストに追加済み</string>
     <string name="effect_quality">エフェクトの品質</string>
     <string name="effect_quality_high">高音質</string>

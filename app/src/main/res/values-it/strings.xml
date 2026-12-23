@@ -389,6 +389,14 @@
     <string name="page_about_summary">Versione, permessi, licenze e sviluppatore</string>
     <string name="playing_on">In riprod. su %1$s</string>
     <string name="switching">Passaggio in corso…</string>
+    <string name="device_computer">Computer</string>
+    <string name="device_phone">Telefono</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Altoparlante</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Console</string>
+    <string name="device_car">Auto</string>
+    <string name="device_watch">Orologio</string>
     <string name="in_a_playlist">Già in una playlist</string>
     <string name="effect_quality">Qualità degli effetti</string>
     <string name="effect_quality_high">Fedele</string>

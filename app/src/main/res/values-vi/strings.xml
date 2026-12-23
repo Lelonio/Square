@@ -379,6 +379,14 @@
     <string name="page_about_summary">Phiên bản, quyền, giấy phép và nhà phát triển</string>
     <string name="playing_on">Đang phát trên %1$s</string>
     <string name="switching">Đang chuyển…</string>
+    <string name="device_computer">Máy tính</string>
+    <string name="device_phone">Điện thoại</string>
+    <string name="device_tablet">Máy tính bảng</string>
+    <string name="device_speaker">Loa</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Máy chơi game</string>
+    <string name="device_car">Ô tô</string>
+    <string name="device_watch">Đồng hồ</string>
     <string name="in_a_playlist">Đã có trong một danh sách phát</string>
     <string name="effect_quality">Chất lượng hiệu ứng</string>
     <string name="effect_quality_high">Trung thực</string>

@@ -405,6 +405,14 @@
     <string name="page_about_summary">Version, permissions, licences and the developer</string>
     <string name="playing_on">Playing on %1$s</string>
     <string name="switching">Switching…</string>
+    <string name="device_computer">Computer</string>
+    <string name="device_phone">Phone</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Speaker</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Game console</string>
+    <string name="device_car">Car</string>
+    <string name="device_watch">Watch</string>
     <string name="in_a_playlist">Already in a playlist</string>
     <string name="effect_quality">Effect quality</string>
     <string name="effect_quality_high">Faithful</string>

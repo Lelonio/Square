@@ -391,6 +391,14 @@
     <string name="page_about_summary">Версия, разрешения, лицензии и разработчик</string>
     <string name="playing_on">Играет на %1$s</string>
     <string name="switching">Переключение…</string>
+    <string name="device_computer">Компьютер</string>
+    <string name="device_phone">Телефон</string>
+    <string name="device_tablet">Планшет</string>
+    <string name="device_speaker">Колонка</string>
+    <string name="device_tv">Телевизор</string>
+    <string name="device_console">Игровая приставка</string>
+    <string name="device_car">Автомобиль</string>
+    <string name="device_watch">Часы</string>
     <string name="in_a_playlist">Уже в плейлисте</string>
     <string name="effect_quality">Качество эффектов</string>
     <string name="effect_quality_high">Точное</string>

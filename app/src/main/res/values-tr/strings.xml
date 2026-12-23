@@ -382,6 +382,14 @@
     <string name="page_about_summary">Sürüm, izinler, lisanslar ve geliştirici</string>
     <string name="playing_on">%1$s cihazında çalıyor</string>
     <string name="switching">Geçiliyor…</string>
+    <string name="device_computer">Bilgisayar</string>
+    <string name="device_phone">Telefon</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Hoparlör</string>
+    <string name="device_tv">Televizyon</string>
+    <string name="device_console">Oyun konsolu</string>
+    <string name="device_car">Araba</string>
+    <string name="device_watch">Saat</string>
     <string name="in_a_playlist">Zaten bir çalma listesinde</string>
     <string name="effect_quality">Efekt kalitesi</string>
     <string name="effect_quality_high">Sadık</string>
