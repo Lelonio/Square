@@ -816,8 +816,13 @@ private fun PulsingGlowDot(
             if (isLooping) {
                 delay(staggerDelay.toLong())
                 while (isActive) {
-                    // Paused, the pulse under way is finished and no other begun.
-                    snapshotFlow { playing() }.first { it }
+                    // Paused, the pulse under way is finished and no other
+                    // begun. Going on, the dots wait for each other again: all
+                    // three began at once, and the wave was gone.
+                    if (!playing()) {
+                        snapshotFlow { playing() }.first { it }
+                        delay(staggerDelay.toLong())
+                    }
                     jumpProgress.animateTo(1f, tween(1800, easing = AppleEase))
                     jumpProgress.snapTo(0f)
                 }
