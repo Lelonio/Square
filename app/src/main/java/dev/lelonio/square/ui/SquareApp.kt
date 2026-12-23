@@ -1,8 +1,13 @@
 package dev.lelonio.square.ui
 
+import dev.lelonio.square.ui.components.TravelEasing
+import dev.lelonio.square.ui.components.LocalTabShared
+import dev.lelonio.square.ui.components.TabMotion
+import dev.lelonio.square.ui.components.TabPage
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
@@ -142,6 +147,7 @@ import com.adamglin.phosphoricons.regular.LinkSimple
 import com.adamglin.phosphoricons.regular.PencilSimple
 import com.adamglin.phosphoricons.regular.PushPin
 import com.adamglin.phosphoricons.regular.ArrowsDownUp
+import com.adamglin.phosphoricons.regular.CloudArrowUp
 import com.adamglin.phosphoricons.regular.Plus
 import com.adamglin.phosphoricons.regular.Queue
 import com.adamglin.phosphoricons.regular.SpotifyLogo
@@ -173,7 +179,6 @@ import dev.lelonio.square.ui.theme.Ink
 import dev.lelonio.square.ui.theme.pageColorFor
 import dev.lelonio.square.ui.theme.pageColorForHex
 import dev.lelonio.square.ui.theme.pageGround
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeOut
@@ -442,6 +447,9 @@ private val TAB_ROUTES =
 /** The tabs in the order the bar shows them. */
 private val TAB_ORDER = listOf(Routes.HOME, Routes.NEW, Routes.RADIO, Routes.LIBRARY, Routes.SEARCH)
 
+/** Where each tab sits across the screen, as a share of its width. */
+private val TAB_X = floatArrayOf(0.144f, 0.322f, 0.5f, 0.678f, 0.857f)
+
 /**
  * +1 when moving to a tab to the right of the one left, -1 to the left; null
  * when either end is not a main tab.
@@ -450,33 +458,130 @@ private fun tabStep(from: String?, to: String?): Int? {
     val a = TAB_ORDER.indexOf(from)
     val b = TAB_ORDER.indexOf(to)
     if (a < 0 || b < 0 || a == b) return null
+    TabMotion.origin = TAB_X[b]
+    TabMotion.from = TAB_ORDER[a]
+    TabMotion.to = TAB_ORDER[b]
     return if (b > a) 1 else -1
 }
+
+/**
+ * A tab tapped while on a page that is no tab (a playlist, an artist): moves
+ * like a change between tabs, the page left going up and the tab's elements
+ * coming up. Null otherwise, and with the pieces off.
+ */
+private fun detailLeave(from: String?, to: String?): Int? {
+    if (!TabMotion.pieces || !TabMotion.tapped) return null
+    if (from == null || from in TAB_ORDER) return null
+    val b = TAB_ORDER.indexOf(to)
+    if (b < 0) return null
+    TabMotion.origin = TAB_X[b]
+    return 1
+}
+
+/**
+ * The bar and the pill over it going for the settings and coming back, as one
+ * piece: the pill's glass is the bar component's own and cannot be moved apart
+ * from it. Going, faster as they go; coming back, slower and slower until
+ * they are in their place.
+ */
+private fun barsMotion(leaving: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<Float> = when {
+    !TabMotion.pieces -> tween(220)
+    leaving -> tween(
+        durationMillis = 300,
+        delayMillis = 30,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.75f, 0.35f),
+    )
+    else -> tween(
+        durationMillis = 460,
+        delayMillis = 100,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.1f, 0.7f, 0.2f, 1f),
+    )
+}
+
+/** The settings opening over a page or closing back to it: moves like a tab change. */
+private fun settingsChange(from: String?, to: String?): Int? {
+    if (!TabMotion.pieces || !TabMotion.settingsMove) return null
+    return if (from == Routes.SETTINGS || to == Routes.SETTINGS) 1 else null
+}
+
+private fun tabChange(from: String?, to: String?): Int? =
+    tabStep(from, to) ?: detailLeave(from, to) ?: settingsChange(from, to)
+
+/** Opens the settings the way a tab opens: the page goes, the settings come up, the picture travels. */
+private fun NavHostController.openSettings() {
+    if (currentDestination?.route == Routes.SETTINGS) return
+    // The library has no picture of its own in its heading. Tapped just after
+    // changing to it, the picture is the one of the page still going, and the
+    // settings then opened out of a page that was no longer the one in front.
+    if (TabMotion.moving && currentDestination?.route == Routes.LIBRARY) return
+    TabMotion.settingsMove = true
+    TabMotion.from = currentDestination?.route
+    TabMotion.to = Routes.SETTINGS
+    TabMotion.step = 1
+    TabMotion.leaving()
+    navigate(Routes.SETTINGS)
+}
+
+private fun NavHostController.closeSettings() {
+    TabMotion.settingsMove = true
+    TabMotion.from = Routes.SETTINGS
+    TabMotion.to = previousBackStackEntry?.destination?.route
+    TabMotion.step = 1
+    TabMotion.leaving()
+    popBackStack()
+}
+
+/** The page of a playlist or an artist, left by a tab: it goes up and fades. */
+private fun detailExit(): androidx.compose.animation.ExitTransition =
+    androidx.compose.animation.slideOutVertically(
+        tween(260, easing = TravelEasing),
+    ) { -it / 24 } + androidx.compose.animation.fadeOut(tween(200))
 
 /*
  * A tab change has to survive being interrupted, because the bar invites it:
  * drag the indicator back and forth and every release is another change (#171).
- * The first version slid, faded and scaled both pages on a spring that took
- * half a second to settle, so a quick run of changes stacked three or four
- * half-faded pages over each other, every one of them scaling — and a scaled
- * page re-records all the glass on it each frame.
+ * So the pages only fade, and the one left is soon gone. The two fades overlap,
+ * the old page going out slower than it used to, so that nothing dips to the
+ * black behind them on the way.
  *
- * So the page left goes almost at once and goes nowhere, and only the page
- * arriving moves: in from the side its tab is on, a short way, starting as the
- * old one is nearly gone. However fast the changes come, no more than two
- * pages are ever on screen, and only one of them for more than a tenth of a
- * second. Nothing scales.
+ * With the pieces on, the arriving page's titles and covers each glide to their
+ * place (see PageArrival) and the page itself does no moving. Without them it
+ * comes in a short way from the side its tab is on, as one.
  */
-private const val TAB_EXIT_MS = 100
+private fun <T> pageTravel() = tween<T>(TabMotion.TRAVEL_MS, easing = TravelEasing)
 
-private fun tabEnter(step: Int): androidx.compose.animation.EnterTransition =
-    androidx.compose.animation.slideInHorizontally(
+private fun tabOrigin() = androidx.compose.ui.graphics.TransformOrigin(TabMotion.origin, 1f)
+
+private fun tabEnter(step: Int, pop: Boolean = false): androidx.compose.animation.EnterTransition {
+    TabMotion.step = step
+    // Going back, the page left is the one on top, so it is the one that fades,
+    // over a page that is already there.
+    if (pop && TabMotion.pieces) return androidx.compose.animation.EnterTransition.None
+    // The page itself comes up from its top (see TabPage); it needs no fade.
+    if (TabMotion.pieces && step != 0) return androidx.compose.animation.EnterTransition.None
+    // With the pieces on, the page's first cover travels to its place above
+    // the pages while the page itself only fades; the old page stays whole
+    // until the new one is up, so the dark behind never shows.
+    if (TabMotion.pieces) {
+        return androidx.compose.animation.fadeIn(tween(180))
+    }
+    // Off, the change is the one the app had before: the page slides in a short
+    // way as the old one is nearly gone.
+    return androidx.compose.animation.slideInHorizontally(
         tween(260, delayMillis = TAB_SETTLE_MS, easing = androidx.compose.animation.core.EaseOutCubic),
     ) { it * step / 16 } +
         androidx.compose.animation.fadeIn(tween(180, delayMillis = TAB_SETTLE_MS + TAB_EXIT_MS / 2))
+}
 
-private fun tabExit(): androidx.compose.animation.ExitTransition =
-    androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS, delayMillis = TAB_SETTLE_MS))
+private fun tabExit(pop: Boolean = false): androidx.compose.animation.ExitTransition {
+    val step = TabMotion.step
+    // The elements of the page left go up by themselves (see PageArrival); the
+    // page is only kept until they have gone.
+    if (TabMotion.pieces && step != 0) {
+        return androidx.compose.animation.fadeOut(tween(1, delayMillis = dev.lelonio.square.ui.components.LEAVE_KEEP_MS))
+    }
+    return androidx.compose.animation.fadeOut(tween(TAB_EXIT_MS, delayMillis = TAB_SETTLE_MS))
+}
 
 /**
  * How long a tab change waits before it moves.
@@ -487,8 +592,11 @@ private fun tabExit(): androidx.compose.animation.ExitTransition =
  * the clock: its first frame on screen came a good half of the way in, and
  * the page arrived with a jump. Held this long, the old page stands still
  * while the new one is built, and the movement is drawn from its start.
+ * A flagship builds it in a frame or two and hardly waits.
  */
 private const val TAB_SETTLE_MS = 120
+
+private const val TAB_EXIT_MS = 100
 
 /** How many stations the radio tab offers. Enough to scroll, few enough to read. */
 private const val RADIO_SEEDS = 36
@@ -684,40 +792,58 @@ fun SquareApp(
             queueUndo = null
         }
     }
-    val queueActions = dev.lelonio.square.ui.player.QueueActions(
-        onPlay = { player?.seekTo(it, 0L) },
-        onRemove = { indices ->
-            player?.let { p ->
-                // From the last up, so each index still points at its track.
-                val taken = indices.distinct().sortedDescending()
-                    .filter { it in 0 until p.mediaItemCount }
-                    .map { it to p.getMediaItemAt(it) }
-                taken.forEach { (at, _) -> p.removeMediaItem(at) }
-                if (taken.isNotEmpty()) queueUndo = taken.reversed()
-            }
-        },
-        onMove = { from, to -> player?.moveMediaItem(from, to) },
-        onPlayNext = { indices ->
-            player?.let { p ->
-                // In their order, each just after the one moved before it.
-                // Every one comes after the playing track, so moving one
-                // leaves the places of those still to move as they were.
-                val after = p.currentMediaItemIndex + 1
-                indices.distinct().sorted().forEachIndexed { k, at -> p.moveMediaItem(at, after + k) }
-            }
-        },
-        onUndo = queueUndo?.let { taken ->
-            {
-                // From the first down, so each goes back to the place it had.
-                player?.let { p -> taken.forEach { (at, item) -> p.addMediaItem(minOf(at, p.mediaItemCount), item) } }
-                queueUndo = null
-            }
-        },
-        editable = remote == null,
-    )
+    // Kept while nothing in it has changed: made again each time, it had the
+    // whole player composed again whenever anything here was.
+    val controllable = remote == null
+    val queueActions = remember(player, controllable, queueUndo) {
+        dev.lelonio.square.ui.player.QueueActions(
+            onPlay = { player?.seekTo(it, 0L) },
+            onRemove = { indices ->
+                player?.let { p ->
+                    // From the last up, so each index still points at its track.
+                    val taken = indices.distinct().sortedDescending()
+                        .filter { it in 0 until p.mediaItemCount }
+                        .map { it to p.getMediaItemAt(it) }
+                    taken.forEach { (at, _) -> p.removeMediaItem(at) }
+                    if (taken.isNotEmpty()) queueUndo = taken.reversed()
+                }
+            },
+            onMove = { from, to -> player?.moveMediaItem(from, to) },
+            onPlayNext = { indices ->
+                player?.let { p ->
+                    // In their order, each just after the one moved before it.
+                    // Every one comes after the playing track, so moving one
+                    // leaves the places of those still to move as they were.
+                    val after = p.currentMediaItemIndex + 1
+                    indices.distinct().sorted().forEachIndexed { k, at -> p.moveMediaItem(at, after + k) }
+                }
+            },
+            onUndo = queueUndo?.let { taken ->
+                {
+                    // From the first down, so each goes back to the place it had.
+                    player?.let { p -> taken.forEach { (at, item) -> p.addMediaItem(minOf(at, p.mediaItemCount), item) } }
+                    queueUndo = null
+                }
+            },
+            editable = controllable,
+        )
+    }
     // The playing record's own artwork, asked for once per track and cached.
-    val nowPlayingArt by viewModel.nowPlayingArt.collectAsStateWithLifecycle()
-    val nowPlayingArtPending by viewModel.nowPlayingArtPending.collectAsStateWithLifecycle()
+    //
+    // Read against the song it is about: with a new song it is at once "none
+    // yet, still asking", in the frame that shows the song, rather than the
+    // last record's for a frame and this one's after it, two whole passes
+    // over the app.
+    val artAnswer = viewModel.nowPlayingArt.collectAsStateWithLifecycle()
+    val artAsking = viewModel.nowPlayingArtPending.collectAsStateWithLifecycle()
+    val artFor = viewModel.nowPlayingArtFor.collectAsStateWithLifecycle()
+    val artWanted = rememberUpdatedState(playback.mediaId)
+    val nowPlayingArt by remember {
+        derivedStateOf { artAnswer.value.takeIf { artFor.value == artWanted.value } }
+    }
+    val nowPlayingArtPending by remember {
+        derivedStateOf { artAsking.value || artFor.value != artWanted.value }
+    }
 
     // The app's one accent, taken from the same picture the pages are tinted
     // by.
@@ -731,12 +857,9 @@ fun SquareApp(
     val playingArt = nowPlayingArt?.heroUrl
         ?: nowPlayingArt?.coverUrl
         ?: playback.artworkUrl
-    val playingAccent by rememberArtworkColor(playingArt)
-    val accent = nowPlayingArt?.bgColor
-        ?.let { hex ->
-            runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
-        }
-        ?: playingAccent
+    // Not read here: it comes a frame or more after the picture, and what is
+    // read here has the whole app composed again. See [rememberSettledAccent].
+    val playingAccent = rememberArtworkColor(playingArt)
 
     // How bright the page behind the glass is, from the artwork rather than
     // from the screen.
@@ -746,14 +869,7 @@ fun SquareApp(
     // always on screen is a capture and a GPU-to-CPU copy for ever. The colours
     // of the cover playing are already extracted for the aura and the accent,
     // and they answer the same question: is what is behind this light or dark.
-    val palette by dev.lelonio.square.ui.theme.rememberArtworkPalette(playback.artworkUrl)
-    val backdropLuminance by animateFloatAsState(
-        targetValue = remember(palette) {
-            if (palette.isEmpty()) 0f else palette.map { it.luminance() }.average().toFloat()
-        },
-        animationSpec = tween(600),
-        label = "backdropLuminance",
-    )
+    val palette = dev.lelonio.square.ui.theme.rememberArtworkPalette(playback.artworkUrl)
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
@@ -824,26 +940,30 @@ fun SquareApp(
     val browseLoading by viewModel.browseLoading.collectAsStateWithLifecycle()
     val radioShelves by viewModel.radioBrowse.collectAsStateWithLifecycle()
 
-    val radioSeeds = remember(recent, searchHistory, newPage.songs, feed.topTracks, feed.allTimeTracks) {
-        (recent + feed.topTracks + searchHistory + newPage.songs + feed.allTimeTracks)
-            .filter { it.uri.startsWith("spotify:track:") && it.artist.isNotBlank() }
-            // By address as well as by artist: the same track can arrive from
-            // two of these lists at once, and a lazy list crashes on a repeated
-            // key rather than drawing it twice. (From HectorZL's #19.)
-            .distinctBy { it.artist.lowercase().trim() }
-            .distinctBy { it.uri }
-            // Turned over daily rather than shuffled: a page that rearranges
-            // itself every time it is opened is not richer, it is unreadable.
-            // The same list, started at a different name each day.
-            .let { seeds ->
-                if (seeds.isEmpty()) seeds
-                else {
-                    val day = java.time.LocalDate.now().toEpochDay().toInt()
-                    val from = Math.floorMod(day * DAILY_TURN, seeds.size)
-                    seeds.drop(from) + seeds.take(from)
+    // Worked out where it is read, on the radio page: read here, every song
+    // started, which changes the recent ones, was a pass over the whole app.
+    val radioSeeds by remember {
+        derivedStateOf {
+            (recent + feed.topTracks + searchHistory + newPage.songs + feed.allTimeTracks)
+                .filter { it.uri.startsWith("spotify:track:") && it.artist.isNotBlank() }
+                // By address as well as by artist: the same track can arrive from
+                // two of these lists at once, and a lazy list crashes on a repeated
+                // key rather than drawing it twice. (From HectorZL's #19.)
+                .distinctBy { it.artist.lowercase().trim() }
+                .distinctBy { it.uri }
+                // Turned over daily rather than shuffled: a page that rearranges
+                // itself every time it is opened is not richer, it is unreadable.
+                // The same list, started at a different name each day.
+                .let { seeds ->
+                    if (seeds.isEmpty()) seeds
+                    else {
+                        val day = java.time.LocalDate.now().toEpochDay().toInt()
+                        val from = Math.floorMod(day * DAILY_TURN, seeds.size)
+                        seeds.drop(from) + seeds.take(from)
+                    }
                 }
-            }
-            .take(RADIO_SEEDS)
+    .take(RADIO_SEEDS)
+        }
     }
     val playlistOrder by viewModel.playlistOrder.collectAsStateWithLifecycle()
     val pinnedPlaylists by viewModel.pinnedPlaylists.collectAsStateWithLifecycle()
@@ -990,27 +1110,14 @@ fun SquareApp(
     val ambientArt = nowPlayingArt?.heroUrl
         ?: nowPlayingArt?.coverUrl
         ?: playback.artworkUrl
-    val ambientFoot by rememberArtworkFootColor(ambientArt)
-    val ambientAccent by rememberArtworkColor(
+    val ambientFoot = rememberArtworkFootColor(ambientArt)
+    val ambientAccent = rememberArtworkColor(
         ambientArt.takeIf { nowPlayingArt?.bgColor == null },
     )
-    val playerTone = when {
-        nowPlayingArt?.bgColor != null ->
-            pageColorForHex(nowPlayingArt?.bgColor, lift = false)
-        ambientFoot != null -> footToneFor(ambientFoot, lift = false)
-        else -> pageColorFor(ambientAccent)
-    }
-
-    // What the player opens on before its picture has come on: its colour,
-    // shaded as the finished ground is, and darker paused.
-    androidx.compose.runtime.SideEffect {
-        dev.lelonio.square.ui.player.PlayerMorph.tone =
-            androidx.compose.ui.graphics.lerp(
-                playerTone,
-                Color.Black,
-                if (playback.isPlaying) 0.05f else 0.35f,
-            )
-    }
+    // Kept by a composable of its own, since the colours it is made of come one
+    // after another and each would be a pass over the whole app.
+    val playerTone = remember { mutableStateOf(Color.Black) }
+    PlayerToneKeeper(nowPlayingArt?.bgColor, ambientFoot, ambientAccent, playback.isPlaying, playerTone)
 
     // The player's ink, which is always the light one.
     //
@@ -1025,17 +1132,27 @@ fun SquareApp(
     // the video, not the sleeve, and glass tinted after a record nobody is
     // looking at clashes with it. The plain glass instead, until the video
     // is put away.
-    val glassAccent = accent.takeUnless { videoOn || spotifyVideoOn }
+    val settledAccent = rememberSettledAccent(
+        accent = {
+            when {
+                videoOn || spotifyVideoOn -> null
+                else -> nowPlayingArt?.bgColor
+                    ?.let { hex ->
+                        runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
+                    }
+                    ?: playingAccent.value
+            }
+        },
+        pending = { nowPlayingArtPending },
+    )
 
     // And the film on its glass: still dark, and now the record's own dark.
-    // The song's colour at the depth the grey film sat at, see playerFilmTint,
-    // eased from one song to the next rather than cut, like the field under it.
-    val playerFilm by animateColorAsState(
-        targetValue = glassAccent?.let { dev.lelonio.square.ui.player.playerFilmTint(it) }
-            ?: Color(0xFF23232A),
-        animationSpec = tween(PLAYER_FILM_FADE_MS),
-        label = "playerFilm",
-    )
+    // The song's colour at the depth the grey film sat at, see playerFilmTint.
+    // Set at once, not eased: it goes to the panes through the glass's config,
+    // which the whole player is composed again for, shut or open. Eased, that
+    // was sixty times over at every change of song, frames of 30 to 90 ms for
+    // most of a second, for a film the glass drawn by default does not show.
+    // From settledAccent, so once a song, and read where it is used.
 
     // Emptied by the track change itself, not by the answer about the new
     // track's Canvas.
@@ -1421,7 +1538,7 @@ fun SquareApp(
     // a tab bar and a player's worth of controls into a thumbnail, none of it
     // legible and none of it reachable — the system owns the gestures there.
     if (inPip) {
-        SquareTheme(seed = glassAccent) {
+        AccentTheme(settledAccent) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1467,7 +1584,7 @@ fun SquareApp(
         }
     }
     if (landscape && (videoOn || spotifyVideoOn) && player != null) {
-        SquareTheme(seed = glassAccent) {
+        AccentTheme(settledAccent) {
             dev.lelonio.square.ui.player.FullScreenVideo(
                 player = player,
                 attachKey = spotifyVideoGeneration,
@@ -1518,10 +1635,8 @@ fun SquareApp(
         return
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        dev.lelonio.square.ui.glass.LocalBackdropLuminance provides backdropLuminance,
-    ) {
-    SquareTheme(seed = glassAccent) {
+    BackdropLight(palette) {
+    AccentTheme(settledAccent) {
         // Material's default content colour is black, and it used to arrive from
         // the Surface that wrapped this tree. That Surface is gone — it painted
         // an opaque page over the backdrop — so the colour has to be provided
@@ -1546,6 +1661,12 @@ fun SquareApp(
         val askLocalPermission = rememberLocalAudioPermission(
             onAnswered = viewModel::onLocalPermissionAnswered,
         )
+
+        // Files of the listener's own, for their Spotify library.
+        val pickFiles = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+        ) { files -> viewModel.importFiles(files) }
+        val importFiles = { runCatching { pickFiles.launch(arrayOf("audio/*")) }; Unit }
 
         // What folds the bar, and what tells the glass the page is moving. Built
         // here rather than beside the bar because both of those are read at the
@@ -1616,7 +1737,7 @@ fun SquareApp(
             Box(Modifier.fillMaxSize()) {
                 val navController = rememberNavController()
                 // The settings, for the headings of the main tabs; see tabAccount.
-                androidx.compose.runtime.SideEffect { openSettings.value = { navController.navigate(Routes.SETTINGS) } }
+                androidx.compose.runtime.SideEffect { openSettings.value = { navController.openSettings() } }
                 val openList: (CatalogPlaylist) -> Unit = { playlist ->
                     if (playlist.uri == dev.lelonio.square.data.Catalog.DJ_URI) startDj()
                     else navController.openPlaylist(viewModel, playlist)
@@ -1738,11 +1859,31 @@ fun SquareApp(
                 // its own, and the tab bar and the now-playing bar step out of
                 // the way for it instead of floating over a form.
                 val chromeHidden = route == Routes.SETTINGS
-                val chrome by animateFloatAsState(
-                    if (chromeHidden) 0f else 1f,
-                    tween(220),
-                    label = "chrome",
-                )
+                // How much of the bar and the pill over it is there: they sink out of
+                // the screen together and come back up the same way. With animated
+                // tab changes off, they fade.
+                val bars = androidx.compose.animation.core.updateTransition(chromeHidden, label = "chrome")
+                val chrome by bars.animateFloat(
+                    transitionSpec = { barsMotion(leaving = targetState) },
+                    label = "bar",
+                ) { if (it) 0f else 1f }
+                // What the bars' glass shows of the page: gone once they are away,
+                // and faded up only after they are back in their place.
+                val glassShown by bars.animateFloat(
+                    transitionSpec = {
+                        if (targetState) tween(1, delayMillis = 340) else tween(350, delayMillis = 560)
+                    },
+                    label = "barGlass",
+                ) { if (it && TabMotion.pieces) 0f else 1f }
+
+                // The pill takes its pull with it when it goes: a player dragged part of
+                // the way up is never told the drag is over, and stood there until
+                // back was answered. So it is put down here, going and again once the
+                // bars are gone, in case the finger pulled it on in between.
+                val barsGone = chrome <= 0.01f
+                LaunchedEffect(chromeHidden, barsGone) {
+                    if (expand.value > 0f && expand.value < 1f) expand.animateTo(0f)
+                }
 
                 // Lists end above the bottom bar and the mini player rather than
                 // scrolling behind them.
@@ -1872,6 +2013,17 @@ fun SquareApp(
                                 }
                             },
                     ) {
+                    val tabPieces by remember {
+                        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                    }.tabPieces.collectAsStateWithLifecycle()
+                    TabMotion.pieces = tabPieces
+                    @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+                    androidx.compose.animation.SharedTransitionLayout {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalTabShared provides this) {
+                    // Back from a tab other than the first goes to the first, and is
+                    // made like a tap on it; not while the player is over the page.
+                    val tabBack: (() -> Unit)? =
+                        if (expand.value > 0.5f) null else ({ navController.switchTab(Routes.HOME) })
                     NavHost(
                         navController,
                         startDestination = Routes.HOME,
@@ -1889,7 +2041,8 @@ fun SquareApp(
                         // other way. Going back to Home is a pop underneath,
                         // and moves the same as any other tab change.
                         enterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             // A page opened from a cover grows out of it, which
                             // the page does itself; see PageMorph.
                             if (targetState.destination.route == Routes.PLAYLIST &&
@@ -1906,11 +2059,16 @@ fun SquareApp(
                             }
                         },
                         exitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (targetState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.opening(targetState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER &&
+                                initialState.destination.route != Routes.SETTINGS
+                            ) {
+                                detailExit()
                             } else if (step != null) {
                                 tabExit()
                             } else {
@@ -1918,31 +2076,38 @@ fun SquareApp(
                             }
                         },
                         popEnterTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
                             ) {
                                 androidx.compose.animation.EnterTransition.None
                             } else if (step != null) {
-                                tabEnter(step)
+                                tabEnter(step, pop = true)
                             } else {
                                 fadeIn(tween(200))
                             }
                         },
                         popExitTransition = {
-                            val step = tabStep(initialState.destination.route, targetState.destination.route)
+                            val step = tabChange(initialState.destination.route, targetState.destination.route)
+                                .also { TabMotion.step = it ?: 0 }
                             if (initialState.destination.route == Routes.PLAYLIST &&
                                 PageMorph.closing(initialState.id)
                             ) {
                                 androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                            } else if (step != null && initialState.destination.route !in TAB_ORDER &&
+                                initialState.destination.route != Routes.SETTINGS
+                            ) {
+                                detailExit()
                             } else if (step != null) {
-                                tabExit()
+                                tabExit(pop = true)
                             } else {
                                 slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(200))
                             }
                         },
                     ) {
                         composable(Routes.HOME) {
+                            TabPage(Routes.HOME) {
                             LaunchedEffect(Unit) {
                                 viewModel.loadBrowse()
                             }
@@ -2038,7 +2203,7 @@ fun SquareApp(
                                 onUseYouTube = {
                                     preferences.setBackend(dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)
                                 },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenSettings = { navController.openSettings() },
                                 friends = friends,
                                 onOpenFriends = {
                                     friendsOpen = true
@@ -2048,9 +2213,11 @@ fun SquareApp(
                                     viewModel.loadFriends()
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.NEW) {
+                            TabPage(Routes.NEW, back = tabBack) {
                             // A source that lays out its own page of what is new
                             // gets that page; the one below is built out of
                             // Spotify's gateway and has nothing to show for any
@@ -2072,7 +2239,7 @@ fun SquareApp(
                                     },
                                     onOpen = openList,
                                 )
-                                return@composable
+                                return@TabPage
                             }
                             LaunchedEffect(webApi.connected) {
                                 viewModel.loadNewPage()
@@ -2107,9 +2274,11 @@ fun SquareApp(
                                     }
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.RADIO) {
+                            TabPage(Routes.RADIO, back = tabBack) {
                             // The same for the stations; see the New tab above.
                             if (backend != dev.lelonio.square.backend.BackendId.SPOTIFY) {
                                 LaunchedEffect(backend) { viewModel.loadSourceRadio() }
@@ -2123,7 +2292,7 @@ fun SquareApp(
                                     },
                                     onOpen = openList,
                                 )
-                                return@composable
+                                return@TabPage
                             }
                             LaunchedEffect(Unit) { viewModel.loadBrowse() }
                             RadioScreen(
@@ -2176,9 +2345,11 @@ fun SquareApp(
                                     }
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.SEARCH) {
+                            TabPage(Routes.SEARCH) {
                             SearchScreen(
                                 state = search,
                                 onQuery = viewModel::onSearchQuery,
@@ -2241,9 +2412,11 @@ fun SquareApp(
                                 onLoadMore = viewModel::loadMoreSearch,
                                 backdrop = artBackdrop,
                             )
+                            }
                         }
 
                         composable(Routes.LIBRARY) {
+                            TabPage(Routes.LIBRARY, back = tabBack) {
                             LaunchedEffect(backend, state is MainViewModel.UiState.Ready) { viewModel.syncListeningHistory() }
                             LibraryScreen(
                                 state = state,
@@ -2279,6 +2452,7 @@ fun SquareApp(
                                                 toast(context, R.string.create_link_failed)
                                             }
                                         }
+                                        dev.lelonio.square.ui.library.CreateKind.IMPORT -> importFiles()
                                         else -> naming = NamingRequest(null, kind)
                                     }
                                 },
@@ -2298,7 +2472,7 @@ fun SquareApp(
                                 onUseYouTube = {
                                     preferences.setBackend(dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)
                                 },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenSettings = { navController.openSettings() },
                                 onOpenArtist = { artist ->
                                     viewModel.openContext(
                                         artist.uri,
@@ -2311,9 +2485,15 @@ fun SquareApp(
                                 },
                                 backdrop = artBackdrop,
                             )
+                            }
                         }
 
                         composable(Routes.SETTINGS) {
+                            TabPage(
+                                Routes.SETTINGS,
+                                back = if (expand.value > 0.5f) null else ({ navController.closeSettings() }),
+                                blocksWhileMoving = true,
+                            ) {
                             SettingsScreen(
                                 state = state,
                                 webApi = webApi,
@@ -2327,7 +2507,7 @@ fun SquareApp(
                                 onShowTutorial = { showTutorial = true },
                                 language = language,
                                 onLanguage = setLanguage,
-                                onBack = { navController.popBackStack() },
+                                onBack = { navController.closeSettings() },
                                 onYouTubeSignIn = { showYouTubeLogin = true },
                                 onYouTubeChannelChange = {
                                     // A different channel is a different
@@ -2337,6 +2517,7 @@ fun SquareApp(
                                     viewModel.loadYouTubeHome(force = true)
                                 },
                             )
+                            }
                         }
 
                         composable(Routes.PLAYLIST) { navEntry ->
@@ -2436,7 +2617,7 @@ fun SquareApp(
                             // Resolved here rather than inside the play
                             // callbacks: those are not composables.
                             val source = page.sourceLabel()
-                            SquareTheme(seed = detailAccent, animate = false) {
+                            SquareTheme(seed = detailAccent) {
                                 val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
                                 // Asked for once the page knows it is the
                                 // account's own and every song is in.
@@ -2483,6 +2664,7 @@ fun SquareApp(
                                         if (!viewModel.popPage()) navController.popBackStack()
                                     },
                                     onAskLocalPermission = { askLocalPermission() },
+                                    onImport = importFiles.takeIf { viewModel.canImport && !offlineNow },
                                     onPlay = { tracks, index, asContext ->
                                         onPlay(
                                             tracks,
@@ -2501,21 +2683,22 @@ fun SquareApp(
                                     // and the rest in any order (#71).
                                     onPlayInOrder = { tracks, asContext ->
                                         player?.shuffleModeEnabled = false
-                                        onPlay(tracks, 0, page.uri, asContext, source, 0L)
+                                        onPlay(dev.lelonio.square.data.LocalLibrary.together(tracks), 0, page.uri, asContext, source, 0L)
                                     },
-                                    onShuffle = { tracks ->
+                                    onShuffle = { shown ->
+                                        val tracks = dev.lelonio.square.data.LocalLibrary.together(shown)
                                         // Order does not matter: the player
                                         // treats shuffle as a mode and stamps it
                                         // onto whatever queue arrives next.
                                         player?.shuffleModeEnabled = true
-                                        // Shuffled: the order on screen is not
-                                        // the one that will play, so this is a
-                                        // selection rather than the context.
+                                        // The whole page is the context, for
+                                        // Spotify to shuffle; only a part of it
+                                        // (a search in it) is a selection.
                                         onPlay(
                                             tracks,
                                             if (tracks.isEmpty()) 0 else tracks.indices.random(),
                                             page.uri,
-                                            false,
+                                            tracks.size == page.tracks.size,
                                             source,
                                             0L,
                                         )
@@ -2581,6 +2764,8 @@ fun SquareApp(
                         }
 
                     }
+                    }
+                    }
                 }
 
                 }
@@ -2632,7 +2817,9 @@ fun SquareApp(
                         // player still swallows the taps meant for the
                         // transport.
                         .graphicsLayer {
-                            alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) * chrome
+                            val there = if (TabMotion.pieces) (chrome * 2f).coerceIn(0f, 1f) else chrome
+                            alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) * there
+                            if (TabMotion.pieces) translationY = (1f - chrome) * size.height
                         }
                         .onSizeChanged {
                             if (!tabBarScroll.isInline) {
@@ -2654,14 +2841,25 @@ fun SquareApp(
                     val playerTravelling: () -> Boolean = remember(expand) {
                         { expand.value > 0.001f && expand.value < 0.999f }
                     }
-                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling) {
+                    // Going for the settings or coming back, the bars carry the glass
+                    // they have: see LocalBarsMoving.
+                    val barsAway: () -> Boolean = remember(bars) {
+                        { bars.targetState || (bars.currentState && chrome < 1f) }
+                    }
+                    val barsShown: () -> Float = remember(bars) { { glassShown } }
+                    val barHeld: () -> Boolean = remember(barFrozen, playerTravelling, barsAway) {
                         // And while a page grows under it, for the same reason.
-                        { playerTravelling() || PageMorph.moving() || barFrozen() }
+                        { playerTravelling() || PageMorph.moving() || barsAway() || barFrozen() }
+                    }
+                    val barCarried: () -> Boolean = remember(playerTravelling, barsAway) {
+                        { playerTravelling() || barsAway() }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         dev.lelonio.square.ui.glass.LocalAppBackdrop provides pageBackdrop,
                         dev.lelonio.square.ui.glass.LocalGlassFrozen provides barHeld,
-                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides playerTravelling,
+                        dev.lelonio.square.ui.glass.LocalGlassHeldWhileMoving provides barCarried,
+                        dev.lelonio.square.ui.glass.LocalBarsMoving provides barsAway,
+                        dev.lelonio.square.ui.glass.LocalBarsShown provides barsShown,
                     ) {
                     // One pane of glass, given to both the bar and the pill
                     // above it — which is how the reference does it: the tab bar
@@ -2739,6 +2937,7 @@ fun SquareApp(
                         config = barConfig,
                         shape = barShape,
                         highlightAlpha = 0.3f,
+                        easesOnTabs = true,
                     )
                     // The same pane, on the pill above it, unless the settings
                     // have singled that one out.
@@ -2749,6 +2948,7 @@ fun SquareApp(
                             config = pillConfig,
                             shape = barShape,
                             highlightAlpha = 0.3f,
+                            easesOnTabs = true,
                         )
                     }
 
@@ -2864,8 +3064,10 @@ fun SquareApp(
                     // pushing the last tab off the end.
                     // The app's accent, which is the playing cover's own. Only
                     // the faint tint of the other tabs comes from it now; see
-                    // barInk below.
-                    val songAccent = MaterialTheme.colorScheme.primary
+                    // barInk below. As it is, not the sliding one:
+                    // it is in the ink of every tab, and the bar would be
+                    // composed again for each frame of the slide.
+                    val songAccent = dev.lelonio.square.ui.theme.Accent
 
 
                     // And the white the rest of the bar is drawn in: never a
@@ -2971,6 +3173,26 @@ fun SquareApp(
                     // were cut through the middle (#193, #197). Pages scale
                     // with the setting; the bar stops a little past default.
                     dev.lelonio.square.ui.theme.CappedFontScale {
+                    androidx.compose.foundation.layout.Column {
+                    val localFiles = stringResource(R.string.local_files)
+                    dev.lelonio.square.ui.components.ImportBubble(
+                        glass = pillGlass,
+                        film = GlassFilm,
+                        ink = barInk,
+                        modifier = Modifier.padding(horizontal = barMargin),
+                        onClick = {
+                            if (playlist.uri != dev.lelonio.square.data.LocalLibrary.CONTEXT_URI || !onDetail) {
+                                navController.openPlaylist(
+                                    viewModel,
+                                    dev.lelonio.square.data.CatalogPlaylist(
+                                        uri = dev.lelonio.square.data.LocalLibrary.CONTEXT_URI,
+                                        name = localFiles,
+                                        artworkUrl = dev.lelonio.square.data.LocalLibrary.COVER,
+                                    ),
+                                )
+                            }
+                        },
+                    )
                     FloatingTabBar(
                         // The page's own tab. The bar keeps this tab when it
                         // folds and finds it by matching this key.
@@ -3071,7 +3293,8 @@ fun SquareApp(
                             ) {
                             LiquidBottomTabs(
                                 selectedTabIndex = selectedTabIndex,
-                                onTabSelected = { index ->
+                                onTabSelected = select@{ index ->
+                                    if (navController.currentDestination?.route == Routes.SETTINGS) return@select
                                     viewModel.clearPageHistory()
                                     if (tabRoutes[index] == Routes.SEARCH) searchOpen = true
                                     navController.switchTab(tabRoutes[index])
@@ -3409,6 +3632,7 @@ fun SquareApp(
                     }
                     }
                     }
+                    }
                 }
 
                 // The player pulled down by hand, from its cover: the drag moves
@@ -3452,7 +3676,7 @@ fun SquareApp(
                 }
 
                 if (playback.hasItem && chrome > 0.01f) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome.coerceIn(0f, 1f) }) {
                     NowPlayingSheet(
                         progress = expand,
                         background = {
@@ -3478,7 +3702,7 @@ fun SquareApp(
                                 // behind the same cover. The colour read off
                                 // the picture is the fallback for the records
                                 // it has never heard of.
-                                tone = playerTone,
+                                tone = playerTone.value,
                                 // Barely any colour over the picture.
                                 //
                                 // The reference does not put a tone behind its
@@ -3528,6 +3752,7 @@ fun SquareApp(
                           // a wide margin, so the settings' switch for it is the
                           // one that buys the most. Off leaves the film every
                           // pane falls back to, not a hole.
+                          RecordFilm(settledAccent) {
                           androidx.compose.runtime.CompositionLocalProvider(
                               dev.lelonio.square.ui.player.LocalSheetDrag provides sheetDrag,
                               dev.lelonio.square.ui.player.LocalGlassEnabled provides
@@ -3538,18 +3763,9 @@ fun SquareApp(
                               // playerInk above and GlassEffect.
                               dev.lelonio.square.ui.theme.LocalInkOverride provides playerInk,
                               androidx.compose.material3.LocalContentColor provides playerInk,
-                              // The record's film, to the panes that draw their
-                              // own and, through the config, to the ones the
-                              // glass recipe fills. A colour set by hand in the
-                              // settings still wins, as it does everywhere.
                               dev.lelonio.square.ui.glass.LocalInPlayer provides true,
-                              dev.lelonio.square.ui.player.LocalPlayerFilm provides
-                                  playerFilm.copy(alpha = 0.5f),
                               dev.lelonio.square.ui.glass.LocalGlassEffectConfig provides
-                                  dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.let {
-                                      if (it.surfaceTintColor.isSpecified) it.copy(darkGlass = true)
-                                      else it.copy(surfaceTintColor = playerFilm, darkGlass = true)
-                                  },
+                                  dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.copy(darkGlass = true),
                           ) {
                             PlayerScreen(
                                 state = playerState,
@@ -3892,6 +4108,7 @@ fun SquareApp(
                                 videoAttachKey = spotifyVideoGeneration,
                             )
                           }
+                          }
                         },
                     )
                     }
@@ -4217,6 +4434,12 @@ fun SquareApp(
                             TrackSheetAction(stringResource(R.string.add_to_playlist), PhosphorIcons.Regular.Plus) {
                                 trackMenu = null
                                 viewModel.openAddToPlaylist(menu.track.uri, menu.track.name)
+                            }
+                        }
+                        if (!offlineNow && viewModel.canUpload(menu.track)) {
+                            TrackSheetAction(stringResource(R.string.upload_action), PhosphorIcons.Regular.CloudArrowUp) {
+                                trackMenu = null
+                                viewModel.uploadToSpotify(menu.track)
                             }
                         }
                         TrackSheetAction(stringResource(R.string.go_to_artist), PhosphorIcons.Regular.User) {
@@ -4653,7 +4876,7 @@ private fun BottomBar(
         LiquidButton(
             onClick = { onSelect(Routes.SEARCH) },
             backdrop = backdrop,
-            tint = if (searching) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            tint = if (searching) dev.lelonio.square.ui.theme.Accent else Color.Unspecified,
             modifier = Modifier.size(64.dp),
             contentHeight = 64.dp,
             contentPadding = 0.dp,
@@ -4743,6 +4966,16 @@ private fun MainViewModel.PlaylistState.sourceLabel(): String {
 }
 
 private fun NavHostController.switchTab(route: String) {
+    // The bar is on its way out under the settings. A finger still on its lit slot
+    // lets go now and would change the tab beneath them, closing them half way.
+    if (currentDestination?.route == Routes.SETTINGS) return
+    if (currentDestination?.route != route) {
+        // Which pieces travel has to be known before the new page is composed,
+        // or its pieces are not there when the change starts.
+        TabMotion.tapped = currentDestination?.route !in TAB_ORDER
+        TabMotion.step = tabChange(currentDestination?.route, route) ?: 0
+        TabMotion.leaving()
+    }
     if (currentDestination?.route == route) return
     navigate(route) {
         // No `saveState`/`restoreState`, and that is the fix rather than a
@@ -5083,11 +5316,105 @@ private suspend fun awaitAudible(
     }
 }
 
+/**
+ * The song's accent, given once it is the one that stays.
+ *
+ * A song's colour is found in steps: the last song's until the new cover is
+ * read, then the cover's, then the catalogue's better picture of the record.
+ * Followed step by step, the app flashed through all three and was composed
+ * again whole for each. Waited for while the better picture is still being
+ * looked for, though not for long: on a slow network the cover's own does.
+ */
+@Composable
+private fun rememberSettledAccent(
+    accent: () -> Color?,
+    pending: () -> Boolean,
+): androidx.compose.runtime.State<Color?> {
+    val wanted by rememberUpdatedState(accent)
+    val waiting by rememberUpdatedState(pending)
+    val settled = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { accent() }) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { wanted() to waiting() }.collectLatest { (colour, asking) ->
+            if (settled.value == colour) return@collectLatest
+            kotlinx.coroutines.delay(if (asking) ACCENT_WAIT_MS else ACCENT_SETTLE_MS)
+            settled.value = colour
+        }
+    }
+    return settled
+}
+
+/**
+ * The colour of the player's field, kept in [tone], and what the player opens
+ * on before its picture has come on: the same, shaded as the finished ground
+ * is, and darker paused.
+ */
+@Composable
+private fun PlayerToneKeeper(
+    catalogue: String?,
+    foot: androidx.compose.runtime.State<Color?>,
+    accent: androidx.compose.runtime.State<Color?>,
+    playing: Boolean,
+    tone: androidx.compose.runtime.MutableState<Color>,
+) {
+    val now = when {
+        catalogue != null -> pageColorForHex(catalogue, lift = false)
+        foot.value != null -> footToneFor(foot.value, lift = false)
+        else -> pageColorFor(accent.value)
+    }
+    androidx.compose.runtime.SideEffect {
+        tone.value = now
+        dev.lelonio.square.ui.player.PlayerMorph.tone =
+            androidx.compose.ui.graphics.lerp(now, Color.Black, if (playing) 0.05f else 0.35f)
+    }
+}
+
+/**
+ * The record's film, to the player's panes that draw their own and to the
+ * ones the glass recipe fills. A colour set by hand in the settings still
+ * wins, as it does everywhere.
+ */
+@Composable
+private fun RecordFilm(accent: androidx.compose.runtime.State<Color?>, content: @Composable () -> Unit) {
+    val colour = accent.value
+    val film = remember(colour) {
+        colour?.let { dev.lelonio.square.ui.player.playerFilmTint(it) } ?: Color(0xFF23232A)
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.lelonio.square.ui.player.LocalPlayerFilm provides film.copy(alpha = 0.5f),
+        dev.lelonio.square.ui.glass.LocalGlassFilm provides film,
+        content = content,
+    )
+}
+
+/** How bright the page behind the glass is, from the colours of the cover playing; see LocalBackdropLuminance. */
+@Composable
+private fun BackdropLight(palette: androidx.compose.runtime.State<List<Color>>, content: @Composable () -> Unit) {
+    // Set at once: every pane of glass reads it while it is composed, and
+    // eased, each of them was composed again for every frame of the easing.
+    val colours = palette.value
+    val light = remember(colours) {
+        if (colours.isEmpty()) 0f else colours.map { it.luminance() }.average().toFloat()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.lelonio.square.ui.glass.LocalBackdropLuminance provides light,
+        content = content,
+    )
+}
+
+/** [SquareTheme] in the song's accent, read here so that its caller is not composed again for it. */
+@Composable
+private fun AccentTheme(accent: androidx.compose.runtime.State<Color?>, content: @Composable () -> Unit) {
+    SquareTheme(seed = accent.value, content = content)
+}
+
+/** The most the accent waits for the catalogue's picture; see [rememberSettledAccent]. */
+private const val ACCENT_WAIT_MS = 1_500L
+
+/** How long an accent has to have stood to be the one that stays: the new song's art is asked for a moment after the song. */
+private const val ACCENT_SETTLE_MS = 160L
+
 /** How long the extras wait for the song; see [awaitAudible]. */
 private const val AUDIBLE_TIMEOUT_MS = 5_000L
-
-/** How long the player's glass takes to become the next song's colour. */
-private const val PLAYER_FILM_FADE_MS = 700
 
 /** The activity behind a context, through whatever wraps it. */
 private tailrec fun android.content.Context.hostActivity(): android.app.Activity? = when (this) {

@@ -33,6 +33,9 @@ object SpotifyPodcasts {
 
     fun isEpisode(uri: String): Boolean = uri.startsWith(EPISODE)
 
+    /** An episode of a podcast, and not a file of the listener's own; see [ImportedFiles]. */
+    fun isPodcast(uri: String?): Boolean = uri != null && isEpisode(uri) && !ImportedFiles.has(uri)
+
     /** Null when the answer was not a show: a retired hash, a removed show. */
     fun parseShow(json: String): Show? = runCatching {
         val data = JSONObject(json).getJSONObject("data").getJSONObject("podcastUnionV2")
@@ -111,6 +114,20 @@ object SpotifyPodcasts {
 
         val show = data.optJSONObject("podcastV2")?.optJSONObject("data")
         val name = show?.optString("name")?.takeIf { it.isNotEmpty() } ?: showName.orEmpty()
+        val summary = summaryOf(data)
+        if (ImportedFiles.isOne(name, summary)) {
+            ImportedFiles.remember(listOf(uri))
+            return CatalogTrack(
+                uri = uri,
+                name = data.optString("name"),
+                artist = ImportedFiles.artistOf(uri, ""),
+                durationMs = data.optJSONObject("duration")?.optLong("totalMilliseconds") ?: 0L,
+                explicit = data.optJSONObject("contentRating")?.optString("label") == "EXPLICIT",
+                artworkUrl = cover(data.optJSONObject("coverArt"), ROW)
+                    ?: cover(show?.optJSONObject("coverArt"), ROW),
+                imported = true,
+            )
+        }
         val played = data.optJSONObject("playedState")
         val media = data.optJSONArray("mediaTypes")
         val released = data.optJSONObject("releaseDate")?.optString("isoString")?.takeIf { it.isNotEmpty() }
@@ -129,7 +146,7 @@ object SpotifyPodcasts {
             resumeMs = played?.optLong("playPositionMilliseconds") ?: 0L,
             played = played?.optString("state") == "COMPLETED",
             hasVideo = media != null && (0 until media.length()).any { media.optString(it) == "VIDEO" },
-            summary = summaryOf(data),
+            summary = summary,
         )
     }
 

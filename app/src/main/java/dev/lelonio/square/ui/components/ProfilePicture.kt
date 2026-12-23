@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -19,6 +22,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.User
 import dev.lelonio.square.ui.theme.Ink
+import dev.lelonio.square.ui.theme.rememberArtworkColor
 
 /**
  * A person's picture, round: the account's own where it has one.
@@ -32,6 +36,20 @@ import dev.lelonio.square.ui.theme.Ink
 fun ProfilePicture(
     url: String?,
     name: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    decodeSize: Dp = 0.dp,
+) {
+    // The piece that goes between a page and the settings; see TabLinks.
+    PieceOf("profile") {
+        ProfileFace(url, name, size, modifier, decodeSize)
+    }
+}
+
+@Composable
+private fun ProfileFace(
+    url: String?,
+    name: String?,
     /**
      * How big it is drawn, for the corner and the initials. Passed rather than
      * measured: measuring meant composing late, and a late composition is what
@@ -43,13 +61,16 @@ fun ProfilePicture(
     decodeSize: Dp = 0.dp,
 ) {
     if (url != null) {
-        Artwork(
-            url = url,
-            title = name.orEmpty(),
-            modifier = modifier,
-            corner = size / 2,
-            decodeSize = decodeSize,
-        )
+        // It is no cover of the page: the row it is in travels as a whole.
+        androidx.compose.runtime.CompositionLocalProvider(LocalCoverKind provides "avatar") {
+            Artwork(
+                url = url,
+                title = name.orEmpty(),
+                modifier = modifier,
+                corner = size / 2,
+                decodeSize = decodeSize,
+            )
+        }
         return
     }
     Box(

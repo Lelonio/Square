@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import kotlin.math.pow
+import dev.lelonio.square.ui.glass.film
 import dev.lelonio.square.ui.glass.morph.liquidGlassGroup
 import dev.lelonio.square.ui.glass.morph.LiquidGlassRenderer
 import dev.lelonio.square.ui.glass.toLiquidGlassSettings
@@ -977,8 +978,9 @@ private fun menuFilm(): Color {
     val missing = (MENU_FLOOR_OPACITY - config.surfaceOpacity).coerceAtLeast(0f)
     // The listener's own tint where they set one, and the adaptive film
     // otherwise — the same rule the glass itself follows; see GlassEffect.
-    val tint = if (config.surfaceTintColor.isSpecified) {
-        config.surfaceTintColor
+    val film = config.film()
+    val tint = if (film.isSpecified) {
+        film
     } else if (dev.lelonio.square.ui.theme.lightPage()) {
         Color(0xFFFAFAFA)
     } else {

@@ -243,6 +243,21 @@ fun GlassActionSheet(
     }
     }
 
+/** A paragraph in a [GlassActionSheet], for one that explains: what it is about, and what to know of it. */
+@Composable
+fun GlassActionSheetText(text: String, heading: String? = null) {
+    val ink = LocalActionSheetInk.current
+    Column(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (heading != null) {
+            Text(heading, color = ink.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(text, color = ink.secondary, fontSize = 14.sp, lineHeight = 19.sp)
+    }
+}
+
 /**
  * One of a [GlassActionSheet]'s actions: its label at 17, centred, an icon of
  * 20 before it where it has one, under a hairline. Leaves the sheet's

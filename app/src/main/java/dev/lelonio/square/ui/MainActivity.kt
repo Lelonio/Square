@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
     /** The screen's fastest mode while the app is on screen; see the class. */
     private val touchRefreshRate = TouchRefreshRate(this)
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        dev.lelonio.square.ui.perf.LastTouch.at = android.os.SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // So that a page can tell a finger drawing it back; see BackGesture.
@@ -436,19 +441,23 @@ class MainActivity : ComponentActivity() {
         // away from it. Only when that device will not take it does it play here.
         val remote = dev.lelonio.square.data.RemoteConnect.devices.value
             .firstOrNull { it.active && !it.isThisPhone }
-        val streamable = playable.all { it.uri.startsWith("spotify:track:") || it.uri.startsWith("spotify:episode:") }
+        // A playlist with this phone's files in it goes without them: only a
+        // file tapped is a reason to play here.
+        val streamed = playable.filter { it.uri.startsWith("spotify:track:") || it.uri.startsWith("spotify:episode:") }
+        val streamable = streamed.any { it.uri == playable[start].uri }
         if (remote != null && dev.lelonio.square.data.RemoteConnect.elsewhereActive.value && streamable) {
-            val from = (start - REMOTE_BEFORE).coerceAtLeast(0)
-            val window = playable.subList(from, minOf(playable.size, start + REMOTE_AFTER)).map { it.uri }
+            val at = streamed.indexOfFirst { it.uri == playable[start].uri }
+            val from = (at - REMOTE_BEFORE).coerceAtLeast(0)
+            val window = streamed.subList(from, minOf(streamed.size, at + REMOTE_AFTER)).map { it.uri }
             val source = contextUri?.takeIf { asContext && it.startsWith("spotify:") }
             lifecycleScope.launch {
                 val sent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
-                        dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(remote.id, window, start - from, positionMs, source)
+                        dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(remote.id, window, at - from, positionMs, source)
                     }.getOrDefault(false)
                 }
                 if (sent) {
-                    android.util.Log.i("SquareUi", "played on ${remote.name}: ${window.size} songs at ${start - from}")
+                    android.util.Log.i("SquareUi", "played on ${remote.name}: ${window.size} songs at ${at - from}")
                 } else {
                     android.util.Log.w("SquareUi", "${remote.name} would not play it; playing here")
                     playHere(player, playable, start, positionMs, contextUri, asContext, contextLabel, tappedLocal)

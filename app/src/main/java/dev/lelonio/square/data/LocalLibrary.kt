@@ -74,6 +74,16 @@ object LocalLibrary {
     fun isLocal(uri: String): Boolean = uri.startsWith(PREFIX)
 
     /**
+     * What of [tracks] plays as one queue, asked for as a whole: those like
+     * the first, the phone's own files having a player to themselves. Shuffled
+     * whole, the local files shelf played whichever kind came up.
+     */
+    fun together(tracks: List<CatalogTrack>): List<CatalogTrack> {
+        val local = tracks.firstOrNull()?.let { isLocal(it.uri) } ?: return tracks
+        return tracks.filter { isLocal(it.uri) == local }
+    }
+
+    /**
      * How Spotify writes a local file into a playlist:
      * `spotify:local:artist:album:title:seconds`.
      *
@@ -156,6 +166,41 @@ object LocalLibrary {
      */
     fun contentUri(uri: String): android.net.Uri =
         ContentUris.withAppendedId(collection(), idOfUri(uri))
+
+    /**
+     * The file at [source], by the tags in it; [known] is what the index says
+     * of it, used where a tag is missing. The index names the folder as the
+     * album of a file that has none, so its album is not taken.
+     */
+    suspend fun tagged(context: Context, source: android.net.Uri, known: CatalogTrack? = null): CatalogTrack =
+        withContext(Dispatchers.IO) {
+            val reader = android.media.MediaMetadataRetriever()
+            fun tag(key: Int) = runCatching { reader.extractMetadata(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            try {
+                runCatching { reader.setDataSource(context, source) }
+                    .onFailure { android.util.Log.i(TAG, "no tags read from $source: $it") }
+                CatalogTrack(
+                    uri = known?.uri ?: source.toString(),
+                    name = tag(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                        ?: known?.name?.takeIf { it.isNotBlank() }
+                        ?: fileName(context, source),
+                    artist = tag(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: known?.artist.orEmpty(),
+                    album = tag(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
+                    durationMs = tag(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        ?: known?.durationMs ?: 0L,
+                    artworkUrl = known?.artworkUrl,
+                    localFile = known?.localFile,
+                )
+            } finally {
+                reader.release()
+            }
+        }
+
+    /** What the file is called, without its ending. */
+    private fun fileName(context: Context, source: android.net.Uri): String = runCatching {
+        context.contentResolver.query(source, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull().orEmpty().substringBeforeLast('.')
 
     /**
      * Everything the index calls music, newest first.

@@ -155,6 +155,16 @@ class PlayQueue {
         contextOrder = original.map { it.id }
     }
 
+    /**
+     * The queue as it stands is a shuffled one: [original] is the order
+     * shuffle was turned on in, by uri. For a queue handed over from another
+     * player, already in the order it was playing.
+     */
+    fun markShuffled(original: List<String>) {
+        val byUri = _entries.groupBy { it.track.uri }.mapValues { it.value.toMutableList() }
+        contextOrder = original.mapNotNull { byUri[it]?.removeFirstOrNull()?.id }
+    }
+
     fun replace(tracks: List<Track>, startIndex: Int) {
         smartShuffle = false
         contextOrder = null

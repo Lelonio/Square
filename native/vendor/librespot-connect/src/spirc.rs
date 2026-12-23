@@ -1401,6 +1401,21 @@ impl SpircTask {
                     cluster.active_device_id
                 );
                 self.update_state = true;
+            } else if became_inactive
+                && cluster.active_device_id.is_empty()
+                && matches!(
+                    self.play_status,
+                    SpircPlayStatus::Playing { .. } | SpircPlayStatus::LoadingPlay { .. }
+                )
+            {
+                // LOCAL PATCH: nobody is not somebody else. The account drops
+                // a device it has not heard from (the other player of this
+                // phone, lost with the network) some seconds after this one
+                // has gone on with the music, and says that none is active:
+                // taken for a takeover, it stopped the song. Said again, this
+                // device is the active one.
+                info!("no device is active and this one is playing: carrying on");
+                self.update_state = true;
             } else if became_inactive {
                 info!("device became inactive");
                 // LOCAL PATCH: silence the local player immediately before any

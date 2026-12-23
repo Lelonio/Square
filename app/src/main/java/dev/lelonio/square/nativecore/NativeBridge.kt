@@ -248,9 +248,21 @@ object NativeBridge {
     /**
      * Which file on this phone each local entry of a Spotify playlist is, as a
      * JSON object of `spotify:local:` URIs to paths. The engine plays those
-     * entries from the files; see MainViewModel.withDeviceFiles.
+     * entries from the files; see MainViewModel.withDeviceFiles. How loud each
+     * is, measured once, is kept in the file [store].
      */
-    fun setLocalFiles(json: String) = nativeSetLocalFiles(json)
+    fun setLocalFiles(json: String, store: String) = nativeSetLocalFiles(json, store)
+
+    /**
+     * One song from its file, by the player alone; see playback/core/FileVoice
+     * and engine.rs. Throws when the song has no file here.
+     */
+    fun fileLoad(uri: String, play: Boolean, positionMs: Long, contextUri: String) =
+        nativeFileLoad(uri, play, positionMs.toInt(), contextUri)
+    fun filePlay() = nativeFileCommand(0, 0)
+    fun filePause() = nativeFileCommand(1, 0)
+    fun fileStop() = nativeFileCommand(2, 0)
+    fun fileSeek(positionMs: Long) = nativeFileCommand(3, positionMs.toInt())
 
     /**
      * Appends an item to one of the user's playlists through the playlist
@@ -505,6 +517,24 @@ object NativeBridge {
     /** JSON array of track URIs contained in a playlist, album or collection. */
     fun contextTracks(contextUri: String): String = nativeContextTracks(contextUri)
 
+    /** Files uploaded to the listener's Spotify library; see SpotifyUploads. */
+    fun uploads(): String = nativeUploads()
+    fun uploadQuota(): String = nativeUploadQuota()
+    fun uploadCover(path: String, mime: String): String = nativeUploadCover(path, mime)
+    fun uploadCreate(details: String): String = nativeUploadCreate(details)
+    fun uploadReadiness(id: String): String = nativeUploadReadiness(id)
+
+    private external fun nativeUploads(): String
+    private external fun nativeUploadQuota(): String
+    private external fun nativeUploadCover(path: String, mime: String): String
+    private external fun nativeUploadCreate(details: String): String
+    private external fun nativeUploadReadiness(id: String): String
+
+    /** Dev builds: something of Spotify's read as it is; see `catalog::probe`. */
+    fun probe(text: String): String = nativeProbe(text)
+
+    private external fun nativeProbe(text: String): String
+
     /**
      * Display metadata for the given tracks.
      *
@@ -647,7 +677,9 @@ object NativeBridge {
     private external fun nativeSetTrimSilence(enabled: Boolean)
     private external fun nativeSetHoldEnd(enabled: Boolean)
     private external fun nativeSetSleepTimer(value: Long)
-    private external fun nativeSetLocalFiles(json: String)
+    private external fun nativeSetLocalFiles(json: String, store: String)
+    private external fun nativeFileLoad(uri: String, play: Boolean, positionMs: Int, contextUri: String)
+    private external fun nativeFileCommand(command: Int, positionMs: Int)
     private external fun nativeAddToPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeRemoveFromPlaylist(playlistUri: String, itemUri: String)
     private external fun nativeMoveInPlaylist(playlistUri: String, itemUri: String, from: Int, to: Int)

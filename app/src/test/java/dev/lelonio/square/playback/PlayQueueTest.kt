@@ -50,6 +50,21 @@ class PlayQueueTest {
         assertEquals(ids[0], queue.idAt(queue.currentIndex))
     }
 
+    /** A shuffled queue handed over from Soloist, already in the order it plays. */
+    @Test fun aQueueHandedOverShuffledKeepsItsOrderAndGoesBackToTheListsOwn() {
+        val queue = PlayQueue()
+        queue.replace(listOf("3", "0", "4", "a", "2", "a", "1").map { track(it) }, 2)
+        val uris = listOf("0", "1", "a", "2", "3", "4", "a").map { "spotify:track:$it" }
+        queue.markShuffled(uris)
+        assertTrue(queue.isShuffled)
+        assertEquals(listOf("3", "0", "4", "a", "2", "a", "1"), queue.titles)
+        assertEquals("4", queue.playing)
+        assertEquals(uris, queue.originalTracks.map { it.uri })
+        queue.setShuffled(false)
+        assertEquals(listOf("0", "1", "a", "2", "3", "4", "a"), queue.titles)
+        assertEquals("4", queue.playing)
+    }
+
     @Test fun removingAroundThePlayingTrackKeepsIt() {
         val queue = queueOf(6, current = 3)
         queue.remove(0, 2)

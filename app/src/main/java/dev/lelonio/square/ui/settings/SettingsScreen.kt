@@ -1,7 +1,16 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package dev.lelonio.square.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -26,6 +36,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowsOut
+import com.adamglin.phosphoricons.regular.Cursor
+import com.adamglin.phosphoricons.regular.PlayCircle
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.Check
 import com.adamglin.phosphoricons.regular.TextAa
@@ -76,12 +89,12 @@ import com.adamglin.phosphoricons.regular.Info
 import com.adamglin.phosphoricons.regular.DownloadSimple
 import androidx.compose.ui.res.pluralStringResource
 import dev.lelonio.square.ui.glass.shapes.ContinuousCapsule
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import com.adamglin.phosphoricons.regular.DeviceMobile
 import com.adamglin.phosphoricons.regular.Moon
@@ -119,6 +132,7 @@ import dev.lelonio.square.data.EffectQuality
 import dev.lelonio.square.data.Quality
 import dev.lelonio.square.ui.MainViewModel
 import dev.lelonio.square.ui.components.Artwork
+import dev.lelonio.square.ui.components.arrives
 import dev.lelonio.square.ui.glass.LiquidButton
 import dev.lelonio.square.ui.theme.Ink
 import dev.lelonio.square.ui.theme.InkDim
@@ -190,8 +204,35 @@ fun SettingsScreen(
     var open by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
 
     // The back gesture closes the page first and leaves the settings second,
-    // which is the order the screen is read in.
+    // which is the order the screen is read in. It answers at any moment: a page
+    // still on its way in turns round.
     BackHandler(enabled = open != null) { open = null }
+
+    // The page whose window is on the screen, which outlasts [open] while it closes.
+    var window by remember { mutableStateOf(open) }
+    val windowMotion = remember { WindowMotion(open != null) }
+    val tiles = remember { TileSpots() }
+    LaunchedEffect(open != null) {
+        if (window == null) return@LaunchedEffect
+        // The way this run goes is fixed here. A run can end in the same frame
+        // back was answered, before it is stopped: asking [open] then, an opening
+        // would take its own page away and leave the index dimmed behind nothing.
+        val opening = open != null
+        windowMotion.run(opening)
+        if (!opening && open == null) window = null
+    }
+    val whole by remember {
+        androidx.compose.runtime.derivedStateOf { window != null && open != null && windowMotion.whole }
+    }
+    // Back again while the window is still on its way: leaving the settings now would
+    // leave the window standing over the page that goes. Held for the moment it
+    // is seen moving; once it is all but in its tile it is put away and back goes on.
+    BackHandler(enabled = window != null && open == null) {
+        if (windowMotion.across <= WINDOW_ALL_BUT_BACK) {
+            window = null
+            onBack()
+        }
+    }
 
     // One accent for the whole screen; see LocalSettingsAccent.
     val accent = rememberSettingsAccent()
@@ -247,7 +288,21 @@ fun SettingsScreen(
 
     // Set rather than assigned from inside, because the page being drawn is a
     // value handed to the animation below and cannot be written to.
-    val goTo: (SettingsPage?) -> Unit = { open = it }
+    // While a page opens or closes, only that page can be asked for again (to turn
+    // the movement round); another is not opened over it.
+    val motion = remember(context) {
+        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+    }
+    // While one page's window is on the screen no other page is opened; that one
+    // can be asked for again, which turns it round.
+    val goTo: (SettingsPage?) -> Unit = { target ->
+        if (target == null) {
+            open = null
+        } else if (window == null || window == target || windowMotion.across <= 0f) {
+            window = target
+            open = target
+        }
+    }
 
     // The page's own heading, wherever the page puts it: in the scrolling list
     // for most of them, above a pinned preview for the glass.
@@ -261,51 +316,39 @@ fun SettingsScreen(
             LiquidButton(
                 onClick = { if (shown != null) goTo(null) else onBack() },
                 backdrop = backdrop,
+                modifier = Modifier.arrives("button"),
             ) {
                 Icon(PhosphorIcons.Regular.ArrowLeft, contentDescription = stringResource(R.string.back))
             }
             Text(
                 stringResource(shown?.title ?: R.string.settings),
                 style = MaterialTheme.typography.displayLarge,
-                modifier = Modifier.padding(start = 14.dp),
+                modifier = Modifier.arrives("title").padding(start = 14.dp),
             )
         }
     }
 
-    // A page arrives from the side it was opened from and leaves the other way,
-    // which is the one thing that said "this is a different page" and was
-    // missing: the list simply swapped its rows for other rows.
-    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsAccent provides accent) {
-    AnimatedContent(
-        targetState = open,
-        transitionSpec = {
-            val forward = initialState == null
-            val width = { w: Int -> if (forward) w / 4 else -w / 4 }
-            val back = { w: Int -> if (forward) -w / 4 else w / 4 }
-            (
-                slideInHorizontally(tween(PAGE_TRAVEL_MS), width) +
-                    fadeIn(tween(PAGE_TRAVEL_MS))
-                ) togetherWith (
-                slideOutHorizontally(tween(PAGE_TRAVEL_MS), back) +
-                    fadeOut(tween(PAGE_FADE_MS))
-                )
-        },
-        label = "settingsPage",
-    ) { shown ->
+    val indexList = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    val body: @Composable (SettingsPage?) -> Unit = body@{ shown ->
     if (shown == SettingsPage.Equalizer) {
-        EqualizerPage(
-            contentPadding = contentPadding,
-            header = { heading(shown) },
-        )
-        return@AnimatedContent
+        Box(Modifier.fillMaxSize()) {
+            EqualizerPage(
+                contentPadding = contentPadding,
+                header = { heading(shown) },
+            )
+        }
+        return@body
     }
     if (shown == SettingsPage.Glass) {
-        GlassPage(
-            backdrop = backdrop,
-            contentPadding = contentPadding,
-            header = { heading(shown) },
-        )
-        return@AnimatedContent
+        Box(Modifier.fillMaxSize()) {
+            GlassPage(
+                backdrop = backdrop,
+                contentPadding = contentPadding,
+                header = { heading(shown) },
+            )
+        }
+        return@body
     }
 
     // Every group folded when a page opens: the headings are the page's
@@ -315,12 +358,19 @@ fun SettingsScreen(
 
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = if (shown == null) indexList else androidx.compose.foundation.lazy.rememberLazyListState(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding(),
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
     ) {
-        item("top") { heading(shown) }
+        item("top") {
+            if (shown == null) {
+                Box(Modifier.recedes(true) { if (window == null) 0f else windowMotion.across }) { heading(shown) }
+            } else {
+                heading(shown)
+            }
+        }
 
         if (shown == null) item("pages") {
             // On YouTube Music, the Google account says who this is. The
@@ -338,6 +388,9 @@ fun SettingsScreen(
                     else -> stringResource(R.string.log_in_to_resume)
                 },
                 avatarUrl = ready?.avatarUrl?.takeUnless { signedOutOfYouTube },
+                tiles = tiles,
+                opened = window,
+                behind = { if (window == null) 0f else windowMotion.across },
             ) { goTo(it) }
         }
 
@@ -746,32 +799,6 @@ fun SettingsScreen(
                     }
                     PlainToggle(checked = pureBlack, onChange = store::setPureBlack)
                 }
-                // Off, a record's page slides in as it used to: less to draw,
-                // for a phone that struggles with it.
-                val motion = remember(context) {
-                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
-                }
-                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
-                RowDivider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { motion.setPagesFromCover(!fromCover) }
-                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(R.string.pages_from_cover_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkDim,
-                        )
-                    }
-                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
-                }
             }
         }
 
@@ -823,6 +850,62 @@ fun SettingsScreen(
         }
 
         if (shown == SettingsPage.App && "appearance" in openGroups) groupEnd(Group.APPEARANCE)
+
+        // How pages open and tabs change, kept apart from the look of the app.
+        if (shown == SettingsPage.App) groupHeading(Group.ANIMATIONS, open = "animations" in openGroups) { toggleGroup("animations") }
+
+        if (shown == SettingsPage.App && "animations" in openGroups) groupItem("animations", Group.ANIMATIONS) {
+            Section(stringResource(R.string.settings_group_animations)) {
+                // Off, a record's page slides in as it used to: less to draw,
+                // for a phone that struggles with it.
+                val motion = remember(context) {
+                    (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+                }
+                val fromCover by motion.pagesFromCover.collectAsStateWithLifecycle()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setPagesFromCover(!fromCover) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.ArrowsOut)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.pages_from_cover), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.pages_from_cover_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = fromCover, onChange = motion::setPagesFromCover)
+                }
+                val pieces by motion.tabPieces.collectAsStateWithLifecycle()
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { motion.setTabPieces(!pieces) }
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(PhosphorIcons.Regular.Cursor)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.tab_pieces), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.tab_pieces_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    PlainToggle(checked = pieces, onChange = motion::setTabPieces)
+                }
+            }
+        }
+
+        if (shown == SettingsPage.App && "animations" in openGroups) groupEnd(Group.ANIMATIONS)
 
         if (shown == SettingsPage.App) groupHeading(Group.SYSTEM, open = "system" in openGroups) { toggleGroup("system") }
 
@@ -1085,6 +1168,36 @@ fun SettingsScreen(
         }
     }
     }
+
+    // The grey of a tile, for the window that goes back into one.
+    val film = Ink.copy(alpha = 0.07f)
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsAccent provides accent) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { tiles.origin = it.boundsInWindow().topLeft },
+        ) {
+            // Not there at all under a page that is whole.
+            if (!whole) body(null)
+            window?.let { page ->
+                androidx.compose.runtime.key(page) {
+                    PageWindow(windowMotion, tiles, page.name, androidx.compose.ui.geometry.Offset(page.bounceX, page.bounceY), dev.lelonio.square.ui.theme.pageGround(), film) { body(page) }
+                }
+            }
+            // Over the window while it goes, so what is on the page is not pressed either.
+            val moving = window
+            if (moving != null && !whole) {
+                WindowGuard(Modifier.matchParentSize()) { at ->
+                    if (open != null) return@WindowGuard
+                    val asked = if (tiles.spot(moving.name)?.contains(at) == true) {
+                        moving
+                    } else {
+                        SettingsPage.entries.firstOrNull { tiles.spot(it.name)?.contains(at) == true }
+                    }
+                    if (asked != null) goTo(asked)
+                }
+            }
+        }
     }
 }
 
@@ -1104,24 +1217,54 @@ private enum class SettingsPage(
     @StringRes val summary: Int,
     /** The mark on its tile; see SettingsIndex. */
     val icon: ImageVector,
+    /** Which way its window goes past the tile as it closes: left -1 to right 1, up -1 to down 1. */
+    val bounceX: Float,
+    val bounceY: Float,
 ) {
-    Account(R.string.account, R.string.page_account_summary, PhosphorIcons.Regular.UserCircle),
-    Playback(R.string.page_playback, R.string.page_playback_summary, PhosphorIcons.Regular.Waveform),
+    Account(R.string.account, R.string.page_account_summary, PhosphorIcons.Regular.UserCircle, 0f, -1f),
+    Playback(R.string.page_playback, R.string.page_playback_summary, PhosphorIcons.Regular.Waveform, -1f, -1f),
     // Its own page rather than a section of the app's: the preview has to stay
     // on screen while the numbers under it move, and a section inside a list
     // scrolls away. See GlassPage.
     // Its own page for the glass's reason: the curve is moved by hand, and
     // stays on screen while it is.
-    Equalizer(R.string.equalizer, R.string.page_equalizer_summary, PhosphorIcons.Regular.Equalizer),
-    Glass(R.string.glass, R.string.page_glass_summary, PhosphorIcons.Regular.Drop),
-    Downloads(R.string.page_downloads, R.string.page_downloads_summary, PhosphorIcons.Regular.DownloadSimple),
-    App(R.string.page_app, R.string.page_app_summary, PhosphorIcons.Regular.SlidersHorizontal),
-    About(R.string.about, R.string.page_about_summary, PhosphorIcons.Regular.Info),
+    Equalizer(R.string.equalizer, R.string.page_equalizer_summary, PhosphorIcons.Regular.Equalizer, 1f, -1f),
+    Glass(R.string.glass, R.string.page_glass_summary, PhosphorIcons.Regular.Drop, -1f, 0.5f),
+    Downloads(R.string.page_downloads, R.string.page_downloads_summary, PhosphorIcons.Regular.DownloadSimple, 1f, 0.5f),
+    App(R.string.page_app, R.string.page_app_summary, PhosphorIcons.Regular.SlidersHorizontal, -1f, 1f),
+    About(R.string.about, R.string.page_about_summary, PhosphorIcons.Regular.Info, 1f, 1f),
 }
 
-/** How long a page takes to arrive, and how quickly the last one goes. */
-private const val PAGE_TRAVEL_MS = 260
-private const val PAGE_FADE_MS = 140
+/** A closing window this near its tile no longer shows as one. */
+private const val WINDOW_ALL_BUT_BACK = 0.05f
+
+/** How far what is behind an open page steps back, and how much of its light it loses. */
+private const val BEHIND_SHRINK = 0.05f
+private const val BEHIND_DIM = 0.45f
+
+/**
+ * Steps back towards the middle of the screen and dims. Given to every part of
+ * the index by itself and never to the tile that opens: a layer around all of
+ * them would move the place that tile's window has to find.
+ */
+@Composable
+private fun Modifier.recedes(applies: Boolean, behind: () -> Float): Modifier {
+    val view = LocalView.current
+    val place = remember { floatArrayOf(0f, 0f) }
+    return onGloballyPositioned {
+        val middle = it.boundsInWindow().center
+        place[0] = middle.x
+        place[1] = middle.y
+    }.graphicsLayer {
+        val far = if (applies) behind() else 0f
+        val less = BEHIND_SHRINK * far
+        scaleX = 1f - less
+        scaleY = 1f - less
+        translationX = (view.width / 2f - place[0]) * less
+        translationY = (view.height / 2f - place[1]) * less
+        alpha = 1f - BEHIND_DIM * far
+    }
+}
 
 /**
  * The way in: whose account this is, and the four places to go.
@@ -1136,18 +1279,44 @@ private fun SettingsIndex(
     name: String?,
     note: String,
     avatarUrl: String?,
+    tiles: TileSpots,
+    /** The page whose window is on the screen: its tile is drawn by the window. */
+    opened: SettingsPage?,
+    /** How far the index is behind that window, 0 to 1. */
+    behind: () -> Float,
     onOpen: (SettingsPage) -> Unit,
 ) {
+    // Read by the tiles as they are drawn, so it has to see the page of the moment.
+    val openedNow = androidx.compose.runtime.rememberUpdatedState(opened)
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // The grey button comes up behind the picture and its words, which
+        // arrive by themselves: the picture travels from where it was, and the
+        // name and the count come out of it.
+        val filmInk = Ink
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .recedes(opened != SettingsPage.Account, behind)
+                .tileSpot(tiles, SettingsPage.Account.name) { openedNow.value == SettingsPage.Account },
+        ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .arrives("chip")
+                .clip(RoundedCornerShape(24.dp))
+                .background(dev.lelonio.square.ui.theme.pageGround())
+                .drawBehind { drawRect(filmInk.copy(alpha = 0.07f)) },
+        )
+        val accountPress = remember { MutableInteractionSource() }
+        PressHighlight(accountPress, Modifier.matchParentSize())
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(Ink.copy(alpha = 0.07f))
-                .clickable { onOpen(SettingsPage.Account) }
+                .clickable(interactionSource = accountPress, indication = null) { onOpen(SettingsPage.Account) }
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1170,6 +1339,7 @@ private fun SettingsIndex(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.arrives("caption", emerge = true),
                 )
                 Text(
                     note,
@@ -1177,14 +1347,16 @@ private fun SettingsIndex(
                     color = InkDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.arrives("caption", emerge = true),
                 )
             }
             Icon(
                 PhosphorIcons.Regular.CaretRight,
                 contentDescription = null,
                 tint = InkDim,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.arrives("chip").size(18.dp),
             )
+        }
         }
 
         // Six places, and a seventh tile that is not a place: it leaves the app
@@ -1197,22 +1369,28 @@ private fun SettingsIndex(
         rows.forEachIndexed { index, pair ->
             val last = index == rows.lastIndex
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { page -> PageTile(page, Modifier.weight(1f)) { onOpen(page) } }
+                pair.forEach { page ->
+                    PageTile(
+                        page,
+                        Modifier.weight(1f).recedes(page != opened, behind)
+                            .tileSpot(tiles, page.name) { openedNow.value == page },
+                    ) { onOpen(page) }
+                }
                 // The support tile fills the gap a row of one would leave, and
                 // makes its own row when the pages divide evenly.
                 if (last && pair.size == 1) {
-                    SupportTile(Modifier.weight(1f)) { uriHandler.openUri(KOFI_URL) }
+                    SupportTile(Modifier.weight(1f).recedes(true, behind)) { uriHandler.openUri(KOFI_URL) }
                 }
             }
             if (last && pair.size == 2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SupportTile(Modifier.weight(1f)) { uriHandler.openUri(KOFI_URL) }
+                    SupportTile(Modifier.weight(1f).recedes(true, behind)) { uriHandler.openUri(KOFI_URL) }
                     Spacer(Modifier.weight(1f))
                 }
             }
         }
 
-        IndexFooter()
+        Box(Modifier.recedes(true, behind)) { IndexFooter() }
     }
 }
 
@@ -1310,7 +1488,7 @@ private fun IndexFooter() {
         "Square ${BuildConfig.VERSION_NAME}",
         style = MaterialTheme.typography.bodySmall,
         color = InkDim,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.arrives("caption").fillMaxWidth().padding(top = 8.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
 }
@@ -1348,13 +1526,22 @@ private fun Tile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(
+    val filmInk = Ink
+    val press = remember { MutableInteractionSource() }
+    Box(
         modifier
+            .arrives("row")
             .heightIn(min = 132.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Ink.copy(alpha = 0.07f))
-            .clickable(onClick = onClick)
-            .padding(16.dp),
+            // A ground under the film, or what is behind shows through the tile as it grows.
+            .background(dev.lelonio.square.ui.theme.pageGround())
+            .drawBehind { drawRect(filmInk.copy(alpha = 0.07f)) }
+            .clickable(interactionSource = press, indication = null, onClick = onClick),
+        propagateMinConstraints = true,
+    ) {
+    PressHighlight(press, Modifier.matchParentSize())
+    Column(
+        Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         RowIcon(icon)
@@ -1373,6 +1560,20 @@ private fun Tile(
             overflow = TextOverflow.Ellipsis,
         )
     }
+    }
+}
+
+/**
+ * The highlight of a press, under what is pressed. It goes with its tile as a
+ * page grows out of it.
+ */
+@Composable
+private fun PressHighlight(source: MutableInteractionSource, modifier: Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(24.dp))
+            .indication(source, LocalIndication.current),
+    )
 }
 
 /** A row that opens a page. */
@@ -2462,6 +2663,7 @@ private enum class Group(@StringRes val title: Int, @StringRes val summary: Int,
     CLEANUP(R.string.storage_cleanup, R.string.settings_group_cleanup_summary, PhosphorIcons.Regular.Broom),
     LANGUAGE(R.string.language, R.string.settings_group_language_summary, PhosphorIcons.Regular.Translate),
     APPEARANCE(R.string.settings_group_appearance, R.string.settings_group_appearance_summary, PhosphorIcons.Regular.Palette),
+    ANIMATIONS(R.string.settings_group_animations, R.string.settings_group_animations_summary, PhosphorIcons.Regular.PlayCircle),
     SYSTEM(R.string.page_app_system, R.string.settings_group_system_summary, PhosphorIcons.Regular.GearSix),
     ABOUT(R.string.about, R.string.settings_group_about_summary, PhosphorIcons.Regular.Info),
     HELP(R.string.help_feedback, R.string.settings_group_help_summary, PhosphorIcons.Regular.Lifebuoy),
@@ -2734,7 +2936,7 @@ private fun ChoiceRow(
             Icon(
                 PhosphorIcons.Regular.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(18.dp),
             )
         }

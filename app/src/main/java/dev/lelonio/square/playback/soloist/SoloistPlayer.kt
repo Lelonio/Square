@@ -13,6 +13,8 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.lelonio.square.playback.AudioEffects
+import dev.lelonio.square.playback.core.FileVoice
+import dev.lelonio.square.playback.core.Turns
 import dev.lelonio.square.ui.EXTRA_ALBUM_URI
 import dev.lelonio.square.ui.EXTRA_ARTIST_NAMES
 import dev.lelonio.square.ui.EXTRA_ARTIST_URI
@@ -58,6 +60,13 @@ class SoloistPlayer(
     /** Hands the list over to the player [playsElsewhere] means, at a song of it. */
     private val elsewhere: (items: List<MediaItem>, index: Int, positionMs: Long, playing: Boolean) -> Unit =
         { _, _, _, _ -> },
+    /**
+     * Songs played from their file here, while Soloist waits on them with the
+     * queue; see docs/playback-core.md. Null: handed over, as above.
+     */
+    private val fromFile: ((uri: String) -> Boolean)? = null,
+    /** librespot's output, which the files are heard on. */
+    private val fileOutput: dev.lelonio.square.playback.AudioOutput? = null,
 ) : SimpleBasePlayer(looper) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -71,6 +80,13 @@ class SoloistPlayer(
     private var localIndex = 0
     private var localPosition = 0L
 
+    /** Whether the last play sent has been taken by Soloist. */
+    private var delivered = false
+    private var deliveredAt = 0L
+
+    /** The song Soloist had when the last play went out; see [lastNamed]. */
+    private var sentOver: String? = null
+
     /** The play that went out, until Soloist names the song it started. */
     private var sentUri: String? = null
     private var sentContext: String? = null
@@ -79,12 +95,7 @@ class SoloistPlayer(
     private var sentPosition = -1L
     private var sentPaused = false
 
-    /**
-     * What is known of songs Soloist names without describing (the songs of
-     * a list sent from here come back as bare URIs): the items this app sent,
-     * and catalogue reads for the rest.
-     */
-    private val known = mutableMapOf<String, MediaMetadata>()
+    /** Songs already asked of the catalogue; see [describeUnknown]. */
     private val asked = mutableSetOf<String>()
 
     /**
@@ -162,7 +173,10 @@ class SoloistPlayer(
         context,
         onPause = { pauseForFocus() },
         onResume = { resumeAfterFocus() },
-        onDuck = { ducked -> output.duck(if (ducked) DUCK_FACTOR else 1f) },
+        onDuck = { ducked ->
+            output.duck(if (ducked) DUCK_FACTOR else 1f)
+            fileOutput?.duck(if (ducked) DUCK_FACTOR else 1f)
+        },
         pauseOnLoss = {
             (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
@@ -172,6 +186,18 @@ class SoloistPlayer(
     /** Another app has the sound for a moment: stopped, without letting go of the focus. */
     private fun pauseForFocus() {
         if (!wantPlay) return
+        dropLead()
+        if (inFile || early) {
+            wantPlay = false
+            if (early) {
+                turns = turns.copy(want = false)
+                voice?.pause()
+                invalidateState()
+            } else {
+                turn(Turns.Event.Pause)
+            }
+            return
+        }
         SoloistAudio.pauseNow()
         if (local == null) hold(false, null)
         wantPlay = false
@@ -271,12 +297,466 @@ class SoloistPlayer(
                 dev.lelonio.square.data.RemoteConnect.elsewhereActive,
                 dev.lelonio.square.data.RemoteConnect.devices,
             ) { elsewhere, devices -> elsewhere to devices.firstOrNull { it.active }?.let { it.id to it.volume } }
-                .collect { main.post { invalidateState() } }
+                .collect {
+                    main.post {
+                        // Another device's music after all: the file gives way.
+                        behind?.takeIf { inFile && elsewhere() }?.let { was ->
+                            keepAsLocal(was)
+                            wantPlay = false
+                        }
+                        invalidateState()
+                    }
+                }
         }
         if (!adoptedAtLaunch) {
             adoptedAtLaunch = true
             scope.launch { adoptAccount() }
         }
+    }
+
+    // ----------------------------------------------------------------- files
+
+    private var turns = Turns.State()
+    private val changes = dev.lelonio.square.playback.core.Changes()
+
+    private val voice: FileVoice? = fromFile?.let {
+        FileVoice(
+            post = { main.post(it) },
+            heard = { event -> turn(event) },
+            changed = {
+                fileHeard()
+                invalidateState()
+            },
+            rate = { AudioEffects.speed.value },
+        ).also { made -> FileVoice.current = made }
+    }
+
+    /** A song is being played from its file; Soloist, on it too, waits. */
+    private val inFile: Boolean get() = turns.file && local == null
+
+    /**
+     * The song of a list still on its way to Soloist is playing already, from
+     * its file: it needs nothing of Soloist's, and a second or more of silence
+     * was the wait for it.
+     */
+    private val early: Boolean get() = voice?.uri != null && voice.uri == local?.getOrNull(localIndex)?.mediaId
+
+    /** The file started ahead of Soloist, which is not to be loaded again as it gets there. */
+    private var startedFile: String? = null
+
+    /** A file that would not play; streamed. */
+    private var refusedFile: String? = null
+
+    private fun hasFile(uri: String): Boolean = uri != refusedFile && fromFile?.invoke(uri) == true
+
+    /** The song librespot is playing becomes this player's, with no stop; see PlaybackService.handOver. */
+    fun adoptFile(uri: String, positionMs: Long) {
+        voice?.adopt(uri, positionMs, local?.getOrNull(localIndex)?.mediaMetadata?.extras?.getString(EXTRA_CONTEXT_URI))
+        filePlaying = true
+        startedFile = uri
+        sayFileQuality()
+    }
+
+    /** The file of the list being sent, started now. */
+    private fun startFile(uri: String, position: Long, contextUri: String?) {
+        val voice = voice ?: return
+        startedFile = uri
+        tail?.cancel()
+        val skip = skipFade()
+        if (voice.uri != uri) voice.load(uri, wantPlay, position, contextUri)
+        if (wantPlay && skip > 0 && state.playing && !SoloistAudio.hushed) {
+            // The streamed song left behind, under it: Soloist lets go of it
+            // as soon as it has the list, half a second or so from now.
+            output.fadeOutThen(minOf(skip, FILE_SKIP_FADE_MS)) {}
+            overlap?.cancel()
+            overlap = scope.launch {
+                kotlinx.coroutines.delay(minOf(skip, FILE_SKIP_FADE_MS))
+                overlap = null
+                SoloistAudio.hush(true)
+            }
+        } else {
+            SoloistAudio.hush(true)
+        }
+    }
+
+    /** A file's word while its list is still on its way to Soloist. */
+    private fun earlyWord(event: Turns.Event) {
+        val list = local ?: return
+        when (event) {
+            is Turns.Event.FileEnded -> {
+                if (localIndex >= list.lastIndex) return
+                localIndex++
+                localPosition = 0
+            }
+            is Turns.Event.FileFailed -> refusedFile = event.uri
+            else -> return
+        }
+        sentUri = null
+        send()
+    }
+
+    /** Where a play sent asked its song to start, for a file to; used once. */
+    private var fileStart: Pair<String, Long>? = null
+
+    /** The last file's end still going out while Soloist loads the next song. */
+    private var tail: kotlinx.coroutines.Job? = null
+
+    /**
+     * Soloist's queue as it was, while a file plays and Soloist is not the
+     * account's player for want of a network, or not running at all.
+     *
+     * It is no other device's music then, and the file needs neither: taken
+     * for one, a song from its file stopped the moment the Wi-Fi went.
+     */
+    private var behind: SoloistEngine.State? = null
+
+    private var activatedAt = 0L
+
+    private fun elsewhere(): Boolean = dev.lelonio.square.data.RemoteConnect.elsewhereActive.value ||
+        dev.lelonio.square.data.RemoteConnect.devices.value.any { it.active && it.id != SoloistEngine.deviceId }
+
+    /** Whether [next] is Soloist gone from behind a file, which goes on without it. */
+    private fun lostBehindFile(next: SoloistEngine.State): Boolean {
+        if (!inFile || elsewhere()) return false
+        if (next.running && next.active) {
+            // Back, and where it was: the queue is its own again. Back on
+            // another song (it took up something older), the list is sent to
+            // it again when the file ends; see [goOnWithout].
+            val was = behind ?: return false
+            if (next.uri != was.uri) return true
+            android.util.Log.i("SoloistPlayer", "Soloist is back behind the file")
+            behind = null
+            was.uri?.let { changes.again(it, next.trackSerial) }
+            return false
+        }
+        if (behind == null) {
+            if (!state.active) return false
+            android.util.Log.i("SoloistPlayer", "Soloist lost behind the file, which goes on")
+            behind = state
+        }
+        state = next
+        // Signed in again: the account's player again, still waiting.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (next.loggedIn && !dev.lelonio.square.playback.NetworkWatch.gone && now - activatedAt > ACTIVATE_EVERY_MS) {
+            activatedAt = now
+            thread(name = "soloist-back") { SoloistEngine.activate() }
+        }
+        invalidateState()
+        return true
+    }
+
+    /** With Soloist not there to be told next, its queue as it was is sent to it, [by] songs on. */
+    private fun goOnWithout(from: SoloistEngine.State, index: Int) {
+        keepAsLocal(from)
+        localIndex = index.coerceIn(0, maxOf(0, (local?.size ?: 1) - 1))
+        localPosition = 0
+        wantPlay = true
+        android.util.Log.i("SoloistPlayer", "the queue goes to Soloist again, at ${local?.getOrNull(localIndex)?.mediaId}")
+        send()
+        invalidateState()
+    }
+
+    /** What plays now is a song's file, which needs no network. */
+    val playsFile: Boolean get() = inFile || early
+
+    /**
+     * The songs of the queue that are on this phone, around the one shown or
+     * the next of them, for librespot to go on with offline; null for none.
+     */
+    fun offlineList(here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
+        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
+        val (all, at) = handOverList(uri) ?: (showing() to currentIndex())
+        val before = all.take(at).filter { here(it.mediaId) }
+        val after = all.drop(at).filter { here(it.mediaId) }
+        return if (after.isEmpty()) null else (before + after) to before.size
+    }
+
+    /** The file goes on in librespot's own hands: not stopped as this player goes. */
+    fun giveFile() {
+        voice?.leave()
+        startedFile = null
+        turns = Turns.State()
+        filePlaying = false
+    }
+
+    /**
+     * The streamed song a file comes in over: its last seconds are with
+     * libpulse already, and go on, fading, for as long as they last. Soloist
+     * is hushed and told to wait only then: at once, they went with it.
+     */
+    private var overlap: kotlinx.coroutines.Job? = null
+
+    /** How much of the old song is left to fade under the file about to be loaded; used once. */
+    private var overlapMs = 0L
+
+    /** How long before the end of a streamed song the file after it comes in. */
+    private fun fileLeadMs(uri: String): Long = when {
+        !hasFile(uri) -> 0
+        // Soloist's own transition is in the music already.
+        SoloistEngine.ownCrossfade || SoloistEngine.automixing.value ||
+            dev.lelonio.square.playback.Mixes.playing.value -> 0
+        else -> crossfadeMs()
+    }
+
+    private fun fadeOutUnderFile(ms: Long) {
+        overlap?.cancel()
+        android.util.Log.i("SoloistPlayer", "the file comes in over the last $ms ms")
+        output.fadeOutThen(ms) {}
+        overlap = scope.launch {
+            kotlinx.coroutines.delay(ms)
+            holdSoloist()
+        }
+    }
+
+    /** The file come in over the end of the streamed song, Soloist still to go on to it; see [leadInto]. */
+    private var lead: String? = null
+
+    /** The fade between songs skipped by hand, 0 for none. */
+    private fun skipFade(): Long =
+        (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs()?.toLong() ?: 0
+    private var leadUntil = 0L
+
+    /**
+     * The next song's file starts now, [ms] before the streamed song's end,
+     * and the two dissolve. What is left of the streamed song is in libpulse
+     * already, so nothing is asked of Soloist: it goes on to the file's song by
+     * itself as this one ends, heard by nobody, and is stopped there. Left to
+     * that moment, which it says only as it comes, the file came in over the
+     * last half second.
+     */
+    private fun leadInto(uri: String, ms: Long) {
+        val voice = voice ?: return
+        android.util.Log.i("SoloistPlayer", "crossfade into a file: $uri over the last $ms ms")
+        lead = uri
+        leadUntil = android.os.SystemClock.elapsedRealtime() + ms
+        startedFile = uri
+        tail?.cancel()
+        fileOutput?.riseOver(ms)
+        voice.load(uri, true, 0L, state.contextUri)
+        output.fadeOutThen(ms) {}
+    }
+
+    /** The dissolve called off: paused, sought or skipped in the middle of it, or another song came. */
+    private fun dropLead() {
+        // The other way round: the file's end still under the streamed song.
+        if (tail?.isActive == true && voice?.uri == null) {
+            tail?.cancel()
+            fileOutput?.fadeOutThen(SHORT_FADE_MS) { main.post { if (voice?.uri == null) voice?.stop() } }
+        }
+        lead ?: return
+        android.util.Log.i("SoloistPlayer", "crossfade into a file called off")
+        lead = null
+        leadUntil = 0
+        startedFile = null
+        voice?.stop()
+        noFileQuality()
+        output.finishTrackChange()
+    }
+
+    /** Soloist hushed and waiting, now. */
+    private fun holdSoloist() {
+        overlap?.cancel()
+        overlap = null
+        SoloistAudio.hush(true)
+        SoloistAudio.pauseAskedAt = android.os.SystemClock.elapsedRealtime()
+        SoloistEngine.pause()
+    }
+
+    /** Soloist's word on the song, once its music is what is heard. */
+    private fun turned() {
+        if (fromFile == null || local != null || frozen != null || !state.active) return
+        val uri = state.uri ?: return
+        turns = turns.copy(repeatOne = state.repeat == "track")
+        turn(Turns.Event.Soloist(uri, changes.of(uri, state.trackSerial), state.playing))
+        if (turns.file) wantPlay = turns.want
+    }
+
+    private fun turn(event: Turns.Event) {
+        fromFile ?: return
+        if (local != null) return earlyWord(event)
+        if (lead != null) {
+            when (event) {
+                is Turns.Event.Soloist -> when {
+                    event.uri == lead && event.serial != turns.serial -> Unit
+                    event.serial != turns.serial || !event.playing -> dropLead()
+                }
+                // The file's own word, Soloist not there yet.
+                is Turns.Event.FileFailed -> if (!turns.file) return dropLead()
+                is Turns.Event.FileEnded -> if (!turns.file) return
+                else -> dropLead()
+            }
+        }
+        behind?.let { was ->
+            val on = when {
+                event is Turns.Event.FileEnded && event.uri == turns.uri && !turns.repeatOne -> 1
+                event is Turns.Event.FileFailed && event.uri == turns.uri -> 1
+                else -> 0
+            }
+            if (on > 0) return goOnWithout(was, was.previous.size + on)
+        }
+        val was = turns
+        val step = Turns.step(turns, event, ::hasFile)
+        turns = step.state
+        if (was.file != turns.file || was.serial != turns.serial) {
+            android.util.Log.i("SoloistPlayer", "turn: ${turns.uri} ${if (turns.file) "from its file" else "streamed"}, ${step.commands}")
+        }
+        if (dev.lelonio.square.BuildConfig.GLASS_FLAGS && was.serial != turns.serial) noteTraffic()
+        step.commands.forEach(::obey)
+        if (turns.file) lead = null
+        if (turns.file) wantPlay = turns.want
+        invalidateState()
+    }
+
+    private var received = 0L
+    private var receivedFor: String? = null
+
+    /** Dev builds: what the app, Soloist with it, took from the network during each song. */
+    private fun noteTraffic() {
+        val now = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
+        receivedFor?.let { android.util.Log.i("SoloistPlayer", "traffic: ${(now - received) / 1024} KB during $it") }
+        received = now
+        receivedFor = "${turns.uri} ${if (turns.file) "(file)" else "(streamed)"}"
+    }
+
+    private fun obey(command: Turns.Command) {
+        val voice = voice ?: return
+        when (command) {
+            Turns.Command.SoloistPlay -> SoloistEngine.resume()
+            // It waits once the end of its last song has gone out.
+            Turns.Command.SoloistPause -> if (overlap == null) {
+                SoloistAudio.pauseAskedAt = android.os.SystemClock.elapsedRealtime()
+                SoloistEngine.pause()
+            }
+            Turns.Command.SoloistNext -> SoloistEngine.next()
+            Turns.Command.SoloistPrevious -> SoloistEngine.previous()
+            is Turns.Command.SoloistSeek -> SoloistEngine.seek(command.positionMs)
+            is Turns.Command.SoloistHeard -> {
+                val over = overlapMs
+                overlapMs = 0
+                overlap?.cancel()
+                overlap = null
+                val leading = leadUntil - android.os.SystemClock.elapsedRealtime()
+                if (!command.heard && lead != null && leading > 0) {
+                    // Fading under the file already; see leadInto.
+                    overlap = scope.launch {
+                        kotlinx.coroutines.delay(leading)
+                        holdSoloist()
+                    }
+                } else if (!command.heard && over >= OVERLAP_MIN_MS && turns.want) {
+                    fadeOutUnderFile(over)
+                } else if (!command.heard && turns.want && !SoloistAudio.hushed && skipFade() > 0) {
+                    // Skipped by hand into a file: the streamed song goes as it
+                    // does into another, and was cut off.
+                    fadeOutUnderFile(minOf(skipFade(), FILE_SKIP_FADE_MS))
+                } else {
+                    SoloistAudio.hush(!command.heard)
+                }
+                if (command.heard) noFileQuality()
+            }
+            is Turns.Command.FileLoad -> {
+                tail?.cancel()
+                val started = startedFile
+                startedFile = null
+                if (started == command.uri && voice.uri == command.uri) {
+                    fileStart = null
+                    return
+                }
+                val start = fileStart?.takeIf { it.first == command.uri }?.second
+                    // Taken up from another device, in the middle of it.
+                    ?: state.anchor?.positionMs?.takeIf { state.anchorUri == command.uri && it > FILE_FROM_START_MS }
+                    ?: 0L
+                fileStart = null
+                voice.load(command.uri, command.play, start, state.contextUri)
+            }
+            Turns.Command.FilePlay -> voice.play()
+            Turns.Command.FilePause -> {
+                if (overlap != null) holdSoloist()
+                voice.pause()
+            }
+            Turns.Command.FileStop -> endFile()
+            is Turns.Command.FileSeek -> voice.seek(command.positionMs)
+        }
+    }
+
+    /**
+     * The file let go of. Its end goes on until Soloist's next song is heard,
+     * which takes a second or so to start, and then fades under it: stopped at
+     * once, that second was a silence. With no fade asked for between songs
+     * skipped by hand, a skip is a cut, as on Soloist.
+     */
+    private fun endFile() {
+        val voice = voice ?: return
+        if (voice.uri == null) return
+        val skip = skipFade()
+        val ended = !voice.playing
+        val fade = if (ended) crossfadeMs() else skip
+        val out = fileOutput
+        if (fade <= 0 || out == null || !turns.want) {
+            voice.stop()
+            return
+        }
+        voice.leave()
+        // A song that ended by itself dissolves into the next: that one comes
+        // up as this one goes.
+        if (ended) output.riseOver(fade)
+        val before = SoloistAudio.sounding.value
+        tail?.cancel()
+        tail = scope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(FILE_TAIL_MS) { SoloistAudio.sounding.first { it != before } }
+            out.fadeOutThen(fade) { main.post { if (voice.uri == null) voice.stop() } }
+            // Going for as long as the fade is: what [dropLead] asks of it.
+            kotlinx.coroutines.delay(fade)
+        }
+    }
+
+    /** What the file's voice says, on its output and on the badge. */
+    private fun fileHeard() {
+        val voice = voice ?: return
+        if (voice.sounding != filePlaying) {
+            filePlaying = voice.sounding
+            fileOutput?.setPlaybackActive(filePlaying)
+        }
+        if (!voice.playing) return
+        if (fileOutput?.isDiscarding() == true) fileOutput.finishTrackChange()
+        if (voice.uri != qualityOf) sayFileQuality()
+    }
+
+    /** The song whose file's quality is on the badge. */
+    private var qualityOf: String? = null
+
+    private fun sayFileQuality() {
+        qualityOf = voice?.uri
+        dev.lelonio.square.playback.StreamQuality.librespot(
+            dev.lelonio.square.nativecore.NativeBridge.playingKbps,
+            true,
+            dev.lelonio.square.nativecore.NativeBridge.playingCodec,
+        )
+        dev.lelonio.square.playback.StreamQuality.setFile(true)
+    }
+
+    private fun noFileQuality() {
+        qualityOf = null
+        dev.lelonio.square.playback.StreamQuality.setFile(false)
+    }
+
+    private var filePlaying = false
+
+    /** Everything about files forgotten: another list, another device, another player. */
+    private fun dropFile() {
+        if (fromFile == null) return
+        lead = null
+        leadUntil = 0
+        tail?.cancel()
+        overlap?.cancel()
+        overlap = null
+        overlapMs = 0
+        behind = null
+        if (voice?.uri != null) voice.stop()
+        filePlaying = false
+        startedFile = null
+        noFileQuality()
+        turns = Turns.State(want = wantPlay)
+        SoloistAudio.hush(false)
     }
 
     // ------------------------------------------------------------- following
@@ -348,9 +828,14 @@ class SoloistPlayer(
             // A flush after the hold began: what was still to be heard went
             // with it, and the new song is what goes out now.
             val flushed = SoloistAudio.flushedAt >= heldSince
-            if (!flushed && SoloistAudio.audiblePlayedMs() < heardAtAudio && frozen != null) {
+            // A song played from its file comes in over the end of this one.
+            val lead = heldSong?.let(::fileLeadMs) ?: 0
+            if (!flushed && SoloistAudio.audiblePlayedMs() < heardAtAudio - lead && frozen != null) {
                 main.postDelayed(this, 20)
                 return
+            }
+            overlapMs = if (flushed || lead == 0L) 0 else {
+                ((heardAtAudio - SoloistAudio.audiblePlayedMs()) / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong().coerceAtLeast(0)
             }
             android.util.Log.i(
                 "SoloistPlayer",
@@ -421,9 +906,12 @@ class SoloistPlayer(
     }
 
     private fun follow(next: SoloistEngine.State) {
+        next.uri?.let { lastNamed = it }
+        if (lostBehindFile(next)) return
         val was = state
         if (was.playing && !next.playing && next.status != "buffering") SoloistAudio.corkWasPause()
-        holdUntilHeard(was, next)
+        // Behind a file there is no music of Soloist's to wait out.
+        if (!inFile) holdUntilHeard(was, next)
         state = next
         // Smart shuffle turned on from elsewhere (Spotify's app, or kept by
         // Soloist from before): wanted from here on, across contexts.
@@ -438,7 +926,13 @@ class SoloistPlayer(
         // play went out, is not, and taking it for ours dropped the queue for
         // one that then went empty while the new one loaded.
         val playingOurs = sentUri != null &&
-            (next.uri == sentUri || (next.trackSerial != sentSerial && next.uri != null && next.contextUri == sentContext))
+            // Another song under the same name only once the play has got
+            // there: Soloist started again meanwhile says the song it had.
+            // And never at first the song it had: back on the network it says
+            // that one again before the one asked for, and it was loaded over
+            // the file playing, which then began again.
+            (next.uri == sentUri || (delivered && next.trackSerial != sentSerial && next.uri != null && next.contextUri == sentContext &&
+                (next.uri != sentOver || System.currentTimeMillis() - deliveredAt > OLD_SONG_MS)))
         val playingTheirs = sentUri == null && next.status == "playing"
         if (local != null && next.active && next.song != null && (playingOurs || playingTheirs)) {
             // Soloist plays it now: its queue is the one to show.
@@ -468,6 +962,7 @@ class SoloistPlayer(
             resync = true
         }
         release(next, was)
+        if (next.active) chosenHere = false
         if (was.active != next.active) thread { runCatching { dev.lelonio.square.data.RemoteConnect.refresh() } }
         // Soloist mixes a mixed playlist played as itself: the player wears
         // the mix's look while it does (see Mixes.playing).
@@ -483,6 +978,7 @@ class SoloistPlayer(
         }
         main.removeCallbacks(recheck)
         if (awaitingSong()) main.postDelayed(recheck, AWAIT_RECHECK_MS)
+        turned()
         describeUnknown()
         scheduleCrossfade()
         invalidateState()
@@ -538,12 +1034,16 @@ class SoloistPlayer(
     /** Soloist's queue as it was, made the queue waiting to be sent. */
     private fun keepAsLocal(from: SoloistEngine.State) {
         val song = from.song ?: return
+        // Read before the list is this player's own, or it is not a file's.
+        val at = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
+        behind = null
         val items = from.previous.reversed().map { item(it.song, it.source, from.contextUri) } +
             item(song, "context", from.contextUri) +
             from.upcoming.map { item(it.song, it.source, from.contextUri) }
         local = items
         localIndex = from.previous.size
-        localPosition = from.anchor?.now() ?: 0
+        localPosition = at
+        dropFile()
         sentUri = null
         clearSkip()
     }
@@ -553,7 +1053,15 @@ class SoloistPlayer(
     private fun showing(): List<MediaItem> = local ?: skipping?.items ?: soloistItems()
 
     private fun remember(items: List<MediaItem>) {
-        items.forEach { if (!it.mediaMetadata.title.isNullOrEmpty()) known[it.mediaId] = it.mediaMetadata }
+        items.forEach {
+            val metadata = it.mediaMetadata
+            if (metadata.title.isNullOrEmpty()) return@forEach
+            // Not for one that says less: a queued song comes back from
+            // Soloist without its length, and kept over the whole of it, the
+            // song was then shown with no length and no time.
+            if ((metadata.durationMs ?: 0) <= 0 && (known[it.mediaId]?.durationMs ?: 0) > 0) return@forEach
+            known[it.mediaId] = metadata
+        }
         // The name of where they came from, for the player's title: kept by
         // song and by context, since what Soloist reports carries neither.
         items.forEach { item ->
@@ -628,7 +1136,7 @@ class SoloistPlayer(
     }
 
     /** The state the player shows: Soloist's, or the one before a dissolve still heard. */
-    private fun shown(): SoloistEngine.State = frozen ?: state
+    private fun shown(): SoloistEngine.State = frozen ?: behind ?: state
 
     private fun soloistItems(): List<MediaItem> {
         val state = shown()
@@ -648,8 +1156,10 @@ class SoloistPlayer(
      * pause stays where it is).
      */
     private fun currentPosition(): Long {
+        if (early) return voice?.position() ?: localPosition
         if (local != null) return localPosition
         if (skipping != null) return 0L
+        if (inFile) return voice?.position() ?: 0
         heldPosition?.let { return it.now() }
         val state = shown()
         val anchor = state.anchor ?: return 0
@@ -669,6 +1179,7 @@ class SoloistPlayer(
         main.removeCallbacks(thaw)
         if (frozen == null) return
         frozen = null
+        turned()
         invalidateState()
     }
 
@@ -688,7 +1199,17 @@ class SoloistPlayer(
     }
 
     /** The other device, while it is the one playing and Soloist is not. */
-    private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active }
+    private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active && !chosenHere }
+
+    /**
+     * A list was chosen to play on this phone while another device is the
+     * account's player: from the play that follows it, this phone's. Taken for
+     * the other device's, that play started its music again instead.
+     */
+    private var chosenHere = false
+
+    /** When a list was last given to this player (elapsed realtime). */
+    private var givenAt = 0L
 
     private fun toRemote(what: String, command: (String) -> Unit): Boolean {
         val target = mirrored() ?: return false
@@ -708,7 +1229,7 @@ class SoloistPlayer(
                     .setMediaMetadata(
                         MediaMetadata.Builder()
                             .setTitle(title)
-                            .setArtist(artist)
+                            .setArtist(dev.lelonio.square.data.ImportedFiles.artistOf(uri, artist))
                             .setAlbumTitle(album)
                             .setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse))
                             .setIsBrowsable(false)
@@ -818,10 +1339,12 @@ class SoloistPlayer(
             lastItems = items
             lastIndex = index
         }
-        val waiting = awaitingSong()
+        val waiting = !inFile && !early && awaitingSong()
         val buffering = when {
+            early -> wantPlay && voice?.playing != true
             local != null -> sentUri != null
             skipping != null -> wantPlay
+            inFile -> turns.want && voice?.playing != true
             else -> state.status == "buffering" || (wantPlay && waiting)
         }
         val position = currentPosition()
@@ -871,9 +1394,9 @@ class SoloistPlayer(
             builder.setPositionDiscontinuity(Player.DISCONTINUITY_REASON_INTERNAL, position)
             resync = false
         }
+        builder.setShuffleModeEnabled(shuffleShown())
         if (local == null) {
-            builder.setShuffleModeEnabled(shuffleShown())
-                .setRepeatMode(
+            builder.setRepeatMode(
                     when (state.repeat) {
                         "track" -> Player.REPEAT_MODE_ONE
                         "context" -> Player.REPEAT_MODE_ALL
@@ -918,6 +1441,7 @@ class SoloistPlayer(
         val current = items[index]
         val contextUri = current.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI)
             ?.takeIf { it.startsWith("spotify:") && it != SoloistEngine.LIST_CONTEXT }
+        val shuffled = SoloistEngine.shuffleWanted(context)
         // Smart shuffle kept on from one list to the next, as in Spotify's
         // app: a playlist of the listener's goes as itself (smart shuffle is
         // Spotify's for a context it knows), whatever order the page showed.
@@ -946,7 +1470,24 @@ class SoloistPlayer(
             (asContext || items.all { it.mediaMetadata.extras?.getString(EXTRA_CONTEXT_URI) == uri }) && !keepSmart
         }?.let(ContextSort::of)
         val position = localPosition
-        val paused = !wantPlay
+        // A song played from its file is sent to wait: Soloist plays none of
+        // it, and the file starts where the play asked.
+        val file = hasFile(current.mediaId)
+        val paused = !wantPlay || file
+        turns = Turns.State(want = wantPlay, broken = refusedFile)
+        if (!file && voice?.uri != null) {
+            endFile()
+            noFileQuality()
+            SoloistAudio.hush(false)
+        }
+        fileStart = if (file) current.mediaId to position else null
+        val own = SoloistEngine.state.value
+        // Whatever the song itself is from: one queued by hand is from no
+        // context, and asked for by the playlist's name was not found in it.
+        val goOn = goingOn && position < SONG_START_MS && own.active && own.shuffle == shuffled &&
+            (own.uri == current.mediaId || own.upcoming.any { it.song.uri == current.mediaId })
+        if (goingOn && !goOn) SoloistEngine.dropHandQueueSoon()
+        goingOn = false
         // The same play again a moment later (the queue set and then play
         // pressed, both asking) is the one already on its way.
         val now = System.currentTimeMillis()
@@ -964,8 +1505,12 @@ class SoloistPlayer(
         val djQueue = contextUri == dev.lelonio.square.data.Catalog.DJ_URI
         val dj = djQueue && index == 0 && localPosition == 0L
         sentUri = current.mediaId
+        if (file) startFile(current.mediaId, position, contextUri)
+        delivered = false
+        sentOver = lastNamed.takeIf { it != current.mediaId }
         SoloistEngine.listSource = contextUri
         sentContext = when {
+            goOn -> own.contextUri
             (asContext && !djQueue) || dj -> contextUri
             sorting != null -> contextUri
             // Anything else goes as the song on its own, the rest queued
@@ -987,17 +1532,31 @@ class SoloistPlayer(
         lastSendAt = now + gather
         sendJob = scope.launch(Dispatchers.IO) {
             if (gather > 0) kotlinx.coroutines.delay(gather)
-            if (dj) {
+            val arrived = { ok: Boolean ->
+                if (ok) main.post {
+                    if (sentUri == current.mediaId) {
+                        delivered = true
+                        deliveredAt = System.currentTimeMillis()
+                        follow(SoloistEngine.state.value)
+                        main.postDelayed({
+                            if (sentUri == current.mediaId && delivered) follow(SoloistEngine.state.value)
+                        }, OLD_SONG_MS + 100)
+                    }
+                }
+                ok
+            }
+            if (goOn && SoloistEngine.goOnAt(current.mediaId, paused)) {
+                android.util.Log.i("SoloistPlayer", "Soloist's own queue goes on at ${current.mediaId}")
+            } else if (dj) {
                 SoloistEngine.playDj(paused)
             } else if (asContext && keepSmart && !djQueue) {
-                // Smart shuffle: the context with its songs, mixed up, as the
-                // context's pages; see mixedUp.
-                val from = (index - CONTEXT_PAGE / 2).coerceAtLeast(0)
-                val ordered = items.subList(from, minOf(items.size, from + CONTEXT_PAGE)).map { it.mediaId }
-                val page = mixedUp(ordered, current.mediaId)
-                val at = page.indexOf(current.mediaId).coerceAtLeast(0)
-                val sent = SoloistEngine.playContext(contextUri!!, page, at, position, paused)
-                if (sent && paused) seekWhilePaused(position)
+                // Smart shuffle: the context as Spotify's app sends it, and
+                // then its mode. Not with this list as the context's pages: a
+                // queue put back is only the part of it Soloist had said, at
+                // times two or three songs, and the context was then those,
+                // over and over.
+                val sent = arrived(SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused))
+                if (sent && paused && !file) seekWhilePaused(position)
                 if (sent) {
                     // The play sets shuffle off; smart shuffle again once
                     // Soloist has the context open.
@@ -1027,17 +1586,25 @@ class SoloistPlayer(
                 if (!SoloistEngine.dropOwnLeftovers(null) && SoloistEngine.activate()) {
                     SoloistEngine.dropOwnLeftovers(null)
                 }
-                val sent = SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused, sorting)
-                if (sent && paused) seekWhilePaused(position)
+                val sent = arrived(SoloistEngine.playSpotifyContext(contextUri!!, current.mediaId, position, paused, sorting))
+                if (sent && paused && !file) seekWhilePaused(position)
             } else {
                 // A list of Square's own (picked from the queue, a search, a
                 // page sorted in a way Spotify has no name for). Soloist no
                 // longer takes one under a name of Square's, so the song goes
                 // on its own, as a song from search does in Spotify's app, and
                 // the rest of the list as its queue, ahead of the autoplay.
-                val rest = items.subList(index + 1, minOf(items.size, index + 1 + QUEUE_AFTER)).map { it.mediaId }
-                val sent = SoloistEngine.playTrack(current.mediaId, position, paused)
-                if (sent && paused) seekWhilePaused(position)
+                //
+                // Shuffled, any of the list may follow, not only what comes
+                // after the song: started on its last ones, the list was two
+                // or three songs long.
+                val rest = if (shuffled) {
+                    items.filterIndexed { i, _ -> i != index }.shuffled().take(QUEUE_AFTER).map { it.mediaId }
+                } else {
+                    items.subList(index + 1, minOf(items.size, index + 1 + QUEUE_AFTER)).map { it.mediaId }
+                }
+                val sent = arrived(SoloistEngine.playTrack(current.mediaId, position, paused))
+                if (sent && paused && !file) seekWhilePaused(position)
                 if (sent) SoloistEngine.queueAfter(current.mediaId, rest)
             }
         }
@@ -1115,8 +1682,27 @@ class SoloistPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (!playWhenReady) dropLead()
+        if (inFile && mirrored() == null) {
+            if (playWhenReady) focus.requestFocus() else focus.abandonFocus()
+            stoppedForOther = false
+            turn(if (playWhenReady) Turns.Event.Play else Turns.Event.Pause)
+            return done()
+        }
+        // The list is on its way to Soloist, paused: the file is all there is
+        // to play or pause.
+        if (early && sentUri != null && mirrored() == null) {
+            if (playWhenReady) focus.requestFocus() else focus.abandonFocus()
+            stoppedForOther = false
+            wantPlay = playWhenReady
+            turns = turns.copy(want = playWhenReady)
+            if (playWhenReady) voice?.play() else voice?.pause()
+            invalidateState()
+            return done()
+        }
         var backTo: Long? = null
         if (playWhenReady) stoppedAt = 0L
+        if (playWhenReady && local != null && android.os.SystemClock.elapsedRealtime() - givenAt < GIVEN_TO_PLAY_MS) chosenHere = true
         // The other device's play and pause, while it is the one playing.
         if (toRemote(if (playWhenReady) "play" else "pause") { id ->
                 if (playWhenReady) dev.lelonio.square.data.RemoteConnect.play(id)
@@ -1190,6 +1776,28 @@ class SoloistPlayer(
             return done()
         }
         val target = positionMs.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
+        dropLead()
+        if (inFile && skipping == null && index == currentIndex()) {
+            turn(Turns.Event.Seek(target))
+            return done()
+        }
+        if (early && index == localIndex) {
+            localPosition = target
+            voice?.seek(target)
+            invalidateState()
+            return done()
+        }
+        if (inFile) behind?.let { was ->
+            goOnWithout(was, index)
+            return done()
+        }
+        // Another song, from one played from its file: the skip below is
+        // Soloist's, which starts it by itself, and the file makes way.
+        if (inFile) {
+            endFile()
+            turns = turns.copy(want = true, moving = true)
+            wantPlay = true
+        }
         var mediaItemIndex = index
         frozen?.let { before ->
             // The list on screen is the one from before the dissolve: the
@@ -1323,9 +1931,54 @@ class SoloistPlayer(
      */
     val showsOwnQueue: Boolean get() = local != null || sentUri != null
 
-    /** The list to hand to another player at [uri], and where in it [uri] is. */
+    /**
+     * The next list given is Soloist's own queue coming back from a song
+     * librespot played in the middle of it: Soloist goes on in it, at the song
+     * given. Played anew, a shuffled playlist was shuffled again, by Soloist
+     * always the same way: the same songs came next, the downloaded one among
+     * them, and the two or three went round without end.
+     */
+    var goingOn = false
+
+    /** Whether the queue is shuffled, for the player it is handed to. */
+    val shuffled: Boolean get() = shuffleShown()
+
+    /** The songs of the list in its own order, whatever order they play in; see [handOverList]. */
+    val ownOrder: List<String> get() = fullList.map { it.mediaId }
+
+    /** The list's own order, for one that came over from librespot shuffled. */
+    fun takeOwnOrder(uris: List<String>) {
+        val byUri = fullList.groupBy { it.mediaId }.mapValues { it.value.toMutableList() }
+        val ordered = uris.mapNotNull { byUri[it]?.removeFirstOrNull() }
+        fullList = ordered + byUri.values.flatten()
+    }
+
+    /**
+     * The list to hand to another player at [uri], and where in it [uri] is.
+     *
+     * Shuffled, in the order Soloist plays it: what played, what plays, what
+     * it said comes next, and the rest of the list, mixed up, after that.
+     * Handed over in the list's own order, the shuffle ended at the first
+     * song played from a download.
+     */
     fun handOverList(uri: String): Pair<List<MediaItem>, Int>? {
         val list = fullList
+        val now = SoloistEngine.state.value
+        if (shuffleShown() && now.song != null) {
+            val known = list.filter { (it.mediaMetadata.durationMs ?: 0) > 0 }.associateBy { it.mediaId }
+            fun of(entry: SoloistEngine.QueueEntry) = known[entry.song.uri] ?: item(entry.song, entry.source, now.contextUri)
+            val said = now.previous.reversed().map(::of) +
+                (known[now.song.uri] ?: item(now.song, "context", now.contextUri)) +
+                now.upcoming.map(::of)
+            // From where Soloist is, on: skipped to, the song is still one of
+            // those to come when it is handed over.
+            val from = now.previous.size
+            val at = (from until said.size).firstOrNull { said[it].mediaId == uri }
+            if (at != null) {
+                val heard = said.mapTo(HashSet()) { it.mediaId }
+                return (said + list.filter { it.mediaId !in heard }.shuffled()) to at
+            }
+        }
         val at = list.indexOfFirst { it.mediaId == uri }
         return if (at >= 0) list to at else null
     }
@@ -1339,7 +1992,12 @@ class SoloistPlayer(
     }
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        dropLead()
         remember(mediaItems)
+        givenAt = android.os.SystemClock.elapsedRealtime()
+        chosenHere = false
+        if (voice?.uri != null) dropFile()
+        refusedFile = null
         fullList = mediaItems
         // The song before is gone from the screen at once: nothing held of
         // it (a place, the old song kept through its dissolve, a skip) runs
@@ -1366,6 +2024,7 @@ class SoloistPlayer(
     }
 
     override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> {
+        remember(mediaItems)
         val waiting = local
         if (waiting != null && sentUri == null) {
             // Not sent yet: they wait in the list, after the song and before
@@ -1517,8 +2176,9 @@ class SoloistPlayer(
             state.contextUri?.startsWith("spotify:track:") == true
         val source = (if (ownList) SoloistEngine.listSource else state.contextUri)
             ?.takeIf { smartable(it) && smartRefusedFor != it }
-        val wantSmart = state.shuffle && !state.smartShuffle && source != null && local == null
-        val shuffle = !state.shuffle || wantSmart
+        val on = shuffleShown()
+        val wantSmart = on && !state.smartShuffle && source != null && local == null
+        val shuffle = !on || wantSmart
         android.util.Log.i("SoloistPlayer", "shuffle ${if (wantSmart) "smart on $source" else if (shuffle) "on" else "off"}")
         askedShuffle = (shuffle to wantSmart) to System.currentTimeMillis()
         invalidateState()
@@ -1612,7 +2272,7 @@ class SoloistPlayer(
         return mode
     }
 
-    private fun shuffleShown() = askedMode()?.first ?: state.shuffle
+    private fun shuffleShown() = askedMode()?.first ?: if (local != null) SoloistEngine.shuffleWanted(context) else state.shuffle
     private fun smartShown() = askedMode()?.second ?: state.smartShuffle
 
     /**
@@ -1686,6 +2346,8 @@ class SoloistPlayer(
 
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         SoloistEngine.setShuffle(shuffleModeEnabled)
+        if (!shuffleModeEnabled) SoloistEngine.smartWanted = false
+        invalidateState()
         // Spotify's shuffle leaves the queue alone, and a list of Square's
         // own is in the queue; see SoloistEngine.reorderOwnList.
         SoloistEngine.reorderOwnList(shuffleModeEnabled)
@@ -1715,7 +2377,9 @@ class SoloistPlayer(
     }
 
     override fun handleStop(): ListenableFuture<*> {
+        dropLead()
         focus.abandonFocus()
+        dropFile()
         wantPlay = false
         stoppedForOther = true
         // A play still being asked again gives up: it is retried for several
@@ -1768,6 +2432,8 @@ class SoloistPlayer(
     override fun handleRelease(): ListenableFuture<*> {
         // As in handleStop: no play of this player's may land after it.
         SoloistEngine.supersedePlays()
+        dropFile()
+        if (FileVoice.current === voice) FileVoice.current = null
         focus.release()
         output.duck(1f)
         dev.lelonio.square.playback.Mixes.soloistMixing(false)
@@ -1809,7 +2475,9 @@ class SoloistPlayer(
      * mid-note.
      */
     private fun afterFadeOut(action: () -> Unit) {
-        if (!wantPlay) return action()
+        // Nothing of Soloist's to fade while it waits behind a file, and what
+        // it holds of that song is not to be laid under the next one.
+        if (!wantPlay || inFile) return action()
         val skip = (context.applicationContext as? dev.lelonio.square.SquareApplication)?.preferences?.skipFadeMs() ?: 0
         if (skip > 0) {
             raiseSkipFlag(skip.toLong())
@@ -1870,6 +2538,7 @@ class SoloistPlayer(
     private val crossfade = object : Runnable {
         override fun run() {
             main.postDelayed(this, CROSSFADE_WATCH_MS)
+            if (inFile) return
             val cross = crossfadeMs()
             val anchor = state.anchor ?: return
             if (cross <= 0 || !state.playing || state.durationMs <= 0) return
@@ -1989,6 +2658,9 @@ class SoloistPlayer(
                 android.util.Log.i("SoloistPlayer", "crossfade missed: $left ms left (last look $lastLeft), Soloist has the next song already (libpulse ahead $ahead ms)")
                 return
             }
+            state.upcoming.firstOrNull()?.song?.uri?.takeIf(::hasFile)?.let { nextUri ->
+                return leadInto(nextUri, (minOf(left, cross) / speed).toLong())
+            }
             // The next song played from a download: librespot's, handed the
             // list here, at the same well-timed point, rather than Soloist
             // skipping into it and streaming it. The engine change planned
@@ -2062,10 +2734,10 @@ class SoloistPlayer(
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(song.name)
-                    .setArtist(song.artists.joinToString(", ") { it.first })
+                    .setArtist(dev.lelonio.square.data.ImportedFiles.artistOf(song.uri, song.artists.joinToString(", ") { it.first }))
                     .setAlbumTitle(song.album.takeIf { it.isNotEmpty() })
-                    .setDurationMs(song.durationMs.takeIf { it > 0 })
-                    .setArtworkUri(song.coverUrl?.let(android.net.Uri::parse))
+                    .setDurationMs(song.durationMs.takeIf { it > 0 } ?: known[song.uri]?.durationMs)
+                    .setArtworkUri(song.coverUrl?.let(android.net.Uri::parse) ?: known[song.uri]?.artworkUri)
                     .setExtras(
                         Bundle().apply {
                             if (fromContext) putString(EXTRA_CONTEXT_URI, contextUri)
@@ -2132,8 +2804,29 @@ class SoloistPlayer(
     }
 
     companion object {
+        /**
+         * What is known of songs Soloist names without describing (the songs of
+         * a list sent from here come back as bare URIs): the items this app
+         * sent, and catalogue reads for the rest. Not the player's own: each song from a download is a
+         * new player afterwards, and what was known of a queued song went with
+         * the old one.
+         */
+        private val known = object : LinkedHashMap<String, MediaMetadata>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, MediaMetadata>?) = size > 3_000
+        }
+
         /** Soloist players built so far; see [generation]. */
         private var built = 0
+        /**
+         * The song Soloist last named. Of all players: back on the network a
+         * new one takes over from librespot, and the song Soloist names again
+         * is the one it told the player before.
+         */
+        @Volatile
+        private var lastNamed: String? = null
+
+        /** How long after a play Soloist may still name the song it had. */
+        private const val OLD_SONG_MS = 3_000L
         /** How far the music steps back under a voice note or a prompt. */
         private const val DUCK_FACTOR = 0.3f
 
@@ -2153,9 +2846,25 @@ class SoloistPlayer(
 
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
-        /** Songs of a context sent as its pages for smart shuffle to mix up. */
-        private const val CONTEXT_PAGE = 1000
         private const val HOLD_MS = 4000L
+
+        /** Below this, where Soloist is in a song played from its file is its start. */
+        private const val FILE_FROM_START_MS = 3_000L
+
+        /** A streamed song skipped into a file fades in no more than this: Soloist drops it then. */
+        private const val FILE_SKIP_FADE_MS = 500L
+
+        /** How often Soloist, back from having no network, is asked to be the account's player. */
+        private const val ACTIVATE_EVERY_MS = 6_000L
+
+        /** Less left of a streamed song than this is no dissolve into a file. */
+        private const val OVERLAP_MIN_MS = 300L
+
+        /** How long a file's end goes on for want of Soloist's next song. */
+        private const val FILE_TAIL_MS = 6_000L
+
+        /** A play this soon after a list was given is that list's; see [chosenHere]. */
+        private const val GIVEN_TO_PLAY_MS = 3_000L
 
         /** Songs of Soloist's queue shown ahead. */
         private const val MAX_UPCOMING = 200

@@ -37,6 +37,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
         // Dev builds only: each composable's name in a system trace, while
         // one is being recorded (atrace -a dev.lelonio.square).
         if (BuildConfig.GLASS_FLAGS) traceCompositions()
+        openStoresAhead()
         // Dev builds only: the glass's switches from adb, e.g.
         //   adb shell am broadcast -a dev.lelonio.square.GLASS --ez frost false
         if (BuildConfig.GLASS_FLAGS) {
@@ -44,6 +45,45 @@ class SquareApplication : Application(), ImageLoaderFactory {
                 this,
                 object : android.content.BroadcastReceiver() {
                     override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                        // A Connect command sent to Soloist as it is, in base64;
+                        // or, with "locals", which songs of a context are files.
+                        intent.getStringExtra("connect")?.let { probe ->
+                            kotlin.concurrent.thread {
+                                val body = String(android.util.Base64.decode(probe, android.util.Base64.DEFAULT))
+                                val said = runCatching {
+                                    val device = dev.lelonio.square.playback.soloist.SoloistEngine.deviceId ?: error("no device")
+                                    dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body)
+                                }
+                                android.util.Log.i("SquareProbe", "$body: ${said.exceptionOrNull()?.message ?: "sent"}")
+                            }
+                        }
+                        // From the app's next start; see PlaybackService.oneQueue.
+                        if (intent.hasExtra("onequeue")) {
+                            getSharedPreferences("soloist", MODE_PRIVATE).edit()
+                                .putBoolean("one_queue", intent.getBooleanExtra("onequeue", true)).apply()
+                        }
+                        // Something of Spotify's read as it is, into the log.
+                        intent.getStringExtra("read")?.let { asked ->
+                            kotlin.concurrent.thread {
+                                val said = runCatching { dev.lelonio.square.nativecore.NativeBridge.probe(asked) }
+                                    .getOrElse { "failed: ${it.message}" }
+                                said.lines().flatMap { it.chunked(3_000) }.forEach { android.util.Log.i("SquareProbe", it) }
+                            }
+                        }
+                        intent.getStringExtra("locals")?.let { context ->
+                            kotlin.concurrent.thread {
+                                val uris = runCatching {
+                                    org.json.JSONArray(dev.lelonio.square.nativecore.NativeBridge.contextTracks(context))
+                                }.getOrNull() ?: return@thread
+                                for (i in 0 until uris.length()) {
+                                    val uri = uris.getString(i)
+                                    if (uri.startsWith("spotify:local")) {
+                                        android.util.Log.i("SquareProbe", "local $i $uri after ${uris.optString(i - 1)}")
+                                    }
+                                }
+                                android.util.Log.i("SquareProbe", "${uris.length()} songs")
+                            }
+                        }
                         if (intent.hasExtra("frost")) glass.setFrost(intent.getBooleanExtra("frost", true))
                         if (intent.hasExtra("lite")) {
                             dev.lelonio.square.ui.perf.FrameRate.liteEnabled = intent.getBooleanExtra("lite", false)
@@ -124,6 +164,7 @@ class SquareApplication : Application(), ImageLoaderFactory {
         // Where the extras live, and which tracks are worth keeping them for.
         // Attached here rather than in the service: Catalog reaches for it on
         // any thread and long before anything has started playing.
+        dev.lelonio.square.data.ImportedFiles.attach(this)
         dev.lelonio.square.download.DownloadExtras.attach(downloads.root, sharedHttpClient) {
             downloads.isDownloaded(it)
         }
@@ -193,6 +234,27 @@ class SquareApplication : Application(), ImageLoaderFactory {
         reportProfileStatus(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()),
         )
+    }
+
+    /**
+     * The stores the first screen waits for, opened while the process is
+     * still starting. The encrypted ones ask the phone's keystore for their
+     * key and the listening history is a file read whole: made on the main
+     * thread as the view model asks for them, they were most of the time it
+     * took, on the app's first frame. Asked for while still being opened,
+     * they are waited for, never opened twice.
+     *
+     * The encrypted ones one after another, on one thread: they share a key,
+     * made the first time any of them is opened. One that cannot be opened
+     * fails again where it is used, as before.
+     */
+    private fun openStoresAhead() {
+        kotlin.concurrent.thread(name = "stores") {
+            runCatching { tokenStore }
+            runCatching { webApi }
+            runCatching { youtubeAccount }
+        }
+        kotlin.concurrent.thread(name = "listening") { runCatching { listeningStore } }
     }
 
     val tokenStore: TokenStore by lazy { TokenStore(this) }
@@ -313,6 +375,11 @@ class SquareApplication : Application(), ImageLoaderFactory {
      * Shared [OkHttpClient] providing a common connection pool, DNS cache, and dispatcher
      * across Spotify API, DownloadExtras, and Coil image loading.
      */
+    /** For what the listener asked for and no screen should cut short: an upload. */
+    val applicationScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main,
+    )
+
     val sharedHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
@@ -328,6 +395,8 @@ class SquareApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .okHttpClient { sharedHttpClient }
+            // The app's own covers; see DrawnCover.
+            .components { add(dev.lelonio.square.ui.components.DrawnCover.Factory()) }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(memoryCachePercent)

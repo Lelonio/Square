@@ -7,29 +7,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import dev.lelonio.square.ui.theme.Ink
-import androidx.compose.animation.core.snap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import dev.lelonio.square.ui.pageOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
-import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.Color
-import com.adamglin.PhosphorIcons
-import com.adamglin.phosphoricons.Fill
-import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.ArrowCircleDown
-import com.adamglin.phosphoricons.regular.FolderSimple
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,15 +87,17 @@ fun Artwork(
     val density = LocalDensity.current
 
     val shown = remember(url) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    val kind = LocalCoverKind.current
+    // An artist's circle takes part in the profile picture's change; its colour is
+    // what the bridge to it is made of.
+    val tone = if (kind == "artist") dev.lelonio.square.ui.theme.rememberArtworkColor(url).value else null
     Box(
         // Where a page opened from this cover grows from; see PageMorph.
-        modifier.clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
+        Modifier.arrives(kind, tone).then(modifier).clip(shape).then(Modifier.pageOrigin(corner, url) { shown.value }),
         contentAlignment = Alignment.Center,
     ) {
-        if (url == DOWNLOADS_COVER) {
-            DownloadsCover()
-        } else if (url == dev.lelonio.square.data.LocalLibrary.COVER) {
-            LocalFilesCover()
+        if (url == DOWNLOADS_COVER || url == dev.lelonio.square.data.LocalLibrary.COVER) {
+            DrawnTile(url)
         } else if (url != null) {
             // Offline the url is not something that can be fetched over network,
             // so network cache is disabled but disk and memory cache remain enabled,
@@ -131,21 +133,17 @@ fun Artwork(
             var arrived by remember(source) { mutableStateOf(false) }
             var failed by remember(source) { mutableStateOf(false) }
             // Drawn at once when it came out of memory; faded up otherwise.
-            var instant by remember(source) { mutableStateOf(false) }
-            val appear by animateFloatAsState(
-                targetValue = if (arrived || crossfadeMs <= 0) 1f else 0f,
-                animationSpec = if (instant) snap() else tween(crossfadeMs),
-                label = "artwork",
-            )
+            // Read while drawing alone: the picture coming in composes
+            // nothing again, a dozen of them at a time while a list scrolls.
+            val appear = remember(source) { Animatable(if (crossfadeMs <= 0) 1f else 0f) }
+            val fading = rememberCoroutineScope()
 
             if (fallback && failed) {
                 GeneratedCover(title, corner)
             }
             // A quiet tile of the same shape while it loads, so a row has its
             // picture's place from the start rather than a hole that fills.
-            if (fallback && !arrived && !failed) {
-                Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.07f)))
-            }
+            val tile = if (fallback) Ink.copy(alpha = 0.07f) else Color.Transparent
 
             AsyncImage(
                 model = request,
@@ -154,7 +152,12 @@ fun Artwork(
                 onState = { state ->
                     when (state) {
                         is coil.compose.AsyncImagePainter.State.Success -> {
-                            instant = state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
+                            if (!arrived && crossfadeMs > 0) {
+                                val instant = state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
+                                fading.launch {
+                                    if (instant) appear.snapTo(1f) else appear.animateTo(1f, tween(crossfadeMs))
+                                }
+                            }
                             arrived = true
                             shown.value = state.result.drawable
                             failed = false
@@ -167,9 +170,10 @@ fun Artwork(
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawBehind { if (!arrived && !failed) drawRect(tile) }
                     .then(
                         if (crossfadeMs > 0) {
-                            Modifier.graphicsLayer { alpha = appear }
+                            Modifier.graphicsLayer { alpha = appear.value }
                         } else {
                             Modifier
                         }
@@ -193,35 +197,17 @@ fun Artwork(
  * soft off-centre highlight, and the initial set large and dimmed so it reads as
  * texture rather than as a label.
  */
-/**
- * The tile for the phone's own music.
- *
- * Drawn rather than shipped as a picture: this is the one shelf in the library
- * with no artwork behind it, and it is asked for at every size from a row's
- * thumbnail to the top of a page, where a bitmap would either be soft or be
- * three bitmaps. A folder because that is what it is.
- */
 /** How long a newly loaded picture takes to come up. */
 const val ARTWORK_APPEAR_MS = 220
 
+/** The tile of a shelf with no picture of its own, at whatever size it is asked for; see [DrawnCover]. */
 @Composable
-private fun LocalFilesCover() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(LocalFilesTile),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            PhosphorIcons.Regular.FolderSimple,
-            contentDescription = null,
-            tint = LocalFilesGlyph,
-            modifier = Modifier.fillMaxSize(0.44f),
-        )
+private fun DrawnTile(url: String) {
+    Canvas(Modifier.fillMaxSize()) {
+        drawIntoCanvas { DrawnCover.draw(url, it.nativeCanvas, size.minDimension) }
     }
 }
 
-/** The two colours of that tile, deep enough to sit in a grid of covers. */
 /**
  * What the image loader should actually be handed for a picture.
  *
@@ -369,33 +355,6 @@ const val SPOTIFY_SIZE_PREFIX_LEN = 16
 const val DOWNLOADS_COVER = "square:downloads-cover"
 
 @Composable
-private fun DownloadsCover() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(LocalFilesTile),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Drawn like the local files shelf beside it: the same tile, the same
-        // size, an outlined glyph rather than a filled disc. The two are the
-        // same kind of thing — music that is already on the phone — and they
-        // should read as a pair rather than as one shelf and one badge.
-        Icon(
-            PhosphorIcons.Regular.ArrowCircleDown,
-            contentDescription = null,
-            tint = DownloadsGlyph,
-            modifier = Modifier.fillMaxSize(0.44f),
-        )
-    }
-}
-
-private val LocalFilesTile = Color(0xFF20306E)
-private val LocalFilesGlyph = Color(0xFF2ECC57)
-
-/** The downloads shelf's own glyph colour; see [LocalFilesGlyph] beside it. */
-private val DownloadsGlyph = Color(0xFF35B7E8)
-
-@Composable
 private fun GeneratedCover(title: String, corner: Dp) {
     val seed = remember(title) { title.hashCode().absoluteValue }
     val initial = remember(title) {
@@ -464,3 +423,6 @@ private fun GeneratedCover(title: String, corner: Dp) {
  * this is used.
  */
 private fun sizeHint(corner: Dp): Dp = (corner * 2.6f).coerceIn(16.dp, 96.dp)
+
+/** What a cover counts as when its page is changed from; an artist's circle has its own. */
+val LocalCoverKind = androidx.compose.runtime.compositionLocalOf { "cover" }

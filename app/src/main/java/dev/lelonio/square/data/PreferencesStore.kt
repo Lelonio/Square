@@ -60,6 +60,16 @@ class PreferencesStore(context: Context) {
         prefs.edit().putBoolean("pages_from_cover", value).apply()
     }
 
+    private val _tabPieces = MutableStateFlow(prefs.getBoolean("tab_pieces", true))
+
+    /** Whether a tab's titles and covers glide in one by one; on from the start. */
+    val tabPieces = _tabPieces.asStateFlow()
+
+    fun setTabPieces(value: Boolean) {
+        _tabPieces.value = value
+        prefs.edit().putBoolean("tab_pieces", value).apply()
+    }
+
     private val _showConnectedDevice = MutableStateFlow(prefs.getBoolean("show_connected_device", true))
     val showConnectedDevice = _showConnectedDevice.asStateFlow()
 

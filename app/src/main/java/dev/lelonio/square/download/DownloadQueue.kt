@@ -657,10 +657,14 @@ class DownloadQueue(
             track.artist.orEmpty(),
             track.durationMs ?: 0L,
         )
-        runCatching { dev.lelonio.square.backend.lyrics.LyricsLibrary.lyrics(query) }
+        val network = dev.lelonio.square.playback.NetworkWatch.turns
+        runCatching { dev.lelonio.square.backend.lyrics.LyricsLibrary.forDownload(query) }
             .onSuccess { found ->
                 if (found == null) {
-                    DownloadExtras.note("lyrics", trackUri)
+                    // Only an answer is written down; see SpotifyLyrics.
+                    if (!dev.lelonio.square.playback.NetworkWatch.gone &&
+                        dev.lelonio.square.playback.NetworkWatch.turns == network
+                    ) DownloadExtras.note("lyrics", trackUri)
                 } else {
                     DownloadExtras.rememberLyrics(
                         trackUri,
@@ -677,16 +681,15 @@ class DownloadQueue(
         runCatching {
             val track = store.trackOf(trackUri)
 
-            // The words. Asking is the whole of the keeping: the chain the
-            // player reads writes every answer down for a track that is
-            // downloaded, and files a note when there are none. See
-            // SpotifyLyrics.
+            // The words, or a note that there are none; see SpotifyLyrics.
             if (!DownloadExtras.asked("lyrics", trackUri)) {
-                dev.lelonio.square.backend.lyrics.SpotifyLyrics.lyrics(
-                    uri = trackUri,
-                    title = track?.name.orEmpty(),
-                    artist = track?.artist.orEmpty(),
-                    durationMs = track?.durationMs ?: 0L,
+                dev.lelonio.square.backend.lyrics.SpotifyLyrics.keepForDownload(
+                    dev.lelonio.square.backend.lyrics.LyricsQuery(
+                        uri = trackUri,
+                        title = track?.name.orEmpty(),
+                        artist = track?.artist.orEmpty(),
+                        durationMs = track?.durationMs ?: 0L,
+                    ),
                 )
             }
 

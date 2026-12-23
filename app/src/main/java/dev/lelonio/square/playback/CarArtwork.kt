@@ -23,9 +23,14 @@ import java.util.concurrent.Executors
  *
  * Only what the session shares is rewritten (see [CarArtworkPlayer]). The
  * phone's own screens keep loading the web address as before, so they are no
- * slower for it. Each cover is fetched once, in the background, as soon as it
- * is handed out, and served from disk after that: by the time the car asks,
- * it is usually already here.
+ * slower for it. The playing song's cover is fetched ahead, in the background;
+ * any other when the car asks for it, and served from disk after that.
+ *
+ * Every cover handed out used to be fetched ahead, which is every song of the
+ * queue and all the library the session describes, car or no car: hundreds of
+ * downloads at every start, more than the folder keeps, so the same ones again
+ * at the next, and some forty seconds of a phone's processor just as the app
+ * opened.
  */
 object CarArtwork {
 
@@ -41,7 +46,7 @@ object CarArtwork {
     /** Keys being fetched now, so two asks for one cover fetch it once. */
     private val locks = ConcurrentHashMap<String, Any>()
 
-    private val fetcher = Executors.newFixedThreadPool(2) { r ->
+    private val fetcher = Executors.newSingleThreadExecutor { r ->
         Thread(r, "car-artwork").apply { isDaemon = true }
     }
 
@@ -70,10 +75,20 @@ object CarArtwork {
             .build()
         webs[key] = web
         cars[web] = car
-        // Fetched now, so the car is answered from disk when it asks.
-        fetcher.execute { runCatching { fileFor(key) } }
         return car
     }
+
+    /** Fetches [web], the playing song's cover, so the car is answered from disk when it asks. */
+    fun ahead(web: Uri?) {
+        val text = web?.toString() ?: return
+        if (text == lastAhead || (web.scheme != "http" && web.scheme != "https")) return
+        lastAhead = text
+        toCar(web)
+        fetcher.execute { runCatching { fileFor(keyOf(text)) } }
+    }
+
+    @Volatile
+    private var lastAhead: String? = null
 
     /** The web address a car address stands for; anything else as it is. */
     fun toWeb(uri: Uri?): Uri? {
@@ -122,6 +137,11 @@ object CarArtwork {
                 ?: return null
             if (!note.exists()) runCatching { note.writeText(web) }
 
+            // Kept with a download: read from there, with no network to ask
+            // and none needed. The notification had no picture offline, for
+            // songs whose cover was on the phone all along.
+            dev.lelonio.square.download.DownloadExtras.fileOf(web, "art")?.takeIf { it.length() > 0 }?.let { return it }
+
             val client = (context as? dev.lelonio.square.SquareApplication)?.sharedHttpClient
                 ?: okhttp3.OkHttpClient()
             val request = okhttp3.Request.Builder().url(web).build()
@@ -147,12 +167,14 @@ object CarArtwork {
     /** Keeps the folder to the most recent covers; a car shows one at a time. */
     private fun prune(dir: File) {
         val covers = dir.listFiles { f -> KEY.matches(f.name) } ?: return
-        if (covers.size <= MAX_COVERS) return
-        covers.sortedBy { it.lastModified() }
+        // A few over at a time, not one by one with the whole folder read and
+        // put in order for each.
+        if (covers.size <= MAX_COVERS + PRUNE_EVERY) return
+        covers.map { it to it.lastModified() }.sortedBy { it.second }
             .take(covers.size - MAX_COVERS)
-            .forEach {
-                it.delete()
-                File(dir, "${it.name}.url").delete()
+            .forEach { (cover, _) ->
+                cover.delete()
+                File(dir, "${cover.name}.url").delete()
             }
     }
 
@@ -160,6 +182,7 @@ object CarArtwork {
     private val KEY = Regex("[0-9a-f]{40}")
     private const val MAX_BYTES = 4L * 1024 * 1024
     private const val MAX_COVERS = 300
+    private const val PRUNE_EVERY = 30
 }
 
 /**

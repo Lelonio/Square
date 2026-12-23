@@ -225,10 +225,29 @@ object DownloadExtras {
      * learn the same nothing. The note is the empty file itself: [recall] reads
      * a blank one as no answer, so nothing else has to know it is there.
      */
-    fun note(kind: String, uri: String) = remember(kind, uri, "")
+    fun note(kind: String, uri: String) = remember(kind, uri, if (kind == "lyrics") NO_LYRICS else "")
 
-    /** Whether this song has been asked about at all, answer or not. */
-    fun asked(kind: String, uri: String): Boolean = look(kind, uri)?.exists() == true
+    /**
+     * Whether this song has been asked about at all, answer or not.
+     *
+     * Words are asked about again a month after there were none, and once for
+     * every note an earlier build left: it wrote "none" down whenever nobody
+     * answered, the network gone or a source refusing, and a downloaded song
+     * was then without its words for good. Those notes are empty files; the
+     * ones written now are not (see [NO_LYRICS]).
+     */
+    fun asked(kind: String, uri: String): Boolean {
+        val file = look(kind, uri)?.takeIf(File::exists) ?: return false
+        if (kind != "lyrics" || file.length() > NO_LYRICS.length) return true
+        return file.length() > 0 && System.currentTimeMillis() - file.lastModified() in 0..NOTE_MAX_AGE_MS
+    }
+
+    /** Blank, so [recall] reads it as no answer, and not empty; see [asked]. */
+    private const val NO_LYRICS = " "
+    private const val NOTE_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+
+    /** Whether the song is downloaded, and its extras kept. */
+    fun keeps(trackUri: String): Boolean = kept(trackUri)
 
     /**
      * Artist descriptions are kept for anyone with a downloaded track, so the

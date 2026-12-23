@@ -123,7 +123,10 @@ object LyricsLibrary {
 
     /** One source's answer, marked with where it came from. */
     suspend fun fetch(source: LyricsSource, query: LyricsQuery): Lyrics? = runCatching {
-        val (_, title, artist, duration) = query
+        val (uri, title, credited, duration) = query
+        // An uploaded file nothing says the artist of has a label there.
+        val files = dev.lelonio.square.data.ImportedFiles
+        val artist = if (files.has(uri)) files.creditOf(uri).orEmpty() else credited
         when (source) {
             LyricsSource.LOCAL_FILE -> LocalLyrics.lyrics(query.uri)
             LyricsSource.AMLL -> Amll.lyrics(query.uri)
@@ -177,7 +180,9 @@ object LyricsLibrary {
         // title, and a song asked about under the one before it's title (the
         // two do not always change in the same instant) has a survey of its
         // own rather than the answers for the other song.
-        val key = "${query.uri}\n${same(query.title)}\n${same(query.artist)}"
+        // And by the network it was asked on: what failed for want of one is
+        // asked again once there is.
+        val key = "${query.uri}\n${same(query.title)}\n${same(query.artist)}\n${dev.lelonio.square.playback.NetworkWatch.turns}"
         surveys.get(key) ?: sourcesFor(query.uri).associateWith { source ->
             scope.async { withTimeoutOrNull(ASK_TIMEOUT_MS) { fetch(source, query) } }
         }.also { surveys.put(key, it) }
@@ -368,6 +373,29 @@ object LyricsLibrary {
     /** Only what is kept, asking nobody: for offline, where the network is not there. */
     suspend fun cachedLyrics(uri: String): Lyrics? =
         cached(uri)?.takeIf { it.chosen || shows(uri, it.lyrics) }?.lyrics
+
+    /**
+     * The best words that may be kept beside a download, whatever source the
+     * listener prefers: shown offline, when that one has none.
+     */
+    suspend fun forDownload(query: LyricsQuery): Lyrics? {
+        val answered = survey(query).mapValues { (_, answer) -> runCatching { answer.await() }.getOrNull() }
+        return winner(sourcesFor(query.uri), answered.mapValues { (_, it) -> it?.takeIf(::keptForGood) }, final = true)
+    }
+
+    /** Work for a song's words that nobody waits for. */
+    fun later(work: suspend () -> Unit) {
+        scope.launch { runCatching { work() } }
+    }
+
+    /** Any words kept for the song, [download]'s first, whatever their source and age: for want of better. */
+    suspend fun anyKept(uri: String, download: Lyrics?): Lyrics? =
+        listOfNotNull(
+            download,
+            memory.get(uri)?.lyrics ?: withContext(Dispatchers.IO) {
+                runCatching { json.decodeFromString<Entry>(file(uri)!!.readText()).lyrics }.getOrNull()
+            },
+        ).firstOrNull { it.lines.isNotEmpty() && !Instrumental.only(it) }
 
     /** What every source has for the song, from the song's one survey, in the usual order. */
     suspend fun everySource(query: LyricsQuery): List<Pair<LyricsSource, Lyrics?>> =

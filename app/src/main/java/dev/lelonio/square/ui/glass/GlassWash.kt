@@ -24,7 +24,7 @@ import dev.lelonio.square.ui.theme.Ink
  */
 @Composable
 fun chipWash(selected: Boolean): Color {
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.Accent
     // Most of the way to the ink: the hue is still there, the saturation
     // mostly is not.
     val quiet = lerp(accent, Ink, 0.55f)

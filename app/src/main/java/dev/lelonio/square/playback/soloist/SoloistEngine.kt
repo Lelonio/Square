@@ -574,15 +574,20 @@ object SoloistEngine {
      * Spotify's playback settings for [device] brought to the quality chosen
      * in Square. A device just started is not known to them for a few
      * seconds, and asked about then is "not found": asked again until it is.
+     *
+     * Written even when they already say it: a Soloist just started plays
+     * lossless whatever its settings say, until a change of them reaches it.
      */
     private fun syncQuality(device: String) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             repeat(6) { attempt ->
                 kotlinx.coroutines.delay(if (attempt == 0) 3_000L else 10_000L)
                 if (deviceId != device) return@launch
-                val now = PlaybackSettings.quality(device) ?: return@repeat
+                val now = PlaybackSettings.quality(device)
                 val wanted = quality(app)
-                if (now == wanted || PlaybackSettings.setQuality(device, wanted)) return@launch
+                Log.i(TAG, "quality at start: settings say $now, chosen $wanted")
+                if (now == null) return@repeat
+                if (PlaybackSettings.setQuality(device, wanted)) return@launch
             }
         }
     }
@@ -714,6 +719,13 @@ object SoloistEngine {
         // soon after starting or its build has run out; then librespot plays
         // until something changes.
         if (unasked && isWanted(app)) {
+            // Not its fault with no network, where it cannot sign in and
+            // stops: counted, it was given up on for as long as the app ran,
+            // the network back or not. Up again with the network.
+            if (awaitNetwork()) {
+                if (process == null && isWanted(app)) start(app)
+                return
+            }
             val soon = System.currentTimeMillis() - startedAt < 30_000
             crashes = if (soon) crashes + 1 else 1
             val expired = (_setup.value.expiresInDays ?: 1) <= 0
@@ -782,11 +794,20 @@ object SoloistEngine {
         retryPending = true
         Log.w(TAG, "sign-in failed on the network: starting Soloist again in ${wait / 1000} s")
         thread(name = "soloist-retry") {
-            Thread.sleep(wait)
+            // With no network there is nothing to try: as soon as it is back.
+            if (!awaitNetwork()) Thread.sleep(wait)
             retryPending = false
             offlineRestartAt = System.currentTimeMillis()
             if (!_state.value.loggedIn && process?.isAlive == true && isWanted(app)) restart(app)
         }
+    }
+
+    /** Waits for the network when there is none, and a moment more; whether it had to. Blocking. */
+    private fun awaitNetwork(): Boolean {
+        if (!dev.lelonio.square.playback.NetworkWatch.gone) return false
+        while (dev.lelonio.square.playback.NetworkWatch.gone) Thread.sleep(500)
+        Thread.sleep(1_000)
+        return true
     }
 
     private fun readLog(raw: String) {
@@ -965,6 +986,7 @@ object SoloistEngine {
                         repeat = options?.optString("repeat", it.repeat) ?: it.repeat,
                     )
                 }
+                noteShuffle()
                 afterStatus()
             }
             "track_changed" -> {
@@ -1015,6 +1037,7 @@ object SoloistEngine {
                         repeat = options.optString("repeat", it.repeat),
                     )
                 }
+                noteShuffle()
             }
             "queue_changed" -> {
                 val previous = entries(event.optJSONArray("previous"))
@@ -1083,16 +1106,19 @@ object SoloistEngine {
     private fun dropStaleHandQueue(previous: List<QueueEntry>, upcoming: List<QueueEntry>) {
         if (System.currentTimeMillis() > handQueueStaleUntil) return
         if (!_state.value.active) return
-        // A broadcast cut at ten: the whole queue follows, and is what is sent back.
-        if (upcoming.size == 10) return
-        val stale = upcoming.filter { it.source == "queue" && !isOwn(it) }
-        if (stale.isEmpty()) return
+        if (upcoming.none { it.source == "queue" && !isOwn(it) }) return
         handQueueStaleUntil = 0
-        val kept = upcoming - stale.toSet()
-        stale.forEach { queuedByHand.remove(it.song.uri) }
-        Log.i(TAG, "hand queue taken out after a list came over: ${stale.size} songs")
         thread(name = "soloist-hand-queue") {
-            if (setQueue(previous.reversed(), kept)) expectQueue(kept)
+            // The whole queue, once it has all come: Soloist says the first
+            // three songs, then ten, then the rest, and sent back as three it
+            // was a queue of three songs.
+            val now = whole()
+            val stale = now.upcoming.filter { it.source == "queue" && !isOwn(it) }
+            if (stale.isEmpty()) return@thread
+            val kept = now.upcoming - stale.toSet()
+            stale.forEach { queuedByHand.remove(it.song.uri) }
+            Log.i(TAG, "hand queue taken out after a list came over: ${stale.size} songs")
+            if (setQueue(now.previous.reversed(), kept)) expectQueue(kept)
         }
     }
 
@@ -1209,9 +1235,53 @@ object SoloistEngine {
         songPlaced()
         command("seek", "position_ms" to positionMs)
     }
-    /** Shuffle on or off as Spotify's app turns it: a Connect `set_options`, smart shuffle off with it. */
+    /**
+     * Whether shuffle is on, as the listener last had it: every play says so,
+     * as Spotify's app does. A play that always said "off" turned shuffle off
+     * each time Square sent one by itself: after a song played from a
+     * download, after a restart, for the shuffle button of a page.
+     *
+     * Kept across starts, as Spotify's own is.
+     */
+    @Volatile
+    private var shuffle: Boolean? = null
+
+    /** When [shuffle] was last set here (elapsed realtime): Soloist's word from before it is old. */
+    @Volatile
+    private var shuffleSetAt = 0L
+
+    fun shuffleWanted(context: Context): Boolean =
+        shuffle ?: prefs(context).getBoolean("shuffle", false).also { shuffle = it }
+
+    fun wantShuffle(context: Context, on: Boolean) {
+        shuffle = on
+        shuffleSetAt = android.os.SystemClock.elapsedRealtime()
+        prefs(context).edit().putBoolean("shuffle", on).apply()
+    }
+
+    /**
+     * Shuffle turned on or off from elsewhere (Spotify's app, a Jam): kept.
+     * Only from a Soloist that is the account's player with a song: one just
+     * started says "off" before it has been sent anything.
+     */
+    private fun noteShuffle() {
+        val now = _state.value
+        if (!now.active || now.uri == null) return
+        if (android.os.SystemClock.elapsedRealtime() - shuffleSetAt < SHUFFLE_SETTLE_MS) return
+        if (shuffleWanted(app) != now.shuffle) wantShuffle(app, now.shuffle)
+    }
+
+    /** How long Soloist may take to say the shuffle mode it was just given. */
+    private const val SHUFFLE_SETTLE_MS = 8_000L
+
+    /**
+     * Shuffle on or off as Spotify's app turns it: a Connect `set_options`,
+     * smart shuffle off with it. To Soloist as the account's player only: sent
+     * to one that is not, it emptied what Soloist held. The next play says it.
+     */
     fun setShuffle(on: Boolean) {
-        connectWork.execute { setShuffleMode(on, false) }
+        wantShuffle(app, on)
+        connectWork.execute { if (_state.value.active) setShuffleMode(on, false) }
     }
 
     /** One after another, off the caller's thread: Connect commands Square sends as Spotify's app does. */
@@ -1253,6 +1323,9 @@ object SoloistEngine {
      */
     fun setShuffleMode(shuffle: Boolean, smart: Boolean): Boolean {
         val device = deviceId ?: return false
+        wantShuffle(app, shuffle || smart)
+        // Not the account's player: the next play says it; see [setShuffle].
+        if (!_state.value.active && !smart) return true
         val body = JSONObject().put(
             "command",
             JSONObject()
@@ -1292,13 +1365,38 @@ object SoloistEngine {
             .isSuccess
     }
 
+    /**
+     * Soloist's own queue gone on with at [uri], the song it is on or one to
+     * come. False when it is neither, or the skip was refused. Blocking.
+     */
+    fun goOnAt(uri: String, paused: Boolean): Boolean {
+        val now = _state.value
+        playGeneration.incrementAndGet()
+        if (now.uri == uri) {
+            seek(0)
+        } else {
+            val at = now.upcoming.indexOfFirst { it.song.uri == uri }
+            if (at < 0 || !skipTo(now.upcoming[at])) return false
+            // Queued by hand and heard already, on librespot: gone from the
+            // queue as the skip passes it, or taken out here. Only those.
+            val passed = now.upcoming.take(at).filter { it.source == "queue" }.mapTo(HashSet()) { it.uid }
+            if (passed.isNotEmpty()) connectWork.execute {
+                val left = whole()
+                val kept = left.upcoming.filterNot { it.source == "queue" && it.uid in passed }
+                if (kept.size < left.upcoming.size && setQueue(left.previous.reversed(), kept)) expectQueue(kept)
+            }
+        }
+        if (paused) pause() else resume()
+        return true
+    }
+
     /** A track into Soloist's own queue, played after the current one. */
     fun addToQueue(uri: String): Unit {
         queuedByHand.add(uri)
         // As Spotify's app queues a song: the whole queue sent back with it
         // after what was queued before, ahead of the context's songs.
         connectWork.execute {
-            val now = _state.value
+            val now = whole()
             val upcoming = now.upcoming
             val at = upcoming.indexOfFirst { it.source != "queue" }.let { if (it < 0) upcoming.size else it }
             val added = QueueEntry(uid = "", source = "queue", song = Song(uri = uri, name = "", artists = emptyList(), album = "", coverUrl = null, durationMs = 0))
@@ -1500,6 +1598,23 @@ object SoloistEngine {
     }
 
     /**
+     * The state with the whole of Soloist's queue. After a change it says the
+     * first three songs, then ten, then all of them, and an edit sent back
+     * made on the first few left the queue at those. At once when it is
+     * already longer than a first word can be. Blocking.
+     */
+    fun whole(): State {
+        val now = _state.value
+        if (now.upcoming.size > FIRST_WORDS) return now
+        queueAsked = 0
+        askQueue()
+        return settled()
+    }
+
+    /** The most songs Soloist gives before the whole of its queue; see [whole]. */
+    private const val FIRST_WORDS = 10
+
+    /**
      * Shuffle turned on or off over a list of Square's own: its queued songs
      * mixed up, or back in the list's order. Songs queued by hand stay first.
      */
@@ -1649,6 +1764,7 @@ object SoloistEngine {
         val at = index.coerceIn(uris.indices)
         Log.i(TAG, "play on $device: ${uris.size} songs at ${uris[at]}, $positionMs ms")
         if (device == deviceId) playStart = uris[at] to positionMs
+        val shuffled = ::app.isInitialized && shuffleWanted(app)
         if (source == null) {
             // A list of Square's own: refused under a name of Square's by
             // Spotify's own app as by Soloist (403). The song on its own, as a
@@ -1659,7 +1775,7 @@ object SoloistEngine {
                 .put("url", "context://$song?spotify-apply-lenses=autoplay")
                 .put("metadata", JSONObject())
             val sent = runCatching {
-                dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, song, 0, positionMs, false).toString())
+                dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, song, 0, positionMs, false, shuffled = shuffled).toString())
             }.onFailure { Log.w(TAG, "play on $device refused: ${it.message}") }.isSuccess
             val rest = uris.drop(at + 1)
             if (sent && rest.isNotEmpty()) thread(name = "queue-on-device") { queueOn(device, song, rest) }
@@ -1672,7 +1788,7 @@ object SoloistEngine {
             .put("metadata", JSONObject())
             .put("pages", JSONArray().put(JSONObject().put("tracks", tracks)))
         return runCatching {
-            dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, uris[at], at, positionMs, false).toString())
+            dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, playBody(context, uris[at], at, positionMs, false, shuffled = shuffled).toString())
         }.onFailure { Log.w(TAG, "play on $device refused: ${it.message}") }.isSuccess
     }
 
@@ -1781,6 +1897,7 @@ object SoloistEngine {
         paused: Boolean,
         feature: String = "square",
         viewUri: String? = null,
+        shuffled: Boolean = false,
     ): JSONObject =
         JSONObject().put(
             "command",
@@ -1812,7 +1929,7 @@ object SoloistEngine {
                         .apply { if (positionMs > 0) put("seek_to", positionMs) }
                         .put("initially_paused", paused)
                         .put("system_initiated", false)
-                        .put("player_options_override", JSONObject().put("shuffling_context", false))
+                        .put("player_options_override", JSONObject().put("shuffling_context", shuffled))
                         .put("suppressions", JSONObject())
                         .put("prefetch_level", "none")
                         .put("audio_stream", "default")
@@ -1851,6 +1968,20 @@ object SoloistEngine {
         }
     }
 
+    /**
+     * Shuffle turned on for the play just sent, once Soloist has it. What the
+     * play itself says of the shuffle Soloist does not take: it answered
+     * "shuffle: false" to a play that asked for it, and the list was played in
+     * its order from there.
+     */
+    private fun shuffleOncePlaying(generation: Int) = connectWork.execute {
+        val from = _state.value.trackSerial
+        val until = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < until && !(_state.value.active && _state.value.trackSerial != from)) Thread.sleep(100)
+        if (playGeneration.get() != generation || !shuffleWanted(app) || _state.value.shuffle) return@execute
+        setShuffleMode(true, false)
+    }
+
     private fun play(
         context: JSONObject,
         trackUri: String,
@@ -1865,9 +1996,12 @@ object SoloistEngine {
         _automixing.value = false
         // Whatever this plays, the list queued for the last one is not it.
         ownList = emptyList()
-        Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (paused) ", paused" else ""}")
+        Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (shuffleWanted(app)) ", shuffled" else ""}${if (paused) ", paused" else ""}")
         playStart = trackUri.takeIf { it.isNotEmpty() }?.let { it to positionMs }
-        val body = playBody(context, trackUri, index, positionMs, paused, feature, viewUri)
+        // The DJ has an order of its own.
+        val shuffled = feature != "dj" && shuffleWanted(app)
+        shuffleSetAt = android.os.SystemClock.elapsedRealtime()
+        val body = playBody(context, trackUri, index, positionMs, paused, feature, viewUri, shuffled)
         // Refused while Soloist's device is still being registered with the
         // account (a 502 right after it logs in): asked again for a while.
         // A device the account no longer knows (404, 410) is not a matter of
@@ -1894,7 +2028,20 @@ object SoloistEngine {
                 return false
             }
             val sent = runCatching { dev.lelonio.square.nativecore.NativeBridge.remoteCommand(device, body.toString()) }
-            if (sent.isSuccess) return true
+            // No network: not asked again and again, and Soloist not started
+            // anew for refusing. It goes out once there is one.
+            if (!sent.isSuccess && dev.lelonio.square.playback.NetworkWatch.gone) {
+                Log.i(TAG, "play of $trackUri waits for the network")
+                while (dev.lelonio.square.playback.NetworkWatch.gone) {
+                    if (!waitUnlessSuperseded(generation, 500)) return false
+                }
+                attempt = -1
+                continue
+            }
+            if (sent.isSuccess) {
+                if (shuffled && !smartWanted) shuffleOncePlaying(generation)
+                return true
+            }
             val message = sent.exceptionOrNull()?.message.orEmpty()
             Log.w(TAG, "play did not reach Soloist (try ${attempt + 1}): $message")
             // Not in the first half minute of a run: Spotify takes that long

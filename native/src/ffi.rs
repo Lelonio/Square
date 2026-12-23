@@ -416,6 +416,71 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploads(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "Uploads", catalog::uploads)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadQuota(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guard_string(&mut env, "UploadQuota", catalog::upload_quota)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadCreate(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jstring {
+    let text = read_string(&mut env, &text);
+    guard_string(&mut env, "UploadCreate", || catalog::upload_create(&text?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadReadiness(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jstring {
+    let text = read_string(&mut env, &text);
+    guard_string(&mut env, "UploadReadiness", || catalog::upload_readiness(&text?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeUploadCover(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+    mime: JString,
+) -> jstring {
+    let path = read_string(&mut env, &path);
+    let mime = read_string(&mut env, &mime);
+    guard_string(&mut env, "UploadCover", || catalog::upload_cover(&path?, &mime?))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeProbe(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+) -> jstring {
+    let uri = match read_string(&mut env, &uri) {
+        Ok(value) => value,
+        Err(message) => {
+            let _ = env.throw_new(EXCEPTION, message);
+            return JObject::null().into_raw() as jstring;
+        }
+    };
+    guard_string(&mut env, "Probe", || catalog::probe(&uri))
+
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeContextTracks(
     mut env: JNIEnv,
     _class: JClass,
@@ -878,12 +943,17 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeSet
     mut env: JNIEnv,
     _class: JClass,
     json: JString,
+    store: JString,
 ) {
     let json = match env.get_string(&json) {
         Ok(value) => String::from(value),
         Err(_) => return,
     };
-    guard(&mut env, "SetLocalFiles", || engine::set_local_files(&json));
+    let store = match env.get_string(&store) {
+        Ok(value) => String::from(value),
+        Err(_) => return,
+    };
+    guard(&mut env, "SetLocalFiles", || engine::set_local_files(&json, &store));
 }
 
 #[no_mangle]
@@ -1305,4 +1375,40 @@ pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeDjP
     let Ok(json) = read_string(&mut env, &uris_json) else { return };
     let uris: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
     guard(&mut env, "DjPrepare", || dj::prepare(&uris));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFileLoad(
+    mut env: JNIEnv,
+    _class: JClass,
+    uri: JString,
+    play: jboolean,
+    position_ms: jint,
+    context_uri: JString,
+) {
+    let (Ok(uri), Ok(context_uri)) = (
+        env.get_string(&uri).map(String::from),
+        env.get_string(&context_uri).map(String::from),
+    ) else {
+        return;
+    };
+    guard(&mut env, "FileLoad", || {
+        engine::file_load(&uri, play == JNI_TRUE, position_ms.max(0) as u32, &context_uri)
+    });
+}
+
+/// 0 play, 1 pause, 2 stop, 3 seek to [position_ms].
+#[no_mangle]
+pub extern "system" fn Java_dev_lelonio_square_nativecore_NativeBridge_nativeFileCommand(
+    mut env: JNIEnv,
+    _class: JClass,
+    command: jint,
+    position_ms: jint,
+) {
+    guard(&mut env, "FileCommand", || match command {
+        0 => engine::file_play(),
+        1 => engine::file_pause(),
+        2 => engine::file_stop(),
+        _ => engine::file_seek(position_ms.max(0) as u32),
+    });
 }

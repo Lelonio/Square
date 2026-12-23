@@ -58,10 +58,13 @@ static APP_FILES: std::sync::RwLock<Option<HashMap<SpotifyUri, PathBuf>>> =
 ///
 /// Files not measured yet are measured in the background, so they are at the
 /// level of the streamed tracks by the time they play; see [loudness].
-pub fn set_app_files(files: HashMap<SpotifyUri, PathBuf>) {
+///
+/// What was measured is kept in [store], for the next start.
+pub fn set_app_files(files: HashMap<SpotifyUri, PathBuf>, store: PathBuf) {
+    read_store(store);
     let pending: Vec<PathBuf> = files
         .values()
-        .filter(|path| measured(path).is_none())
+        .filter(|path| measured(path).is_none() && !unreadable(path))
         .cloned()
         .collect();
     if let Ok(mut current) = APP_FILES.write() {
@@ -72,7 +75,11 @@ pub fn set_app_files(files: HashMap<SpotifyUri, PathBuf>) {
             .name("local-loudness".into())
             .spawn(move || {
                 for path in pending {
-                    let _ = loudness(&path);
+                    if loudness(&path).is_none() {
+                        // Kept too: tried again at every start, a file that
+                        // cannot be measured is decoded for nothing each time.
+                        append_store(&path, None);
+                    }
                 }
             });
     }
@@ -85,6 +92,94 @@ static LOUDNESS: std::sync::RwLock<Option<HashMap<PathBuf, NormalisationData>>> 
 /// The loudness Spotify normalises its own tracks to, in LUFS: a file is given
 /// the gain that brings it there, as a Spotify track is by the gain it carries.
 const TARGET_LUFS: f64 = -14.0;
+
+/// LOCAL PATCH: where the measures are kept from one start to the next, and
+/// the files that could not be measured.
+///
+/// Measuring decodes a file whole, a second or more of processor each, and
+/// kept in memory alone all of them were measured again every time the app
+/// opened. A line for each file, `gain peak size modified path`, the gain `-`
+/// for one that cannot be; a file changed since no longer matches its line.
+static STORE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+static UNREADABLE: std::sync::RwLock<Option<std::collections::HashSet<PathBuf>>> =
+    std::sync::RwLock::new(None);
+
+fn unreadable(path: &Path) -> bool {
+    UNREADABLE
+        .read()
+        .is_ok_and(|files| files.as_ref().is_some_and(|files| files.contains(path)))
+}
+
+/// The size and time of change of a file, which its measure is for.
+fn stamp(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((meta.len(), modified.as_secs()))
+}
+
+fn stored_line(line: &str) -> Option<(Option<(f64, f64)>, (u64, u64), PathBuf)> {
+    let mut parts = line.splitn(5, ' ');
+    let gain = parts.next()?;
+    let peak = parts.next()?;
+    let measure = match gain {
+        "-" => None,
+        gain => Some((gain.parse().ok()?, peak.parse().ok()?)),
+    };
+    let stamp = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some((measure, stamp, PathBuf::from(parts.next()?)))
+}
+
+/// Reads what earlier runs measured, once.
+fn read_store(store: PathBuf) {
+    let Ok(mut current) = STORE.lock() else { return };
+    if current.is_some() {
+        return;
+    }
+    let text = fs::read_to_string(&store).unwrap_or_default();
+    *current = Some(store);
+    let (Ok(mut known), Ok(mut failed)) = (LOUDNESS.write(), UNREADABLE.write()) else { return };
+    let known = known.get_or_insert_with(HashMap::new);
+    let failed = failed.get_or_insert_with(std::collections::HashSet::new);
+    for (measure, was, path) in text.lines().filter_map(stored_line) {
+        if stamp(&path) != Some(was) {
+            continue;
+        }
+        match measure {
+            Some((gain, peak)) => {
+                known.insert(
+                    path,
+                    NormalisationData {
+                        track_gain_db: gain,
+                        track_peak: peak,
+                        album_gain_db: gain,
+                        album_peak: peak,
+                    },
+                );
+            }
+            None => {
+                failed.insert(path);
+            }
+        }
+    }
+    info!("local files: {} measured before, {} that cannot be", known.len(), failed.len());
+}
+
+fn append_store(path: &Path, measure: Option<(f64, f64)>) {
+    use std::io::Write;
+    let Ok(store) = STORE.lock() else { return };
+    let (Some(store), Some((size, modified))) = (store.as_ref(), stamp(path)) else { return };
+    let name = path.to_string_lossy();
+    if name.contains('\n') {
+        return;
+    }
+    let (gain, peak) = match measure {
+        Some((gain, peak)) => (gain.to_string(), peak.to_string()),
+        None => ("-".to_string(), "-".to_string()),
+    };
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(store) {
+        let _ = writeln!(file, "{gain} {peak} {size} {modified} {name}");
+    }
+}
 
 fn measured(path: &Path) -> Option<NormalisationData> {
     LOUDNESS.read().ok()?.as_ref()?.get(path).copied()
@@ -141,6 +236,7 @@ pub fn loudness(path: &Path) -> Option<NormalisationData> {
     if let Ok(mut known) = LOUDNESS.write() {
         known.get_or_insert_with(HashMap::new).insert(path.to_path_buf(), data);
     }
+    append_store(path, Some((data.track_gain_db, data.track_peak)));
     Some(data)
 }
 
@@ -277,4 +373,22 @@ fn get_uri_from_file(audio_path: &Path, file_extension: &str) -> Result<SpotifyU
         track_title: format_uri_part(track_title),
         duration: Duration::from_secs(time.seconds),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_measure_reads_back_with_a_path_that_has_spaces() {
+        let (measure, stamp, path) =
+            stored_line("-7.2 0.98 1234 1700000000 /storage/Music/A - B (C).m4a").unwrap();
+        assert_eq!(measure, Some((-7.2, 0.98)));
+        assert_eq!(stamp, (1234, 1700000000));
+        assert_eq!(path, PathBuf::from("/storage/Music/A - B (C).m4a"));
+        let (measure, _, path) = stored_line("- - 5 6 /x y.mp3").unwrap();
+        assert_eq!(measure, None);
+        assert_eq!(path, PathBuf::from("/x y.mp3"));
+        assert!(stored_line("nonsense").is_none());
+    }
 }

@@ -59,7 +59,11 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
         }
     }
 
-    override fun getMediaMetadata(): MediaMetadata = lined(out(super.getMediaMetadata()))
+    override fun getMediaMetadata(): MediaMetadata {
+        val playing = super.getMediaMetadata()
+        CarArtwork.ahead(playing.artworkUri)
+        return lined(out(playing))
+    }
 
     // ------------------------------------------------------- the line sung
 
@@ -120,8 +124,10 @@ class CarArtworkPlayer(player: Player) : ForwardingPlayer(player) {
     // player stayed on pause over music that was playing.
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     private inner class CarListener(private val inner: Player.Listener) : Player.Listener {
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            CarArtwork.ahead(mediaMetadata.artworkUri)
             inner.onMediaMetadataChanged(lined(out(mediaMetadata)))
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
             inner.onMediaItemTransition(out(mediaItem), reason)

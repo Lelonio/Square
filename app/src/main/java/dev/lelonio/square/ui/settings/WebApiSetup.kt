@@ -43,7 +43,7 @@ internal fun WebApiSetup(
 ) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Text(stringResource(R.string.web_api_optional), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.web_api_optional), style = MaterialTheme.typography.labelLarge, color = dev.lelonio.square.ui.theme.Accent)
         Text(
             stringResource(R.string.web_api_fallback_explainer),
             style = MaterialTheme.typography.bodyMedium,
@@ -121,7 +121,7 @@ internal fun WebApiSetupInline(
         LiquidButton(
             onClick = { if (!state.connecting) onConnect() },
             backdrop = backdrop,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = dev.lelonio.square.ui.theme.Accent,
             modifier = Modifier
                 .padding(top = 16.dp)
                 .height(50.dp),

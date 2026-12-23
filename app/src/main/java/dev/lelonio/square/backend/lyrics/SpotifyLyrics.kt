@@ -3,6 +3,7 @@ package dev.lelonio.square.backend.lyrics
 import dev.lelonio.square.data.Catalog
 import dev.lelonio.square.data.Lyrics
 import dev.lelonio.square.download.DownloadExtras
+import dev.lelonio.square.playback.NetworkWatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -40,7 +41,11 @@ object SpotifyLyrics {
         // Offline: the copy beside a download, or words this phone has shown
         // before, which LyricsLibrary kept.
         // Either only from the source the listener prefers, if they named one.
-        if (!allowNetwork) return kept(uri)?.takeIf { LyricsLibrary.shows(uri, it) } ?: LyricsLibrary.cachedLyrics(uri)
+        // And whatever is kept when that source has nothing here: with nobody
+        // to ask, words from another are better than none, and a download's
+        // were shown as "no lyrics". The network gone counts before the app
+        // calls itself offline, which it does some seconds later.
+        if (!allowNetwork || NetworkWatch.gone) return withNobodyToAsk(uri)
 
         // Repeat views cost nothing: LyricsLibrary keeps its answers in memory
         // as well as on disk, and a source picked by the listener with them.
@@ -57,21 +62,51 @@ object SpotifyLyrics {
 
         // The order, and every source in it, lives in LyricsLibrary, which
         // also keeps what it found and the source the listener chose.
-        val found = LyricsLibrary.lyrics(LyricsQuery(uri, title, artist, durationMs))
+        val query = LyricsQuery(uri, title, artist, durationMs)
+        val found = LyricsLibrary.lyrics(query)
 
         return withContext(Dispatchers.IO) {
-            // Nothing found is an answer worth keeping too, so a downloaded
-            // song with no words is not looked up again on every turn of the
-            // queue; see DownloadExtras.note.
-            if (found == null) {
-                DownloadExtras.note("lyrics", uri)
-                return@withContext null
-            }
-            if (LyricsLibrary.keptForGood(found)) {
+            if (found == null && NetworkWatch.gone) return@withContext withNobodyToAsk(uri)
+            if (found != null && LyricsLibrary.keptForGood(found)) {
                 runCatching { DownloadExtras.rememberLyrics(uri, json.encodeToString(found)) }
+            } else if (DownloadExtras.keeps(uri)) {
+                LyricsLibrary.later { keepForDownload(query) }
             }
             found
         }
+    }
+
+    /**
+     * Words kept beside a downloaded song that has none: the best any source
+     * has that may be kept. None anywhere is written down too, so the song is
+     * not asked about on every turn of the queue (see DownloadExtras.note),
+     * but only when the network was there throughout: a question nobody heard
+     * is not an answer.
+     */
+    suspend fun keepForDownload(query: LyricsQuery) = withContext(Dispatchers.IO) {
+        if (NetworkWatch.gone || kept(query.uri) != null) return@withContext
+        val network = NetworkWatch.turns
+        val found = LyricsLibrary.forDownload(query)
+        android.util.Log.i("LyricsLibrary", "for the download of ${query.uri}: ${found?.source ?: "no lyrics"}")
+        if (found != null) {
+            runCatching { DownloadExtras.rememberLyrics(query.uri, json.encodeToString(found)) }
+        } else if (!NetworkWatch.gone && NetworkWatch.turns == network) {
+            DownloadExtras.note("lyrics", query.uri)
+        }
+    }
+
+    /** The words this phone has for the track: the preferred source's, or any. */
+    private suspend fun withNobodyToAsk(uri: String): Lyrics? {
+        val download = kept(uri)
+        val found = download?.takeIf { LyricsLibrary.shows(uri, it) }
+            ?: LyricsLibrary.cachedLyrics(uri)
+            ?: LyricsLibrary.anyKept(uri, download)
+        android.util.Log.i(
+            "LyricsLibrary",
+            "offline: ${found?.source ?: if (found != null) "unnamed" else "no"} lyrics for $uri " +
+                "(with the download: ${download != null}, asked: ${DownloadExtras.asked("lyrics", uri)})",
+        )
+        return found
     }
 
     /** What was written down for this track, if it was ever asked about. */

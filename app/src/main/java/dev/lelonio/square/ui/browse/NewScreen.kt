@@ -1,5 +1,7 @@
 package dev.lelonio.square.ui.browse
 
+import dev.lelonio.square.ui.components.arrives
+import dev.lelonio.square.ui.components.Piece
 import dev.lelonio.square.ui.PageCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -93,7 +95,7 @@ fun NewScreen(
     // That row has an outline of its own while it comes.
     if (page.loading && page.hero.isEmpty() && page.songs.isEmpty() && shelves.isEmpty() && followed.albums.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(color = dev.lelonio.square.ui.theme.Accent)
         }
         return
     }
@@ -136,7 +138,7 @@ fun NewScreen(
         }
 
         if (heroItems.isNotEmpty()) {
-            item(contentType = "hero") { HeroPager(heroItems, heroFollowedUris, onOpen) }
+            item(contentType = "hero") { Piece { HeroPager(heroItems, heroFollowedUris, onOpen) } }
         }
 
         if (page.songs.isNotEmpty()) {
@@ -183,7 +185,7 @@ fun NewScreen(
                         if (followed.error != null || followed.failedArtists > 0) {
                             Text(
                                 stringResource(R.string.retry),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = dev.lelonio.square.ui.theme.Accent,
                                 modifier = Modifier.pressable(onRefreshFollowed).padding(vertical = 12.dp),
                             )
                         }
@@ -366,6 +368,7 @@ private fun SongPages(
                         if (rowIndex < page.lastIndex) {
                             Box(
                                 Modifier
+                                    .arrives("chip")
                                     .padding(start = 60.dp)
                                     .fillMaxWidth()
                                     .height(0.6.dp)
@@ -411,11 +414,10 @@ private fun Shelf(items: List<SearchItem>, onOpen: (SearchItem) -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.arrives("caption").padding(top = 8.dp),
                     )
                     if (item.subtitle.isNotBlank()) {
-                        Text(
-                            item.subtitle,
+                        Text(modifier = Modifier.arrives("caption"), text = item.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = InkDim,
                             maxLines = 1,
@@ -437,6 +439,7 @@ private fun SongRow(track: CatalogTrack, onMenu: () -> Unit, onClick: () -> Unit
     // than every other row on the screen.
     Row(
         Modifier
+            .arrives("row")
             .fillMaxWidth()
             .clip(shape)
             .pressable(onClick, shape = shape, pressedScale = 0.985f, onLongClick = onMenu)
@@ -501,6 +504,7 @@ private fun SongRow(track: CatalogTrack, onMenu: () -> Unit, onClick: () -> Unit
 private fun Heading(text: String, more: Boolean = false) {
     Row(
         Modifier
+            .arrives("heading")
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

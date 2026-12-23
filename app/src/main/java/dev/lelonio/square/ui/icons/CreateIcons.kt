@@ -103,4 +103,14 @@ object CreateIcons {
             curveTo(13.8f, 13.2f, 15.2f, 14.2f, 15.5f, 16f)
         }
     }
+
+    /** An arrow up into a ring open below: a file of one's own taken in. */
+    val Import: ImageVector by lazy {
+        icon("CreateImport") {
+            moveTo(9f, 19.95f)
+            arcTo(8.5f, 8.5f, 0f, true, true, 15f, 19.95f)
+            moveTo(12f, 17f); lineTo(12f, 8f)
+            moveTo(8.5f, 11.5f); lineTo(12f, 8f); lineTo(15.5f, 11.5f)
+        }
+    }
 }

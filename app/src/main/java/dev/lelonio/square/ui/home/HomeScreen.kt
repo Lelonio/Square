@@ -1,5 +1,8 @@
 package dev.lelonio.square.ui.home
 
+import dev.lelonio.square.ui.components.arrives
+import dev.lelonio.square.ui.components.room
+import dev.lelonio.square.ui.components.Piece
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.LocalPageArea
@@ -266,6 +269,7 @@ fun HomeScreen(
             // both are undone by leaving for a playlist and coming back, and a
             // page that forgets which shelf you were reading is the same
             // complaint as one that forgets where you were in it.
+            val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
             var filterName by rememberSaveable { mutableStateOf(Feed.ALL.name) }
             // Only the chips that have something under them, and none at all
             // when Spotify's home did not answer: the page is then this app's
@@ -282,6 +286,12 @@ fun HomeScreen(
                 } + listOfNotNull(Feed.PODCASTS.takeIf { shelves.isNotEmpty() })
             }
             val filter = chips.firstOrNull { it.name == filterName } ?: Feed.ALL
+            // The chip lights at once; what is under it changes when the old has gone.
+            var shownName by remember { mutableStateOf(filterName) }
+            val shownFeed = chips.firstOrNull { it.name == shownName } ?: Feed.ALL
+            LaunchedEffect(filter) {
+                if (filter != shownFeed) chipWave.turn { shownName = filter.name } else chipWave.stay()
+            }
             var wrappedOpen by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 // The engine's token comes a moment after the home does on a
@@ -349,10 +359,10 @@ fun HomeScreen(
             // is every time the listener comes back from a playlist. The page
             // they left halfway down was being scrolled to the top under them
             // for a filter that had not changed at all.
-            var scrolledFor by rememberSaveable { mutableStateOf(filter.name) }
-            LaunchedEffect(filter) {
-                if (scrolledFor != filter.name) {
-                    scrolledFor = filter.name
+            var scrolledFor by rememberSaveable { mutableStateOf(shownFeed.name) }
+            LaunchedEffect(shownFeed) {
+                if (scrolledFor != shownFeed.name) {
+                    scrolledFor = shownFeed.name
                     listState.scrollToItem(0)
                 }
             }
@@ -402,12 +412,19 @@ fun HomeScreen(
                 }
 
                 AnimatedContent(
-                    targetState = filter,
+                    targetState = shownFeed,
                     transitionSpec = {
                         // Short and vertical: the sections do not move sideways
                         // when they are filtered, so neither should the change.
-                        (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 })
-                            .togetherWith(fadeOut(tween(120)))
+                        // With animated tab changes on, each element comes up by
+                        // itself; see ChipWave.
+                        if (dev.lelonio.square.ui.components.TabMotion.pieces) {
+                            androidx.compose.animation.EnterTransition.None
+                                .togetherWith(androidx.compose.animation.ExitTransition.None)
+                        } else {
+                            (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 })
+                                .togetherWith(fadeOut(tween(120)))
+                        }
                     },
                     label = "feed",
                 ) { current ->
@@ -430,6 +447,9 @@ fun HomeScreen(
                 val showForYou = showOwn
                 val filter = current
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.components.LocalChipWave provides chipWave,
+                ) {
                 LazyColumn(
                     Modifier
                         .fillMaxSize()
@@ -487,10 +507,12 @@ fun HomeScreen(
                     // The Wrapped's own door, above its shelves.
                     if (filter == Feed.WRAPPED && wrapped.isNotEmpty()) {
                         item(key = "wrapped-hero") {
-                            WrappedHero(
-                                background = wrapped.first().background,
-                                onOpen = { wrappedOpen = true },
-                            )
+                            dev.lelonio.square.ui.components.Piece {
+                                WrappedHero(
+                                    background = wrapped.first().background,
+                                    onOpen = { wrappedOpen = true },
+                                )
+                            }
                         }
                     }
                     val visible = when (filter) {
@@ -511,18 +533,23 @@ fun HomeScreen(
                             }
                         }
                     }
+                    // Not while the elements come up by themselves: the list's own fade
+                    // could be left at nothing until the page was scrolled, the rows
+                    // taking their room with nothing to be seen.
+                    val landing: androidx.compose.animation.core.FiniteAnimationSpec<Float>? =
+                        if (dev.lelonio.square.ui.components.TabMotion.pieces) null else tween(320)
                     // Keyed by place as well as title: Spotify can send two rows
                     // with the same title, and a key used twice crashes the list.
                     visible.forEachIndexed { index, shelf ->
                         item(key = "shelf-heading-$index-${shelf.title}", contentType = "shelf") {
-                            Box(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = null, fadeOutSpec = null)) {
+                            Box(Modifier.animateItem(fadeInSpec = landing, placementSpec = null, fadeOutSpec = null)) {
                                 // The first sits just under the chips, which
                                 // carry the header's margin already.
                                 Heading(shelf.title, top = if (index == 0) 12.dp else 30.dp)
                             }
                         }
                         item(key = "shelf-$index-${shelf.title}", contentType = "shelf") {
-                            Box(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = null, fadeOutSpec = null)) {
+                            Box(Modifier.animateItem(fadeInSpec = landing, placementSpec = null, fadeOutSpec = null)) {
                                 Carousel(shelf.items, key = { it.uri }) { entry ->
                                     PlaylistTile(entry) {
                                         if (dev.lelonio.square.data.SpotifyPodcasts.isEpisode(entry.uri)) {
@@ -596,7 +623,7 @@ fun HomeScreen(
                         key = { it.uri },
                         contentType = { "releases" },
                     ) { item ->
-                        FeedCard(item) { onOpenItem(item) }
+                        Piece { FeedCard(item) { onOpenItem(item) } }
                     }
                 }
 
@@ -677,6 +704,7 @@ fun HomeScreen(
                 item(contentType = "tail") { Box(Modifier.height(24.dp)) }
                 }
                 }
+                }
             }
         }
     }
@@ -754,7 +782,7 @@ private fun Header(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp)
+                .padding(start = 24.dp, end = 20.dp)
                 // The top padding, as a layout pass: `padding()` takes a Dp,
                 // which would have to be computed while composing.
                 .layout { measurable, constraints ->
@@ -764,7 +792,9 @@ private fun Header(
                         placeable.place(0, top)
                     }
                 },
-            verticalAlignment = Alignment.CenterVertically,
+            // Bottom, as the other tabs' headings are, so the picture stands in
+            // the same place on every tab.
+            verticalAlignment = Alignment.Bottom,
         ) {
             Column(Modifier.weight(1f)) {
                 // The account, and which service it is an account for.
@@ -781,6 +811,7 @@ private fun Header(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .arrives("overline")
                         .clickable(
                             onClickLabel = stringResource(if (service == R.string.backend_spotify) R.string.backend_youtube else R.string.backend_spotify),
                             onClick = onSwitchSource,
@@ -835,6 +866,7 @@ private fun Header(
                     nameHeight = 22.dp,
                     plate = backdrop,
                     modifier = Modifier
+                        .arrives("title")
                         .padding(top = 10.dp)
                         .graphicsLayer {
                             val scale = 1f - 0.22f * collapse()
@@ -858,28 +890,34 @@ private fun Header(
             // not deserve a tab. Absent rather than empty when nobody is
             // playing: a control that opens onto nothing is worse than no
             // control.
-            if (friends.isNotEmpty()) {
-                FriendFaces(friends, onOpenFriends)
-            }
+            Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (friends.isNotEmpty()) {
+                    FriendFaces(friends, onOpenFriends)
+                }
 
-            dev.lelonio.square.ui.components.ProfilePicture(
-                url = avatarUrl,
-                name = name,
-                size = 46.dp,
-                modifier = Modifier
-                    .padding(start = 14.dp)
-                    // Measured from the scroll rather than sized in
-                    // composition; see the note on `collapse`.
-                    .layout { measurable, _ ->
-                        val side = lerp(46.dp, 36.dp, collapse()).roundToPx()
-                        val placeable = measurable.measure(Constraints.fixed(side, side))
-                        layout(side, side) { placeable.place(0, 0) }
-                    }
-                    .clip(CircleShape)
-                    .pressable(onOpenSettings, pressedScale = 0.90f)
-                    .softShadow(CircleShape, elevation = 10.dp),
-                decodeSize = 46.dp,
-            )
+                // The gap sits outside the picture, so that what travels between
+                // tabs is the picture alone, the same size on every tab.
+                androidx.compose.foundation.layout.Box(Modifier.padding(start = 14.dp)) {
+                    dev.lelonio.square.ui.components.ProfilePicture(
+                        url = avatarUrl,
+                        name = name,
+                        size = 46.dp,
+                        modifier = Modifier
+                            .arrives("button")
+                            // Measured from the scroll rather than sized in
+                            // composition; see the note on `collapse`.
+                            .layout { measurable, _ ->
+                                val side = lerp(46.dp, 36.dp, collapse()).roundToPx()
+                                val placeable = measurable.measure(Constraints.fixed(side, side))
+                                layout(side, side) { placeable.place(0, 0) }
+                            }
+                            .clip(CircleShape)
+                            .pressable(onOpenSettings, pressedScale = 0.90f)
+                            .softShadow(CircleShape, elevation = 10.dp),
+                        decodeSize = 46.dp,
+                    )
+                }
+            }
         }
 
         // The chips carry the header's bottom margin with them; without them
@@ -896,9 +934,9 @@ private fun FilterRow(
     onSelect: (Feed) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
+        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).room(10.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(chips, key = { it.name }) { entry ->
             if (entry == Feed.WRAPPED) {
@@ -929,6 +967,7 @@ private fun WrappedChip(backdrop: Backdrop, selected: Boolean, onClick: () -> Un
     dev.lelonio.square.ui.glass.LiquidButton(
         onClick = onClick,
         backdrop = backdrop,
+        modifier = Modifier.arrives("chip"),
         interactionScale = 1.03f,
         stretch = 0.3f,
         contentHeight = 33.dp,
@@ -1160,7 +1199,7 @@ private fun ArtistCell(artist: SearchItem, modifier: Modifier = Modifier, onClic
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp),
             )
         }
     }
@@ -1193,7 +1232,7 @@ private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp),
             )
         }
     }
@@ -1227,7 +1266,7 @@ private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
                 // together push the next shelf off its own baseline.
                 maxLines = if (playlist.subtitle == null) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
             )
             playlist.subtitle?.let {
                 Text(
@@ -1236,7 +1275,7 @@ private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
                     color = InkDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                    modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
                 )
             }
         }
@@ -1266,7 +1305,7 @@ private fun TrackTile(track: CatalogTrack, onClick: () -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
         )
         Text(
             track.artist,
@@ -1274,7 +1313,7 @@ private fun TrackTile(track: CatalogTrack, onClick: () -> Unit) {
             color = InkDim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
         )
     }
 }
@@ -1296,7 +1335,8 @@ private fun SkeletonSection(
     card: Boolean = false,
 ) {
     val fill = Ink.copy(alpha = 0.07f)
-    Column(Modifier.padding(top = 22.dp)) {
+    // Comes up like what it stands for, so a page still on its way moves too.
+    Column(Modifier.arrives("row").padding(top = 22.dp)) {
         // Stands in for the heading.
         Box(
             Modifier
@@ -1376,7 +1416,7 @@ private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(top = 10.dp, start = 2.dp, end = 2.dp),
             )
             Text(
                 item.subtitle,
@@ -1384,7 +1424,7 @@ private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
                 color = InkDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                modifier = Modifier.arrives("caption").padding(start = 2.dp, end = 2.dp),
             )
         }
     }
@@ -1409,7 +1449,7 @@ private fun <T> Carousel(
 
 @Composable
 private fun Heading(text: String, strapline: String? = null, top: androidx.compose.ui.unit.Dp = 30.dp) {
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = top)) {
+    Column(Modifier.arrives("heading").padding(start = 24.dp, end = 24.dp, top = top)) {
         // Above the title, smaller and quieter, the way the service writes it:
         // "MIX", "START RADIO FROM A SONG", an artist's name. It is most of
         // what tells two shelves with the same title apart.
@@ -1467,6 +1507,7 @@ private fun QuickPicks(tracks: List<CatalogTrack>, onPlay: (Int) -> Unit) {
 private fun QuickPickRow(track: CatalogTrack, onClick: () -> Unit) {
     Row(
         Modifier
+            .arrives("row")
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .pressable(onClick)
@@ -1485,15 +1526,13 @@ private fun QuickPickRow(track: CatalogTrack, onClick: () -> Unit) {
                 track.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.arrives("caption"))
             Text(
                 track.artist,
                 style = MaterialTheme.typography.bodySmall,
                 color = InkDim,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.arrives("caption"))
         }
     }
 }
@@ -1507,9 +1546,9 @@ private fun ChipRow(
     onPick: (dev.lelonio.square.backend.HomeChip?) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 16.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
+        modifier = Modifier.padding(top = 16.dp).room(10.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(chips, key = { it.title }) { chip ->
             val isSelected = chip.title == selected
@@ -1655,7 +1694,7 @@ private fun YouTubeHome(
             item(key = "sign-in") {
                 dev.lelonio.square.ui.components.SignInHint(
                     onSignIn = onSignIn,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                    modifier = Modifier.arrives("row").padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
         }
@@ -1792,7 +1831,7 @@ fun SourceRowsPage(
                 title,
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 20.dp, top = 6.dp),
+                modifier = Modifier.arrives("title").padding(start = 20.dp, top = 6.dp),
             )
         }
 

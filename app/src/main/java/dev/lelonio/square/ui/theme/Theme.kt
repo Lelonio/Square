@@ -69,25 +69,19 @@ fun SquareTheme(
     /** Dominant colour of the current artwork, or null before anything plays. */
     seed: Color? = null,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    /** Whether the accent slides to a new one; off on detail pages, which would recompose mid-morph. */
-    animate: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val base = seed ?: DefaultAccent
     val accent = if (darkTheme) base.liftFor(DarkBase) else base.deepenFor(LightBase)
 
-    // Animated so a track change slides the accent across instead of snapping,
-    // which otherwise reads as a glitch when artwork loads a beat late.
-    val animatedAccent = if (animate) {
-        animateColorAsState(accent, tween(600), label = "accent").value
-    } else {
-        accent
-    }
+    // Beside the scheme and not in it: everything reads the scheme, and an
+    // accent in it had the whole app composed again at every change of song.
+    // Its own value, read by the few things that show it; see [Accent].
+    val accentState = androidx.compose.runtime.rememberUpdatedState(accent)
 
-    // Keyed on the accent: rebuilding a ColorScheme allocates dozens of colours
-    // and invalidates every composable that reads MaterialTheme, so doing it on
-    // each recomposition drags the whole tree along with the seek bar.
-    val scheme = remember(animatedAccent, darkTheme) {
+    // Keyed on the side alone: rebuilding a ColorScheme allocates dozens of
+    // colours and invalidates every composable that reads MaterialTheme.
+    val scheme = remember(darkTheme) {
         // The ink and the film are the two things that change side, and both are
         // read back out of the scheme everywhere else in the app: `Ink` is the
         // scheme's own onSurface, and the glass takes a white film whenever the
@@ -98,7 +92,8 @@ fun SquareTheme(
         val filmStrong = if (darkTheme) DarkFilmStrong else LightFilmStrong
         if (darkTheme) {
             darkColorScheme(
-                primary = animatedAccent,
+                // The ink, for what is drawn in it by default; see [Accent].
+                primary = ink,
                 onPrimary = Color(0xFF0B0D10),
                 primaryContainer = film,
                 onPrimaryContainer = ink,
@@ -117,7 +112,8 @@ fun SquareTheme(
             )
         } else {
             lightColorScheme(
-                primary = animatedAccent,
+                // The ink, for what is drawn in it by default; see [Accent].
+                primary = ink,
                 onPrimary = Color(0xFFFFFFFF),
                 primaryContainer = film,
                 onPrimaryContainer = ink,
@@ -149,7 +145,7 @@ fun SquareTheme(
         }
     }
 
-    CompositionLocalProvider(LocalLightTheme provides !darkTheme) {
+    CompositionLocalProvider(LocalLightTheme provides !darkTheme, LocalAccent provides accentState) {
         // The listener's choice of face; see PreferencesStore.systemFont.
         val context = androidx.compose.ui.platform.LocalContext.current
         val systemFont by remember(context) {
@@ -193,6 +189,26 @@ private val LightInk = Color(0xFF15161A)
  */
 val Ink: Color
     @Composable get() = LocalInkOverride.current ?: MaterialTheme.colorScheme.onSurface
+
+/** The accent's own State, so that a new one reaches only what reads it; see [Accent]. */
+private val LocalAccent = staticCompositionLocalOf<androidx.compose.runtime.State<Color>> {
+    androidx.compose.runtime.mutableStateOf(DefaultAccent)
+}
+
+/**
+ * The colour of the record playing, or of the record's own page: the app's one
+ * accent. Not the scheme's `primary`, which is the ink; see [SquareTheme].
+ */
+val Accent: Color
+    @Composable get() = LocalAccent.current.value
+
+/**
+ * [Accent], sliding to a new one when the song changes: for the few things
+ * that show it all the time, where a snap reads as a glitch. Each composes
+ * itself again while it slides, and nothing else does.
+ */
+val SlidingAccent: Color
+    @Composable get() = animateColorAsState(Accent, tween(600), label = "accent").value
 
 /**
  * The app's own ink, whatever the page around it has done to the theme: for a

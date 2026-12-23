@@ -18,7 +18,25 @@ import android.os.Build
  * mid-range, which costs a flagship nobody has heard of only the frost.
  */
 object DeviceTier {
-    val midRange: Boolean by lazy { !flagship() }
+    val midRange: Boolean by lazy { forced() ?: !flagship() }
+
+    /**
+     * Dev builds: the tier forced from adb, to measure one phone as the other,
+     * from the app's next start: `setprop debug.square.tier mid` or `high`.
+     */
+    private fun forced(): Boolean? {
+        if (!dev.lelonio.square.BuildConfig.GLASS_FLAGS) return null
+        return when (prop("debug.square.tier")) {
+            "mid" -> true
+            "high" -> false
+            else -> null
+        }
+    }
+
+    /** A system property set from adb, for dev builds to be tried with. */
+    private fun prop(name: String): String? = runCatching {
+        Runtime.getRuntime().exec(arrayOf("getprop", name)).inputStream.bufferedReader().use { it.readText().trim() }
+    }.getOrNull()
 
     private fun flagship(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

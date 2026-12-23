@@ -327,7 +327,7 @@ class AudioOutput {
                 output.play()
             }
             applyReverb()
-            fadeExecutor.execute { ramp(output, 1f, FADE_IN_MS, generation) }
+            fadeExecutor.execute { ramp(output, 1f, riseMs(), generation) }
         }
     }
 
@@ -385,7 +385,7 @@ class AudioOutput {
             if (resumed) {
                 val generation = fadeGeneration.incrementAndGet()
                 if (output != null && !discarding) {
-                    fadeExecutor.execute { ramp(output, 1f, FADE_IN_MS, generation) }
+                    fadeExecutor.execute { ramp(output, 1f, riseMs(), generation) }
                 }
             }
             output?.runCatching {
@@ -440,7 +440,35 @@ class AudioOutput {
         fadeOutThen(SKIP_FADE_OUT_MS, action)
     }
 
+    /**
+     * The music that starts here next comes up over [durationMs], under the end
+     * of what another output is playing: a crossfade's other half. Started as
+     * ever, in a quarter of a second, the new song stood at full level over the
+     * old one for as long as that took to go.
+     */
+    fun riseOver(durationMs: Long) {
+        riseAskedAt = android.os.SystemClock.elapsedRealtime()
+        riseAsked = durationMs
+        riseUntil = 0
+    }
+
+    @Volatile private var riseAsked = 0L
+    @Volatile private var riseAskedAt = 0L
+    @Volatile private var riseUntil = 0L
+
+    /** How long the music takes to come up now: what is left of the rise asked for, or a start's own moment. */
+    private fun riseMs(): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (riseAsked > 0) {
+            if (now - riseAskedAt < RISE_WAIT_MS) riseUntil = now + riseAsked
+            riseAsked = 0
+        }
+        return (riseUntil - now).coerceAtLeast(FADE_IN_MS)
+    }
+
     fun fadeOutThen(durationMs: Long, action: () -> Unit) {
+        riseAsked = 0
+        riseUntil = 0
         val output = synchronized(this) {
             track?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }
         }
@@ -478,7 +506,7 @@ class AudioOutput {
                 suspendReverb()
                 discarding = false
             }
-            ramp(output, 1f, FADE_IN_MS, generation)
+            ramp(output, 1f, riseMs(), generation)
         }
     }
 
@@ -499,7 +527,7 @@ class AudioOutput {
             val generation = fadeGeneration.incrementAndGet()
             discarding = false
             val output = track ?: return
-            fadeExecutor.execute { ramp(output, 1f, FADE_IN_MS, generation) }
+            fadeExecutor.execute { ramp(output, 1f, riseMs(), generation) }
         }
     }
 
@@ -577,9 +605,19 @@ class AudioOutput {
     ) {
         val steps = (durationMs / FADE_STEP_MS).toInt().coerceAtLeast(1)
         val start = currentGain
+        // A crossfade's halves on a quarter of a sine: at a constant power
+        // together, where straight lines sink in the middle. A short fade is
+        // only there to spare the ear a click.
+        val curved = durationMs > CURVED_FROM_MS
         for (step in 1..steps) {
             if (fadeGeneration.get() != generation) return
-            val gain = start + (target - start) * step / steps
+            val along = step.toFloat() / steps
+            val gone = when {
+                !curved -> along
+                target > start -> kotlin.math.sin(along * Math.PI / 2).toFloat()
+                else -> 1f - kotlin.math.cos(along * Math.PI / 2).toFloat()
+            }
+            val gain = start + (target - start) * gone
             currentGain = gain
             if (runCatching { output.setVolume(gain * duckFactor) }.isFailure) return
             try {
@@ -1128,7 +1166,7 @@ class AudioOutput {
         if (!held) created.play()
         if (playing && !held) {
             val generation = fadeGeneration.incrementAndGet()
-            fadeExecutor.execute { ramp(created, 1f, FADE_IN_MS, generation) }
+            fadeExecutor.execute { ramp(created, 1f, riseMs(), generation) }
         }
         track = created
         configuredSampleRate = sampleRate
@@ -1171,6 +1209,12 @@ class AudioOutput {
         /** Frames taken from the separator at a time: a tenth of a second. */
         const val STEMS_CHUNK = 4410
         const val FADE_STEP_MS = 10L
+
+        /** How long a rise asked for waits for its music; see riseOver. */
+        const val RISE_WAIT_MS = 6_000L
+
+        /** Longer than any skip's fade: a crossfade. */
+        const val CURVED_FROM_MS = 1_500L
 
         /** Decay range, in milliseconds: a live room up to a large hall. */
         const val MIN_DECAY_MS = 500f

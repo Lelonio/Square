@@ -356,19 +356,29 @@ fun FloatingMiniPlayer(
         // The old bar's own hairline, back where the wave was: a coloured line
         // along the bottom of the pill. It says where the track is without
         // asking to be read, which on a strip this size is the whole job.
-        androidx.compose.material3.LinearProgressIndicator(
+        ProgressLine(
             progress = {
                 val duration = state.durationMs
                 if (duration > 0) (positionMs.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
             },
+            trackColor = contentColor.copy(alpha = 0.18f),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = contentColor.copy(alpha = 0.18f),
-            drawStopIndicator = {},
         )
     }
+}
+
+/** The line itself, on its own: it slides to each song's colour, and composes nothing but itself while it does. */
+@Composable
+private fun ProgressLine(progress: () -> Float, trackColor: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    androidx.compose.material3.LinearProgressIndicator(
+        progress = progress,
+        modifier = modifier,
+        color = dev.lelonio.square.ui.theme.SlidingAccent,
+        trackColor = trackColor,
+        drawStopIndicator = {},
+    )
 }

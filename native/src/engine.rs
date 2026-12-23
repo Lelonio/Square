@@ -1226,14 +1226,14 @@ pub fn set_sleep_timer(value: i64) -> EngineResult<()> {
 /// Which file on the phone each local entry of a playlist is, as the app
 /// matched it: a JSON object of `spotify:local:` URIs to file paths. Replaces
 /// what was set before; see librespot-playback's local_file.
-pub fn set_local_files(json: &str) -> EngineResult<()> {
+pub fn set_local_files(json: &str, store: &str) -> EngineResult<()> {
     let files: std::collections::HashMap<String, String> =
         serde_json::from_str(json).map_err(|e| format!("local files: {e}"))?;
     let files = files
         .into_iter()
         .filter_map(|(uri, path)| Some((SpotifyUri::from_uri(&uri).ok()?, std::path::PathBuf::from(path))))
         .collect();
-    librespot_playback::local_file::set_app_files(files);
+    librespot_playback::local_file::set_app_files(files, std::path::PathBuf::from(store));
     Ok(())
 }
 
@@ -2424,7 +2424,11 @@ pub fn play() -> EngineResult<()> {
     // arrives then is Android's, not the listener's: focus coming back, a
     // service waking. The listener's own play is sent to the device that is
     // actually playing, by the app, and never reaches this.
-    if elsewhere_active() {
+    //
+    // Not with the player on its own, which takes nothing from anyone: a song
+    // kept on this phone in the middle of Soloist's queue is played while the
+    // account rightly has Soloist as the one playing.
+    if elsewhere_active() && !player_only() {
         log::info!("play: another device has playback, ignoring");
         return Ok(());
     }
@@ -2782,4 +2786,53 @@ pub fn shutdown() {
         // Dropping the runtime from a JNI thread is fine: no tokio context here.
         engine.rt.shutdown_timeout(Duration::from_secs(2));
     }
+}
+
+// ---------------------------------------------------------------- file voice
+//
+// One song kept on this phone, played by the player alone while Soloist waits
+// on it with the queue; see docs/playback-core.md. Nothing here goes through
+// Connect, looks at which device the account has playing, or knows of a next
+// song. What is heard is reported to the account's history as any other song
+// is: that is done from the player's events (see [`History`]).
+
+/// Plays [uri] from its file, from [position_ms]; an error when it has none.
+///
+/// [context_uri] is where Soloist plays the song from, which the listen is
+/// filed under.
+pub fn file_load(uri: &str, play: bool, position_ms: u32, context_uri: &str) -> EngineResult<()> {
+    let parsed = SpotifyUri::from_uri(uri).map_err(|e| format!("bad uri {uri}: {e}"))?;
+    if !matches!(parsed, SpotifyUri::Local { .. }) && !crate::downloads::has(uri) {
+        return Err(format!("{uri} is not on the phone"));
+    }
+    if let Ok(mut stored) = CONTEXT_URI.lock() {
+        *stored = context_uri.to_string();
+    }
+    // No queue: what the engine had of one is not what comes next, and it
+    // would fetch the song after this one from it.
+    if let Ok(mut stored) = QUEUE.lock() {
+        stored.clear();
+        QUEUE_AT.store(0, Ordering::SeqCst);
+    }
+    // Heard at once, whatever a load of before still kept the output shut for.
+    PLAYBACK_ARMED.store(true, Ordering::SeqCst);
+    log::info!("file voice: {uri} at {position_ms} ms, play={play}");
+    with_bundle(|e| e.player.load(parsed, play, position_ms))
+}
+
+pub fn file_play() -> EngineResult<()> {
+    PLAYBACK_ARMED.store(true, Ordering::SeqCst);
+    with_bundle(|e| e.player.play())
+}
+
+pub fn file_pause() -> EngineResult<()> {
+    with_bundle(|e| e.player.pause())
+}
+
+pub fn file_stop() -> EngineResult<()> {
+    with_bundle(|e| e.player.stop())
+}
+
+pub fn file_seek(position_ms: u32) -> EngineResult<()> {
+    with_bundle(|e| e.player.seek(position_ms))
 }

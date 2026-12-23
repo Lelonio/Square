@@ -54,6 +54,9 @@ class ContextCacheStore(context: Context) {
             .onFailure { file.delete() }
             .getOrNull()
             ?.takeIf { it.savedAt > System.currentTimeMillis() - MAX_AGE_MS }
+            // Kept from before uploaded files were told from podcasts: a list
+            // that has not changed is not read again to find out.
+            ?.let { it.copy(tracks = ImportedFiles.asSongs(it.tracks)) }
             ?: return@withContext null
 
         // Written before the entry carried what it is a copy of. Filled in

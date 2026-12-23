@@ -33,12 +33,27 @@ object StreamQuality {
     /** Which engine the music comes from; see PlaybackService. */
     fun setFront(soloist: Boolean) {
         _soloistInFront.value = soloist
+        file = false
         publish()
     }
 
+    /**
+     * A song of Soloist's queue is played from its file, by librespot, with
+     * Soloist waiting on it: what is heard is the file, whatever Soloist says
+     * of the stream it has ready.
+     */
+    fun setFile(on: Boolean) {
+        file = on
+        publish()
+    }
+
+    @Volatile
+    private var file = false
+
     private fun publish() {
-        _shown.value = if (_soloistInFront.value) _soloist.value else _librespot.value
-        _downloaded.value = !_soloistInFront.value && _librespotDownloaded.value && _librespot.value != null
+        val soloist = _soloistInFront.value && !file
+        _shown.value = if (soloist) _soloist.value else _librespot.value
+        _downloaded.value = !soloist && _librespotDownloaded.value && _librespot.value != null
     }
 
     /** From Soloist: a codec as it logs it ("flac", "vorbis", ...) and its bitrate in bit/s. */

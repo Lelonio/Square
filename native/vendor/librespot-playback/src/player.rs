@@ -2640,6 +2640,11 @@ impl Future for PlayerInternal {
                             self.reload_track(track_id, play_request_id, position_ms);
                         }
                     }
+                } else if !matches!(self.state, PlayerState::Invalid) {
+                    // LOCAL PATCH: the output would not open and the song was
+                    // paused for it, just above: a paused song, not a broken
+                    // player, and no reason to end the whole app.
+                    warn!("paused: the output could not be opened");
                 } else {
                     error!("PlayerInternal poll: Invalid PlayerState");
                     exit(1);
@@ -3627,6 +3632,29 @@ impl PlayerInternal {
                 "Player::handle_command_load called from invalid state: {:?}",
                 self.state
             )));
+        }
+
+        // LOCAL PATCH: said for a track that is ready already, too, as for one
+        // that has to be loaded. The app waits for it before it believes that a
+        // song asked for again is playing: the last word it had on that song is
+        // from the time before. Left out, the song was heard and the screen
+        // stayed on loading for half a minute.
+        let ready = match (&self.state, &self.preload) {
+            (
+                PlayerState::EndOfTrack { track_id: at, .. }
+                | PlayerState::Playing { track_id: at, .. }
+                | PlayerState::Paused { track_id: at, .. },
+                _,
+            ) if *at == track_id => true,
+            (_, PlayerPreload::Ready { track_id: at, .. }) => *at == track_id,
+            _ => false,
+        };
+        if ready && !keep_position {
+            self.send_event(PlayerEvent::Loading {
+                track_id: track_id.clone(),
+                play_request_id,
+                position_ms,
+            });
         }
 
         // Now we check at different positions whether we already have a pre-loaded version

@@ -44,6 +44,7 @@ object LocalFileBindings {
     /** Everything kept, to the engine: on every match, and when it starts. */
     fun push() {
         if (bindings.isEmpty()) return
-        runCatching { dev.lelonio.square.nativecore.NativeBridge.setLocalFiles(JSONObject(bindings.toMap()).toString()) }
+        val kept = store?.resolveSibling("local-file-loudness")?.path ?: return
+        runCatching { dev.lelonio.square.nativecore.NativeBridge.setLocalFiles(JSONObject(bindings.toMap()).toString(), kept) }
     }
 }

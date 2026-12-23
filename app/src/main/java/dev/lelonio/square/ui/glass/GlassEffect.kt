@@ -380,6 +380,18 @@ private const val HighlightAngleFrozen = (HighlightAngleMin + HighlightAngleMax)
 val LocalGlassEffectConfig = staticCompositionLocalOf { GlassEffectConfig() }
 
 /**
+ * The film of the glass around here, where the page gives it one: the record's
+ * own, in the player. Beside the config and not in it, since a config that
+ * changes composes everything under it again.
+ */
+val LocalGlassFilm = androidx.compose.runtime.compositionLocalOf { Color.Unspecified }
+
+/** The colour set by hand in the settings, or the page's own; see [LocalGlassFilm]. */
+@Composable
+internal fun GlassEffectConfig.film(): Color =
+    if (surfaceTintColor.isSpecified) surfaceTintColor else LocalGlassFilm.current
+
+/**
  * While this returns true, every glass surface in scope holds the last thing it
  * sampled instead of recording the screen again.
  *
@@ -400,6 +412,26 @@ val LocalGlassFrozen = staticCompositionLocalOf<() -> Boolean> { { false } }
  * recorded, blurred and refracted afresh for each frame of the opening.
  */
 val LocalGlassHeldWhileMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/**
+ * While this returns true the bar and the pill are on their way out of the screen
+ * or back into it, and their glass is not worked out again: each pane keeps what
+ * it has and carries it along.
+ */
+val LocalBarsMoving = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** Longer than the bars are ever under way, so nothing is taken afresh on the way. */
+const val BARS_HOLD_MS = 900f
+
+/**
+ * How much of what the bar and the pill sample is shown. Nothing while they come
+ * back into the screen, on their film alone, and up softly once they are there
+ * and the glass is worked out again.
+ */
+val LocalBarsShown = staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/** What a bar is made of, solid, until its glass is shown. */
+fun barGround(light: Boolean): Color = if (light) Color(0xFFEDEDF0) else Color(0xFF1D1D20)
 
 /** The backdrop content (app UI) that glass surfaces sample from. */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdrop provided") }
@@ -501,7 +533,20 @@ fun Modifier.liquidGlass(
      * material runs; elsewhere the members draw their own glass.
      */
     group: (() -> GlassGroupFrame)? = null,
+    /**
+     * For the bars, which show a page that is moving under them during a tab
+     * change: for that time the page is photographed thirty times a second
+     * rather than on every frame. The material stays what it is, so there is
+     * nothing to see switching.
+     */
+    easesOnTabs: Boolean = false,
+    /**
+     * The player's clear glass, wherever this is: the film, the light and the
+     * edge of the material, with nothing behind it sampled, blurred or bent.
+     */
+    alwaysClear: Boolean = false,
 ): Modifier {
+    val eased = easesOnTabs && dev.lelonio.square.ui.components.TabMotion.moving
     // The plain film while the player or a page moves, on a mid-range phone;
     // see FrameRate.glassLite.
     @Suppress("NAME_SHADOWING")
@@ -541,8 +586,12 @@ fun Modifier.liquidGlass(
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current
-    val heldStill: () -> Boolean = remember(frozen, appFrozen) {
-        if (frozen === appFrozen) frozen else ({ frozen() || appFrozen() })
+    val barsMoving = LocalBarsMoving.current
+    val barsShown = LocalBarsShown.current
+    val ground = barGround(dev.lelonio.square.ui.theme.LocalLightTheme.current)
+    val heldStill: () -> Boolean = remember(frozen, appFrozen, eased) {
+        // Held while eased, and let go every EASED_FRAME_MS.
+        if (eased) ({ true }) else if (frozen === appFrozen) frozen else ({ frozen() || appFrozen() })
     }
     // Pixel-sized effect parameters operate on the backdrop layer at its recorded
     // resolution, so they are pre-multiplied by the resolution scale to keep the
@@ -564,9 +613,15 @@ fun Modifier.liquidGlass(
     // already reads a palette from — no per-frame readback of the screen, which
     // is how the library's own adaptive-luminance demo does it and why that
     // demo costs a capture and a pixel copy every frame.
-    val backdropLuminance = LocalBackdropLuminance.current
-    val surfaceTintColor = tinted(if (config.surfaceTintColor.isSpecified) {
-        config.surfaceTintColor
+    //
+    // And read only by a pane that shows it. The iOS 27 material has a colour
+    // of its own and no film, and it is the glass drawn by default: asking for
+    // the cover's light and colour all the same, every pane on screen, and all
+    // of a player kept made while shut, was composed again with every song.
+    val showsFilm = !upstreamCapable || !config.ios27 ||
+        shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported()) || !isGlassAllowed()
+    val surfaceTintColor = if (!showsFilm) Color(0xFF23232A) else tinted(if (config.film().isSpecified) {
+        config.film()
     } else if (dev.lelonio.square.ui.theme.LocalInkOverride.current != null) {
         // A surface whose ink was chosen for it takes the opposite film.
         //
@@ -581,7 +636,7 @@ fun Modifier.liquidGlass(
     } else {
         // Between the two across the middle of the range rather than at a line,
         // so a cover that is merely light does not flip the chrome.
-        val bright = ((backdropLuminance - BRIGHT_FROM) / (BRIGHT_TO - BRIGHT_FROM))
+        val bright = ((LocalBackdropLuminance.current - BRIGHT_FROM) / (BRIGHT_TO - BRIGHT_FROM))
             .coerceIn(0f, 1f)
         lerp(Color(0xFF4A4A4E), Color(0xFF23232A), bright)
     }, config)
@@ -687,7 +742,7 @@ fun Modifier.liquidGlass(
     // it. Below Android 13 the chain below is the app's own, as before.
     val upstream = upstreamCapable
     val lightPage = !config.darkGlass && isLightGlassPage()
-    val clear = clearGlass() && upstream
+    val clear = (alwaysClear || clearGlass()) && upstream
     val filmless = filmless()
     val upstreamSettings = (
         if (config.ios27) {
@@ -758,6 +813,7 @@ fun Modifier.liquidGlass(
         touch,
         group,
         lightPage,
+        eased,
     ) {
         if (upstream) {
             {
@@ -776,6 +832,11 @@ fun Modifier.liquidGlass(
                     val pressed = touch?.invoke()
                     liquidGlassMaterial(upstreamSettings, pressed?.position, pressed?.intensity ?: 0f)
                 }
+                // After the material, which sets a hold of its own.
+                if (eased) holdRefreshMillis = EASED_FRAME_MS
+                if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+                backdropShown = barsShown
+                backdropGround = ground
             }
         } else {
         {
@@ -785,6 +846,10 @@ fun Modifier.liquidGlass(
             if (chainBlurPx > 0f) {
                 blur(chainBlurPx)
             }
+            if (eased) holdRefreshMillis = EASED_FRAME_MS
+            if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS
+            backdropShown = barsShown
+            backdropGround = ground
             if (!plainBlur &&
                 applyEdgeEffects &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -931,6 +996,9 @@ fun Modifier.liquidGlass(
     )
 }
 
+/** How old a bar's picture of the page may get during a tab change. */
+private const val EASED_FRAME_MS = 33f
+
 /** A hue nobody asked for; see [GlassEffectConfig.tintHue]. */
 const val NO_TINT = -1f
 
@@ -991,7 +1059,7 @@ fun GlassEffectConfig.toLiquidGlassSettings(
     val light = dev.lelonio.square.ui.theme.LocalLightTheme.current
     val film = tinted(
         when {
-            surfaceTintColor.isSpecified -> surfaceTintColor
+            film().isSpecified -> film()
             light -> Color(0xFFFAFAFA)
             else -> Color(0xFF23232A)
         },

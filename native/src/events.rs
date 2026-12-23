@@ -292,7 +292,7 @@ async fn send(session: &Session, body: &[u8]) -> Sent {
     };
     match tokio::time::timeout(SEND_LIMIT, request).await {
         Ok(Ok(response)) if response.status_code == 200 => {
-            log::debug!("event {kind} accepted");
+            log::info!("event {kind} accepted");
             Sent::Accepted
         }
         // A server error is the server's moment, not the event's fault.

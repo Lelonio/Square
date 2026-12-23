@@ -62,8 +62,8 @@ android {
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
         targetSdk = 35
-        versionCode = 88
-        versionName = "2.13.6"
+        versionCode = 89
+        versionName = "2.14.0"
         buildConfigField("boolean", "VERBOSE_LOG", "false")
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 
@@ -389,9 +389,15 @@ val cargoBuild by tasks.registering(Exec::class) {
     // ("requires rustc 1.88") points at the crates rather than at the toolchain.
     val cargo = File(System.getProperty("user.home"), ".cargo/bin/cargo")
         .takeIf { it.canExecute() }?.absolutePath ?: "cargo"
+    // A dev build takes the crate's quick profile: seconds for a change in the
+    // engine where the release takes over two minutes. Only when every task
+    // asked for is a dev one; the profile is part of the command, so a release
+    // after it never ships what it left in jniLibs.
+    val asked = gradle.startParameter.taskNames
+    val quick = asked.isNotEmpty() && asked.all { "Dev" in it }
     commandLine(
         listOf(cargo, "ndk") + abiArgs +
-            listOf("-P", "26", "-o", outputDir, "build", "--release"),
+            listOf("-P", "26", "-o", outputDir, "build", "--profile", if (quick) "quick" else "release"),
     )
 
     // Everything is resolved here rather than in a doFirst block: a task action

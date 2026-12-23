@@ -77,6 +77,7 @@ import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.MusicNotes
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
+import com.adamglin.phosphoricons.regular.Lightning
 import com.adamglin.phosphoricons.regular.Check
 import dev.lelonio.square.R
 import dev.lelonio.square.SquareApplication
@@ -162,7 +163,7 @@ fun GlassPage(backdrop: Backdrop, contentPadding: PaddingValues, header: @Compos
                         SettingsDivider()
                         GlassSwitch(
                             label = stringResource(R.string.glass_clear_player),
-                            icon = PhosphorIcons.Regular.Gauge,
+                            icon = PhosphorIcons.Regular.Lightning,
                             checked = config.clearPlayer,
                             backdrop = backdrop,
                             onChange = store::setClearPlayer,
@@ -419,7 +420,7 @@ private fun GlassPreview(config: GlassEffectConfig, backdrop: Backdrop) {
     // the preview brings its own — a band of it, recorded into a layer the
     // shapes below sample instead of the page.
     val stage = rememberLayerBackdrop()
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.Accent
     Box(
         Modifier
             .fillMaxWidth()
@@ -624,7 +625,7 @@ private fun TintRow(
             Text(
                 stringResource(if (on) R.string.glass_tint_clear else R.string.glass_tint_none),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (on) MaterialTheme.colorScheme.primary else InkDim,
+                color = if (on) dev.lelonio.square.ui.theme.Accent else InkDim,
                 modifier = Modifier
                     .clip(ContinuousCapsule())
                     .clickable(enabled = on) { onHue(null) }
@@ -904,7 +905,7 @@ internal val ROW_TEXT_START = 60.dp
  * that did it marked in green; the tiles and the ticks follow the choice.
  */
 @Composable
-internal fun settingsAccent(): Color = LocalSettingsAccent.current ?: MaterialTheme.colorScheme.primary
+internal fun settingsAccent(): Color = LocalSettingsAccent.current ?: dev.lelonio.square.ui.theme.Accent
 
 /**
  * The accent for one whole page, worked out once.
@@ -921,7 +922,7 @@ internal fun rememberSettingsAccent(): Color {
     val context = LocalContext.current
     val store = remember(context) { (context.applicationContext as SquareApplication).glass }
     val config by store.config.collectAsStateWithLifecycle()
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.Accent
     if (config.tintHue < 0f) return accent
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
@@ -964,7 +965,7 @@ internal fun SettingsChoiceRow(
             Icon(
                 PhosphorIcons.Regular.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(18.dp),
             )
         }

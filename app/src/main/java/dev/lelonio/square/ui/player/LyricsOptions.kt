@@ -456,7 +456,7 @@ private fun VisualSliderRow(
             valueRange = valueRange,
             visibilityThreshold = 0.001f,
             backdrop = backdrop,
-            accentColor = MaterialTheme.colorScheme.primary,
+            accentColor = dev.lelonio.square.ui.theme.Accent,
             trackColor = GlassInk.copy(alpha = 0.22f),
             modifier = Modifier.padding(top = 4.dp),
         )

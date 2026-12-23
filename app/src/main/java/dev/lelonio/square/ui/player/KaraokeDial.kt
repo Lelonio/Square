@@ -95,6 +95,9 @@ fun KaraokeDial(
         }
     }
 
+    // The model behind it, loaded as the dial opens rather than as the app does.
+    LaunchedEffect(open) { if (open) dev.lelonio.square.playback.stems.Stems.ready() }
+
     LaunchedEffect(open, lastTouch) {
         if (!open) return@LaunchedEffect
         kotlinx.coroutines.delay(IDLE_MS)

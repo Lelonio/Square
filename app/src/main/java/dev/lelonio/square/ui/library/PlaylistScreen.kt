@@ -291,6 +291,8 @@ fun PlaylistScreen(
      * MainViewModel.openLocalFiles.
      */
     onAskLocalPermission: () -> Unit = {},
+    /** On the local files shelf: picks files for the Spotify library. Null where it cannot. */
+    onImport: (() -> Unit)? = null,
     /** Opens the sheet with everything else this page can do. */
     onMenu: () -> Unit = {},
     /** Keeps the page in the library, or lets it go. */
@@ -425,7 +427,14 @@ fun PlaylistScreen(
 
     // Derived, not stored: keeping a second list in state would leave the two
     // able to disagree after a reload.
-    val visible = remember(state.tracks, query, shownSort, shownDescending) {
+    // The local files shelf holds the files uploaded to Spotify too, first,
+    // and either can be shown alone: true for the uploaded, false for those
+    // only here.
+    val localShelf = state.uri == dev.lelonio.square.data.LocalLibrary.CONTEXT_URI
+    var shelfPart by remember(state.uri) { mutableStateOf<Boolean?>(null) }
+    var importInfo by remember(state.uri) { mutableStateOf(false) }
+    if (localShelf) ImportInfo(visible = importInfo, onDismiss = { importInfo = false }, onImport = onImport)
+    val visible = remember(state.tracks, query, shownSort, shownDescending, shelfPart) {
         state.tracks
             .filter { it.matches(query) }
             .sortedWith(shownSort.comparator())
@@ -433,6 +442,11 @@ fun PlaylistScreen(
             // playlist's own order has no comparator to invert, and turning it
             // upside down is exactly what "descending" means there too.
             .let { if (shownDescending) it.reversed() else it }
+            .let { rows ->
+                if (!localShelf) return@let rows
+                val (uploaded, here) = rows.partition { it.imported }
+                (if (shelfPart != false) uploaded else emptyList()) + (if (shelfPart != true) here else emptyList())
+            }
     }
 
     // Taken from *this* screen's cover, not from whatever is playing. The two
@@ -1126,6 +1140,8 @@ fun PlaylistScreen(
             // Only where the reference puts one: a record or a list. An artist
             // page keeps it in the menu, beside the rest of what a page can do.
             canDownload = canDownload && !isArtist && state.kind != MainViewModel.DetailKind.SHOW,
+            // The local files are on the phone already: what importing them is.
+            onInfo = { importInfo = true }.takeIf { localShelf && onImport != null },
             byline = byline,
             bylineArtists = if (state.kind == MainViewModel.DetailKind.ALBUM) {
                 state.tracks.firstOrNull()?.artists.orEmpty()
@@ -1194,6 +1210,14 @@ fun PlaylistScreen(
                     .scrollable(state = headerDrag, orientation = Orientation.Vertical)
                     .pointerInput(Unit) { detectTapGestures {} },
             )
+        }
+
+        // The rows with their keys, made once for the songs shown: made in
+        // the list's own block, they were made again, a string and a pair for
+        // each of a thousand songs, every time anything it reads changed.
+        val rowCount = if (isArtist && !topSongsOpen && query.isBlank()) minOf(TOP_SONGS, rowBudget) else rowBudget
+        val trackRows = remember(visible, rowCount) {
+            visible.take(rowCount).mapIndexed { index, track -> "$index ${track.uri}" to track }
         }
 
         LazyColumn(
@@ -1359,6 +1383,17 @@ fun PlaylistScreen(
                 }
             }
 
+            if (localShelf && onImport != null && rowBudget > 0 && !state.loading) {
+                item(key = "imports", contentType = "imports") {
+                    ImportRows(
+                        part = shelfPart,
+                        onPart = { shelfPart = if (shelfPart == it) null else it },
+                        onImport = onImport,
+                        backdrop = pageBackdrop,
+                    )
+                }
+            }
+
             if (audioPermissionNeeded) item(key = "localAudioPermission", contentType = "status") {
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
                     LiquidButton(onClick = onAskLocalPermission, backdrop = pageBackdrop, contentPadding = 18.dp) {
@@ -1431,19 +1466,20 @@ fun PlaylistScreen(
                     // Index in the key as well as the URI: a playlist may hold
                     // the same track twice, and duplicate keys crash the list.
                     // While reorderable, the drag's own keys; see dragRows.
-                    items = when {
-                        reorderable -> dragRows
-                        isArtist && !topSongsOpen && query.isBlank() ->
-                            visible.take(minOf(TOP_SONGS, rowBudget)).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                        else -> visible.take(rowBudget).mapIndexed { index, track -> "$index ${track.uri}" to track }
-                    },
+                    items = if (reorderable) dragRows else trackRows,
                     key = { _, row -> row.first },
                     contentType = { _, _ -> "track" },
                 ) { index, (rowKey, track) ->
                     // The row itself, lifted while dragged, with its handle
                     // when the list can be reordered.
                     val row: @Composable (Boolean, Modifier?) -> Unit = { lifted, handle ->
-                    val lift by animateFloatAsState(if (lifted) 1f else 0f, label = "row lift")
+                    // Only where a row can be lifted: an animation made for
+                    // every row is part of what a new row costs a scroll.
+                    val lift = if (reorderable) {
+                        animateFloatAsState(if (lifted) 1f else 0f, label = "row lift").value
+                    } else {
+                        0f
+                    }
                     // Faded in as the list arrives; nothing moves after that,
                     // but for the rows a drag passes, which the drag moves.
                     val ruled = index < visible.lastIndex
@@ -1563,6 +1599,14 @@ fun PlaylistScreen(
                         TransitionTag(transition, Modifier.onSizeChanged { tagTall[0] = it.height })
                     }
                     }
+                    }
+                    if (localShelf && onImport != null && !track.imported && visible.getOrNull(index - 1)?.imported != false) {
+                        Text(
+                            stringResource(R.string.only_this_device),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
+                        )
                     }
                     if (reorderable) {
                         ReorderableItem(reorder, key = rowKey) { isDragging ->
@@ -2190,6 +2234,8 @@ private fun DetailHeader(
     download: dev.lelonio.square.data.OwnerState,
     onToggleDownload: () -> Unit,
     canDownload: Boolean,
+    /** In the download's place, where there is something to explain instead. */
+    onInfo: (() -> Unit)? = null,
     backdrop: Backdrop,
     /** 0 fully open, 1 collapsed into the bar. A lambda, so reading it costs a
      * re-layout rather than a recomposition of the header on every frame. */
@@ -2412,6 +2458,17 @@ private fun DetailHeader(
                         state = download,
                         backdrop = backdrop,
                         onClick = onToggleDownload,
+                        tint = ink,
+                    )
+                }
+
+                if (onInfo != null) {
+                    CircleAction(
+                        icon = PhosphorIcons.Bold.Info,
+                        description = stringResource(R.string.import_info),
+                        size = 46.dp,
+                        backdrop = backdrop,
+                        onClick = onInfo,
                         tint = ink,
                     )
                 }
@@ -3050,7 +3107,7 @@ private fun LatestReleaseCard(
                             if (saved) R.string.remove_from_library else R.string.add_to_library,
                         ),
                         tint = if (saved) {
-                            MaterialTheme.colorScheme.primary
+                            dev.lelonio.square.ui.theme.Accent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -3742,7 +3799,7 @@ private fun DownloadMark(state: dev.lelonio.square.data.DownloadState) {
     // which says "all downloaded" a good ten minutes before it is true.
     if (state !is dev.lelonio.square.data.DownloadState.Done && running == null) return
 
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = dev.lelonio.square.ui.theme.Accent
     Box(
         modifier = Modifier
             .padding(end = 6.dp)
@@ -3804,6 +3861,103 @@ private fun DownloadMark(state: dev.lelonio.square.data.DownloadState) {
 private const val PLAYING_FILM = 0.08f
 private const val PLAYING_RIM = 0.10f
 
+/** What importing a file is, and what comes of it, in the listener's terms. */
+@Composable
+private fun ImportInfo(visible: Boolean, onDismiss: () -> Unit, onImport: (() -> Unit)?) {
+    dev.lelonio.square.ui.components.GlassActionSheet(
+        visible = visible,
+        onDismiss = onDismiss,
+        title = stringResource(R.string.import_info),
+        cancelLabel = stringResource(R.string.close),
+    ) {
+        listOf(
+            null to R.string.import_info_what,
+            R.string.import_info_how to R.string.import_info_how_text,
+            R.string.import_info_play to R.string.import_info_play_text,
+            R.string.import_info_room to R.string.import_info_room_text,
+            R.string.import_info_remove to R.string.import_info_remove_text,
+        ).forEach { (heading, text) ->
+            dev.lelonio.square.ui.components.GlassActionSheetText(stringResource(text), heading?.let { stringResource(it) })
+        }
+        if (onImport != null) {
+            dev.lelonio.square.ui.components.GlassActionSheetAction(
+                label = stringResource(R.string.import_row),
+                icon = dev.lelonio.square.ui.icons.CreateIcons.Import,
+                onClick = {
+                    onDismiss()
+                    onImport()
+                },
+            )
+        }
+    }
+}
+
+/** At the head of the local files shelf, as in Spotify's: what to show of it, and the way to add to it. */
+@Composable
+private fun ImportRows(
+    part: Boolean?,
+    onPart: (Boolean) -> Unit,
+    onImport: () -> Unit,
+    backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop,
+) {
+    val running by dev.lelonio.square.data.SpotifyUploads.running.collectAsStateWithLifecycle()
+    Column {
+        Row(
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(true to R.string.filter_imported, false to R.string.filter_this_device).forEach { (which, label) ->
+                dev.lelonio.square.ui.components.FilterChip(
+                    label = stringResource(label),
+                    selected = part == which,
+                    onClick = { onPart(which) },
+                    backdrop = backdrop,
+                )
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .pressable(onImport, shape = RoundedCornerShape(14.dp), pressedScale = 0.985f)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(COVER_ART)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    dev.lelonio.square.ui.icons.CreateIcons.Import,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    stringResource(R.string.import_row),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    if (running > 0) stringResource(R.string.uploads_running, running) else stringResource(R.string.create_import_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TrackRow(
     track: CatalogTrack,
@@ -3840,11 +3994,11 @@ private fun TrackRow(
     // Eased rather than snapped: rows change state on every track advance, and
     // a hard cut in the middle of a list draws the eye more than the change
     // deserves.
-    val highlight by animateFloatAsState(
-        targetValue = if (isCurrent) 1f else 0f,
-        animationSpec = tween(260),
-        label = "row",
-    )
+    val highlight = remember { Animatable(if (isCurrent) 1f else 0f) }
+    LaunchedEffect(isCurrent) {
+        val to = if (isCurrent) 1f else 0f
+        if (highlight.value != to) highlight.animateTo(to, tween(260))
+    }
     val rowInk = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
@@ -3859,12 +4013,13 @@ private fun TrackRow(
             // setting got the light setting's half-white film and the playing
             // row turned into a milky slab over the page.
             .drawBehind {
-                if (highlight <= 0f) return@drawBehind
+                val lit = highlight.value
+                if (lit <= 0f) return@drawBehind
                 val radius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
-                drawRoundRect(rowInk.copy(alpha = PLAYING_FILM * highlight), cornerRadius = radius)
+                drawRoundRect(rowInk.copy(alpha = PLAYING_FILM * lit), cornerRadius = radius)
                 val rim = 0.8.dp.toPx()
                 drawRoundRect(
-                    rowInk.copy(alpha = PLAYING_RIM * highlight),
+                    rowInk.copy(alpha = PLAYING_RIM * lit),
                     topLeft = androidx.compose.ui.geometry.Offset(rim / 2, rim / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - rim, size.height - rim),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.x - rim / 2),
@@ -3989,7 +4144,7 @@ private fun TrackRow(
                 }
                 Text(
                     text = subtitle
-                        ?: "${track.artist} · ${formatDuration(track.durationMs)}",
+                        ?: listOf(track.artist, formatDuration(track.durationMs)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -4016,7 +4171,19 @@ private fun TrackRow(
 
         if (mixAttributes != null) MixTag(mixAttributes)
 
-        IconButton(onClick = onMenu, modifier = Modifier.size(32.dp)) {
+        // A plain target rather than Material's button, which is several times
+        // the work to make and looks the same here.
+        Box(
+            Modifier
+                .size(32.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = androidx.compose.material3.ripple(bounded = false, radius = 20.dp),
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = onMenu,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 PhosphorIcons.Bold.DotsThree,
                 contentDescription = stringResource(R.string.more),
@@ -4189,7 +4356,7 @@ private fun TransitionTag(
         Icon(
             if (transition != null) PhosphorIcons.Regular.Waveform else PhosphorIcons.Regular.Sparkle,
             contentDescription = null,
-            tint = if (transition != null) ink else MaterialTheme.colorScheme.primary,
+            tint = if (transition != null) ink else dev.lelonio.square.ui.theme.Accent,
             modifier = Modifier.size(13.dp),
         )
         Text(

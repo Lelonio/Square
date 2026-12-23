@@ -502,7 +502,7 @@ private fun SleepChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(
                 if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    dev.lelonio.square.ui.theme.Accent
                 } else {
                     MaterialTheme.colorScheme.background
                 },
@@ -556,7 +556,7 @@ private fun PresetRow(
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            dev.lelonio.square.ui.theme.Accent
                         } else {
                             MaterialTheme.colorScheme.background
                         },
@@ -601,7 +601,7 @@ private fun PresetRow(
             Icon(
                 PhosphorIcons.Regular.Plus,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = dev.lelonio.square.ui.theme.Accent,
                 modifier = Modifier.size(16.dp),
             )
             Text(
@@ -734,7 +734,7 @@ private fun EffectSlider(
             // values the ear cannot tell apart.
             visibilityThreshold = 0.001f,
             backdrop = backdrop,
-            accentColor = MaterialTheme.colorScheme.primary,
+            accentColor = dev.lelonio.square.ui.theme.Accent,
             trackColor = GlassInk.copy(alpha = 0.22f),
             modifier = Modifier.padding(top = 4.dp),
         )

@@ -1,5 +1,7 @@
 package dev.lelonio.square.ui.library
 
+import dev.lelonio.square.ui.components.arrives
+import dev.lelonio.square.ui.components.room
 import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.foundation.rememberScrollState
@@ -238,6 +240,12 @@ fun LibraryScreen(
                 mutableStateOf(Order.entries.firstOrNull { it.key == view.order } ?: Order.RECENT)
             }
             var filter by remember { mutableStateOf(Filter.ALL) }
+            val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
+            // The chip lights at once; what is under it changes when the old has gone.
+            var picked by remember { mutableStateOf(filter) }
+            androidx.compose.runtime.LaunchedEffect(picked) {
+                if (picked != filter) chipWave.turn { filter = picked } else chipWave.stay()
+            }
             var sortOpen by remember { mutableStateOf(false) }
             var recapOpen by remember { mutableStateOf(false) }
             // Recorded so the menu has the tiles behind it to blur, rather than
@@ -413,6 +421,7 @@ fun LibraryScreen(
                         layout = layout,
                         order = order,
                         filter = filter,
+                        picked = picked,
                         hasPodcasts = podcasts.isNotEmpty(),
                         backdrop = backdrop,
                         topPadding = contentPadding.calculateTopPadding(),
@@ -421,8 +430,10 @@ fun LibraryScreen(
                             view.grid = it == Layout.GRID
                         },
                         onOrder = { onOrderChosen(it) },
-                        onFilter = { filter = it },
-                        sort = { sortButton(Modifier.padding(end = 20.dp)) },
+                        onFilter = {
+                            picked = it
+                        },
+                        sort = { sortButton(Modifier.arrives("chip").padding(end = 20.dp)) },
                         canEdit = canEdit,
                         onCreatePlaylist = onCreatePlaylist,
                         create = if (createKinds) ({
@@ -437,7 +448,7 @@ fun LibraryScreen(
                                 trigger = createTrigger,
                                 ink = Ink,
                                 buttonSize = 42.dp,
-                                modifier = Modifier.padding(end = 8.dp),
+                                modifier = Modifier.arrives("button").padding(end = 8.dp),
                             )
                         }) else null,
                         onOpenRecap = if (listeningEvents != null) ({ recapOpen = true }) else null,
@@ -453,6 +464,9 @@ fun LibraryScreen(
                     bottom = contentPadding.calculateBottomPadding(),
                 )
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.lelonio.square.ui.components.LocalChipWave provides chipWave,
+                ) {
                 when (layout) {
                     Layout.GRID -> LazyVerticalGrid(
                         state = gridState,
@@ -473,17 +487,21 @@ fun LibraryScreen(
                     ) {
                         if (sideways) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "heading") {
-                                Box(Modifier.bleed(20.dp)) { heading() }
+                                Box(Modifier.bleed(20.dp)) { androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.components.LocalChipWave provides null) { heading() } }
                             }
                         }
                         item(span = { GridItemSpan(maxLineSpan) }, key = "search") {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                dev.lelonio.square.ui.components.LocalChipWave provides null,
+                            ) {
                             dev.lelonio.square.ui.components.ListSearchField(
                                 query = query,
                                 onQuery = { query = it },
                                 placeholder = stringResource(R.string.search_library),
                                 backdrop = backdrop,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.arrives("chip").padding(bottom = 4.dp),
                             )
+                            }
                         }
 
                         // Why the library is shorter than usual, at the top
@@ -495,7 +513,7 @@ fun LibraryScreen(
 
                         if (signInHint) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "sign-in") {
-                                dev.lelonio.square.ui.components.SignInHint(onSignIn = onSignIn)
+                                dev.lelonio.square.ui.components.SignInHint(onSignIn = onSignIn, modifier = Modifier.arrives("row"))
                             }
                         }
 
@@ -555,16 +573,20 @@ fun LibraryScreen(
                             ),
                     ) {
                         if (sideways) {
-                            item(key = "heading") { Box(Modifier.bleed(20.dp)) { heading() } }
+                            item(key = "heading") { Box(Modifier.bleed(20.dp)) { androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.components.LocalChipWave provides null) { heading() } } }
                         }
                         item(key = "search") {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                dev.lelonio.square.ui.components.LocalChipWave provides null,
+                            ) {
                             dev.lelonio.square.ui.components.ListSearchField(
                                 query = query,
                                 onQuery = { query = it },
                                 placeholder = stringResource(R.string.search_library),
                                 backdrop = backdrop,
-                                modifier = Modifier.padding(bottom = 6.dp),
+                                modifier = Modifier.arrives("chip").padding(bottom = 6.dp),
                             )
+                            }
                         }
 
                         item(key = "offline") {
@@ -575,7 +597,7 @@ fun LibraryScreen(
                             item(key = "sign-in") {
                                 dev.lelonio.square.ui.components.SignInHint(
                                     onSignIn = onSignIn,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                    modifier = Modifier.arrives("row").padding(horizontal = 20.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -619,6 +641,7 @@ fun LibraryScreen(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -742,6 +765,8 @@ private fun Header(
     layout: Layout,
     order: Order,
     filter: Filter,
+    /** The chip that is lit, which is ahead of [filter] while the old leaves. */
+    picked: Filter,
     /** Whether the podcast chip has anything under it. */
     hasPodcasts: Boolean = false,
     backdrop: Backdrop,
@@ -777,11 +802,13 @@ private fun Header(
                 // line that contradicts the screen it sits on.
                 Text(
                     stringResource(filter.count, count),
+                    modifier = Modifier.arrives("overline"),
                     style = MaterialTheme.typography.labelLarge,
                     color = InkDim,
                 )
                 Box(
                     Modifier
+                        .arrives("title")
                         .padding(top = 10.dp)
                         .height(44.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -789,7 +816,7 @@ private fun Header(
                     dev.lelonio.square.ui.components.SquareTitle(
                         stringResource(R.string.library),
                         height = dev.lelonio.square.ui.components.TITLE_HEIGHT,
-                        modifier = Modifier.offset(y = -dev.lelonio.square.ui.components.TITLE_HEIGHT * 0.15f),
+                        modifier = Modifier.offset(y = -dev.lelonio.square.ui.components.TITLE_HEIGHT * 0.05f),
                     )
                 }
             }
@@ -801,7 +828,7 @@ private fun Header(
                     if (onOpenRecap != null) {
                         LiquidButton(
                             onClick = onOpenRecap, backdrop = backdrop,
-                            modifier = Modifier.padding(end = 8.dp).size(42.dp),
+                            modifier = Modifier.arrives("button").padding(end = 8.dp).size(42.dp),
                             contentHeight = 42.dp, contentPadding = 0.dp,
                         ) {
                             Icon(PhosphorIcons.Regular.ChartBar,
@@ -820,6 +847,7 @@ private fun Header(
                             onClick = onCreatePlaylist,
                             backdrop = backdrop,
                             modifier = Modifier
+                                .arrives("button")
                                 .padding(end = 8.dp)
                                 .size(42.dp),
                             contentHeight = 42.dp,
@@ -840,7 +868,7 @@ private fun Header(
                     LiquidButton(
                         onClick = { onLayout(if (layout == Layout.GRID) Layout.LIST else Layout.GRID) },
                         backdrop = backdrop,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.arrives("button").size(42.dp),
                         contentHeight = 42.dp,
                         contentPadding = 0.dp,
                     ) {
@@ -871,17 +899,18 @@ private fun Header(
             Row(
                 Modifier
                     .weight(1f)
+                    .room(10.dp)
                     .then(dev.lelonio.square.ui.components.SideScrollNoBack)
                     .horizontalEdgeFade(chipsScroll)
                     .horizontalScroll(chipsScroll)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
             Filter.entries.filter { it != Filter.PODCASTS || hasPodcasts }.forEach { entry ->
                 dev.lelonio.square.ui.components.FilterChip(
                 backdrop = backdrop,
                     label = stringResource(entry.label),
-                    selected = entry == filter,
+                    selected = entry == picked,
                     onClick = { onFilter(entry) },
                 )
             }
@@ -948,8 +977,7 @@ private fun GridTile(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (pinned) PinMark(Modifier.padding(end = 6.dp))
-            Text(
-                playlist.name,
+            Text(modifier = Modifier.arrives("caption"), text = playlist.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -977,6 +1005,7 @@ private fun ListRow(
     androidx.compose.runtime.CompositionLocalProvider(dev.lelonio.square.ui.LocalPageArea provides area) {
     Row(
         Modifier
+            .arrives("row")
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Ink.copy(alpha = 0.08f * lift))
@@ -1004,7 +1033,7 @@ private fun ListRow(
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
+            modifier = Modifier.arrives("caption")
                 .padding(start = 16.dp)
                 .weight(1f)
                 // Carried over to the page's title; see PageMorph.
@@ -1117,7 +1146,7 @@ private fun PinMark(modifier: Modifier = Modifier) {
         PhosphorIcons.Fill.PushPin,
         contentDescription = stringResource(R.string.pinned),
         tint = InkDim,
-        modifier = modifier.size(14.dp),
+        modifier = modifier.arrives("chip").size(14.dp),
     )
 }
 
@@ -1161,12 +1190,15 @@ private fun ArtistShelf(
     onOpen: (dev.lelonio.square.data.SearchItem) -> Unit,
 ) {
     val uniqueArtists = remember(artists) { artists.distinctBy { it.uri } }
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.lelonio.square.ui.components.LocalCoverKind provides "artist",
+    ) {
     Column(Modifier.padding(bottom = 18.dp)) {
         Text(
             stringResource(R.string.artists_you_follow),
             style = MaterialTheme.typography.titleSmall,
             color = Ink,
-            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+            modifier = Modifier.arrives("caption").padding(start = 4.dp, bottom = 10.dp),
         )
         val uniqueArtists = remember(artists) { artists.distinctBy { it.uri } }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1194,11 +1226,12 @@ private fun ArtistShelf(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.arrives("caption").padding(top = 8.dp),
                     )
                 }
             }
         }
+    }
     }
 }
 
@@ -1307,4 +1340,5 @@ enum class CreateKind(
     MIXED(R.string.create_mixed, R.string.create_mixed_note, dev.lelonio.square.ui.icons.CreateIcons.Mixed),
     BLEND(R.string.create_blend, R.string.create_blend_note, dev.lelonio.square.ui.icons.CreateIcons.Blend),
     JAM(R.string.create_jam, R.string.create_jam_note, dev.lelonio.square.ui.icons.CreateIcons.Jam),
+    IMPORT(R.string.create_import, R.string.create_import_note, dev.lelonio.square.ui.icons.CreateIcons.Import),
 }

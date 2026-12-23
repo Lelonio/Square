@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -144,8 +148,21 @@ fun NowPlayingSheet(
         // the first frame of its opening held that frame for a fifth of a
         // second: the touch seemed not to have been heard. Shut, its layer is
         // at nothing and not drawn at all.
+        //
+        // Not as the app opens, though, with everything else to make: made
+        // once the app is left alone for a moment, since making it holds a
+        // few frames wherever it falls. Opened before that, it is made then,
+        // as on any other phone.
+        var warmed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.withFrameNanos { }
+            kotlinx.coroutines.delay(PLAYER_WARM_AFTER_MS)
+            dev.lelonio.square.ui.perf.LastTouch.awaitQuiet(PLAYER_WARM_QUIET_MS)
+            androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }.first { !it }
+            warmed = true
+        }
         val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-            dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+            dev.lelonio.square.ui.perf.FrameRate.keepPlayer && warmed
         if (expandedVisible || keep) {
             Box(
                 Modifier
@@ -300,3 +317,9 @@ internal fun rememberLightPlayer(): Boolean {
         .collectAsStateWithLifecycle()
     return karaoke > 0f || acapella > 0f
 }
+
+/** How long after the app's first frame a player kept made while shut is made; see NowPlayingSheet. */
+private const val PLAYER_WARM_AFTER_MS = 2_000L
+
+/** And how long the app has to have gone untouched by then: a fling, and the frames after it. */
+private const val PLAYER_WARM_QUIET_MS = 1_500L

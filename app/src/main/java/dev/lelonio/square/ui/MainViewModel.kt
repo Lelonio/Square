@@ -27,7 +27,9 @@ import dev.lelonio.square.data.SpotifyHome
 import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.data.ContextCacheStore
 import dev.lelonio.square.data.GatewayPage
+import dev.lelonio.square.data.ImportedFiles
 import dev.lelonio.square.data.LocalLibrary
+import dev.lelonio.square.data.SpotifyUploads
 import dev.lelonio.square.data.SearchItem
 import dev.lelonio.square.data.ConnectControl
 import dev.lelonio.square.data.ConnectDevice
@@ -1605,7 +1607,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     val files = deviceFiles.ifEmpty { LocalLibrary.tracks(getApplication()).also { deviceFiles = it } }
                     val file = files.firstOrNull { it.uri == trackUri } ?: error("$trackUri is not on this phone")
-                    LocalLibrary.spotifyUri(file).also { uri ->
+                    // Uploaded, it goes in as what plays on every device.
+                    keptUploads().firstOrNull { ImportedFiles.fileOf(it, listOf(file)) != null }?.uri ?: LocalLibrary.spotifyUri(file).also { uri ->
                         // Playable at once from the playlist, without waiting
                         // for its page to be matched again.
                         file.localFile?.let { path -> dev.lelonio.square.data.LocalFileBindings.bind(mapOf(uri to path)) }
@@ -2923,6 +2926,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 keepLibrarySnapshot(it)
                 loadProfile()
                 loadMissingCovers()
+                loadUploads()
                 // Spotify's own shelves, once there is a session to ask with.
                 loadHomeShelves()
                 loadFriends()
@@ -3081,6 +3085,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
             .distinctBy { it.uri }
 
+    /** Whether files can be put into the account's library; see [importFiles]. */
+    val canImport: Boolean get() = container.activeBackend.id == BackendId.SPOTIFY && container.spotifySignedIn
+
+    /** Whether [track] is a file of this phone's that is not there yet; see [uploadToSpotify]. */
+    fun canUpload(track: CatalogTrack): Boolean = canImport && !track.imported &&
+        (LocalLibrary.isLocal(track.uri) || LocalLibrary.isSpotifyLocal(track.uri) && track.localFile != null)
+
+    /** Puts a file of this phone's into the account's library, and says how it went. */
+    fun uploadToSpotify(track: CatalogTrack) = container.applicationScope.launch(Dispatchers.Main) {
+        val file = if (LocalLibrary.isLocal(track.uri)) track else {
+            LocalLibrary.tracks(getApplication()).firstOrNull { it.localFile == track.localFile }
+        }
+        if (file == null) sayUpload(R.string.upload_failed, track.name)
+        else upload(LocalLibrary.contentUri(file.uri), file)
+    }
+
+    /** The files picked, one after another. */
+    fun importFiles(files: List<android.net.Uri>) = files.forEach { file ->
+        // Not this screen's: closing the page is no reason to leave a file half sent.
+        container.applicationScope.launch(Dispatchers.Main) { upload(file, null) }
+    }
+
+    private fun sayUpload(@StringRes text: Int, vararg names: Any) =
+        android.widget.Toast.makeText(getApplication(), string(text, *names), android.widget.Toast.LENGTH_LONG).show()
+
+    private suspend fun upload(source: android.net.Uri, known: CatalogTrack?) {
+        val file = LocalLibrary.tagged(getApplication(), source, known)
+        if (dev.lelonio.square.playback.OfflineMode.active.value || !awaitEngine()) {
+            return sayUpload(R.string.upload_failed, file.name)
+        }
+        // How far it is, and how it went, are the bubble's and the notification's to say.
+        val outcome = SpotifyUploads.upload(getApplication(), container.sharedHttpClient, source, file)
+        android.util.Log.i(TAG, "upload of $source: $outcome")
+        val open = _playlist.value
+        if (open.uri == LocalLibrary.CONTEXT_URI) {
+            openLocalFiles(CatalogPlaylist(uri = LocalLibrary.CONTEXT_URI, name = open.name, artworkUrl = open.artworkUrl))
+        }
+    }
+
+    /** The uploaded files as last read, for the shelf before the network answers. */
+    private suspend fun keptUploads(): List<CatalogTrack> =
+        (contextCache[SpotifyUploads.LIST] ?: container.contextCache.read(SpotifyUploads.LIST)?.also { contextCache[SpotifyUploads.LIST] = it })
+            ?.tracks?.let(ImportedFiles::asSongs).orEmpty()
+
+    private suspend fun readUploads(): List<CatalogTrack>? = SpotifyUploads.tracks()?.also { uploads ->
+        contextCache[SpotifyUploads.LIST] = ContextCacheStore.Entry(uploads, null, System.currentTimeMillis(), SpotifyUploads.LIST)
+        // An empty list is not written; see ContextCacheStore.
+        if (uploads.isEmpty()) container.contextCache.remove(SpotifyUploads.LIST)
+        else container.contextCache.write(SpotifyUploads.LIST, uploads, null)
+    }
+
+    /** Whose each uploaded file is, for the playlists that have one. */
+    private fun loadUploads() = viewModelScope.launch {
+        if (canImport && awaitEngine()) readUploads()
+    }
+
     /** Covers already looked up, so a second visit to the home page is free. */
     private val coverCache = mutableMapOf<String, String>()
 
@@ -3118,6 +3178,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
         if (before.isNotEmpty()) show(before)
 
+        // The covers found put on screen together, at most once a second and
+        // once at the end: one at a time, each one a new library, the whole
+        // app was laid out again for every playlist, twenty times and more
+        // in the first seconds after a start.
+        val found = mutableMapOf<String, String>()
+        var shownAt = System.currentTimeMillis()
+        fun flush() {
+            if (found.isEmpty()) return
+            show(found.toMap())
+            found.clear()
+            shownAt = System.currentTimeMillis()
+        }
+
         // The last opened first: they are the ones at the top of the library.
         val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
         missing.filterNot { it.uri in before }
@@ -3129,12 +3202,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: return@forEach
                 coverCache[playlist.uri] = cover
 
-                // Re-read each time: the list can have been replaced by a refresh
-                // while these were being fetched, one at a time.
-                show(mapOf(playlist.uri to cover))
+                // Re-read each time it is shown: the list can have been
+                // replaced by a refresh while these were being fetched.
+                found[playlist.uri] = cover
+                if (System.currentTimeMillis() - shownAt >= COVERS_SHOWN_EVERY_MS) flush()
             }
+        flush()
         (_state.value as? UiState.Ready)?.let { keepLibrarySnapshot(it) }
     }
+
+    /** How often covers found by [loadMissingCovers] are put on screen together. */
+    private val COVERS_SHOWN_EVERY_MS = 1_000L
 
     /**
      * The first four different covers among a playlist's songs as one picture,
@@ -5360,18 +5438,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             kind = DetailKind.PLAYLIST,
             mine = false,
         )
-        publishPlaylist(base.copy(loading = true))
+        // Read again behind what is shown, when it is this page already.
+        if (_playlist.value.uri != playlist.uri) publishPlaylist(base.copy(loading = true))
 
         playlistJob = viewModelScope.launch {
             val granted = LocalLibrary.granted(getApplication())
-            val tracks = if (granted) LocalLibrary.tracks(getApplication()) else emptyList()
-            publishPlaylist(
-                base.copy(
-                    tracks = tracks,
-                    loading = false,
-                    needsPermission = !granted,
-                ),
-            )
+            val files = if (granted) LocalLibrary.tracks(getApplication()) else emptyList()
+            // With no network, only what is on the phone; and the files alone,
+            // where there is no Spotify library to have put any in.
+            val online = canImport && !dev.lelonio.square.playback.OfflineMode.active.value
+            fun show(uploads: List<CatalogTrack>, used: String = "") {
+                val shelf = ImportedFiles.shelf(files, uploads)
+                publishPlaylist(
+                    base.copy(tracks = shelf, byline = used, loading = false, needsPermission = !granted && shelf.isEmpty()),
+                )
+            }
+            val kept = if (online) keptUploads() else emptyList()
+            show(kept)
+            if (!online || !awaitEngine()) return@launch
+            val uploads = readUploads() ?: kept
+            val used = SpotifyUploads.room()?.let { (all, left) ->
+                val hour = 3_600_000f
+                string(
+                    R.string.uploads_used,
+                    java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format((all - left) / hour),
+                    (all / hour).toInt(),
+                )
+            }
+            if (isActive && _playlist.value.uri == playlist.uri) show(uploads, used.orEmpty())
         }
     }
 
@@ -6335,6 +6429,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _nowPlayingArtPending = MutableStateFlow(false)
     val nowPlayingArtPending: StateFlow<Boolean> = _nowPlayingArtPending.asStateFlow()
 
+    /**
+     * Which song [nowPlayingArt] and [nowPlayingArtPending] are about. The
+     * screen has a new song a moment before it asks about it here, and until
+     * this says so what the two hold is the last song's.
+     */
+    private val _nowPlayingArtFor = MutableStateFlow<String?>(null)
+    val nowPlayingArtFor: StateFlow<String?> = _nowPlayingArtFor.asStateFlow()
+
     private var nowPlayingArtJob: Job? = null
     private var prefetchArtJob: Job? = null
 
@@ -6493,11 +6595,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadNowPlayingArt(uri: String?, title: String, album: String, artist: String) {
         nowPlayingArtJob?.cancel()
         _nowPlayingArt.value = null
-        if (artist.isBlank()) {
-            _nowPlayingArtPending.value = false
-            return
-        }
-        _nowPlayingArtPending.value = true
+        _nowPlayingArtPending.value = artist.isNotBlank()
+        // After the two above, which are this song's from here on.
+        _nowPlayingArtFor.value = uri
+        if (artist.isBlank()) return
         val artStarted = android.os.SystemClock.elapsedRealtime()
         nowPlayingArtJob = viewModelScope.launch {
             launch {
