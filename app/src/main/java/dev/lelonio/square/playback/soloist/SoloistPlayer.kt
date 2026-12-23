@@ -1056,7 +1056,7 @@ class SoloistPlayer(
         val at = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
         behind = null
         val items = from.previous.reversed().map { item(it.song, it.source, from.contextUri) } +
-            item(song, "context", from.contextUri) +
+            playingItem(song, from) +
             from.upcoming.map { item(it.song, it.source, from.contextUri) }
         local = items
         localIndex = from.previous.size
@@ -1160,7 +1160,7 @@ class SoloistPlayer(
         val state = shown()
         val song = state.song ?: return emptyList()
         return state.previous.reversed().map { item(it.song, it.source, state.contextUri) } +
-            item(song, "context", state.contextUri) +
+            playingItem(song, state) +
             state.upcoming.take(MAX_UPCOMING).map { item(it.song, it.source, state.contextUri) }
     }
 
@@ -2739,14 +2739,46 @@ class SoloistPlayer(
 
     // ----------------------------------------------------------------- items
 
-    /** A song of Soloist's as a queue item, with what the app reads from one. */
-    private fun item(song: SoloistEngine.Song, source: String, contextUri: String?): MediaItem {
+    /** The songs seen coming after the end of [carriedOnFrom]'s own, by address. */
+    private val carriedOn = mutableSetOf<String>()
+    private var carriedOnFrom: String? = null
+
+    /**
+     * The song playing. Soloist gives the context for it whatever it came
+     * from, so one that goes on after the list is known by having been seen
+     * coming as such, and is not named after the list.
+     */
+    private fun playingItem(song: SoloistEngine.Song, from: SoloistEngine.State): MediaItem {
+        if (carriedOnFrom != from.contextUri) {
+            carriedOnFrom = from.contextUri
+            carriedOn.clear()
+        }
+        from.upcoming.forEach { if (it.source == "autoplay") carriedOn += it.song.uri }
+        return item(song, "context", from.contextUri, after = song.uri in carriedOn)
+    }
+
+    /**
+     * A song of Soloist's as a queue item, with what the app reads from one;
+     * [after] for one that goes on where the list was over.
+     */
+    private fun item(
+        song: SoloistEngine.Song,
+        source: String,
+        contextUri: String?,
+        after: Boolean = source == "autoplay",
+    ): MediaItem {
         val fromContext = source == "context" && contextUri != null && contextUri != SoloistEngine.LIST_CONTEXT &&
             !contextUri.startsWith("spotify:track:")
         // A song queued by hand is from nowhere: it was named after the
         // playlist playing around it, which read as the song being in it.
         val byHand = source == "queue" || song.uri in SoloistEngine.queuedByHand
-        val label = if (byHand) null else labelFor(song.uri, contextUri)
+        val label = when {
+            // What goes on after a list is not in it, and is not named after
+            // it. Square's own additions may come with a name (the DJ's).
+            after -> labels[song.uri]
+            byHand -> null
+            else -> labelFor(song.uri, contextUri)
+        }
         if (song.name.isEmpty()) {
             known[song.uri]?.let { described ->
                 val extras = Bundle(described.extras ?: Bundle()).apply {

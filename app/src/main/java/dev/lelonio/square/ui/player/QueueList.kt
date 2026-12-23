@@ -187,11 +187,15 @@ internal fun QueueList(queue: List<QueueEntry>, actions: QueueActions) {
                         )
                     }
                 }
-                if (!entry.queued && (previous == null || previous.queued)) {
+                // Also where the playlist is over and something else goes on.
+                val over = previous != null && !previous.queued && previous.contextLabel.isNotEmpty() &&
+                    entry.contextLabel.isEmpty()
+                if (!entry.queued && (previous == null || previous.queued || over)) {
+                    val label = if (over) "" else contextLabel
                     item(key = "context-heading-$position") {
                         Heading(
-                            if (contextLabel.isNotEmpty()) {
-                                stringResource(R.string.queue_next_from, contextLabel)
+                            if (label.isNotEmpty()) {
+                                stringResource(R.string.queue_next_from, label)
                             } else {
                                 stringResource(R.string.queue_next_up)
                             },
