@@ -2069,8 +2069,10 @@ class LibrespotPlayer(
                 // Started exactly one crossfade before the end, so the two
                 // tracks overlap by the length the listener asked for. With the
                 // setting at zero there is nothing to run up to, and the track
-                // is left to end on its own.
-                if (ownsAdvance()) {
+                // is left to end on its own. So it is while a sleep timer waits
+                // for that end: moved on early, the service took the change for
+                // a skip and the music never stopped.
+                if (ownsAdvance() && !SleepTimer.atTrackEnd.value) {
                     val length = queue.items.getOrNull(queue.currentIndex)?.durationMs ?: 0L
                     val fade = crossfade.durationMs().toLong()
                     if (fade > 0 && length > 0 && length - eventPositionMs in 1..fade) {
