@@ -2401,8 +2401,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // itself is a request. Leaving the answer null is what takes the button
         // off the player — the button is drawn from having one.
         if (dev.lelonio.square.playback.OfflineMode.active.value) return
-        videoLookup = viewModelScope.launch(Dispatchers.IO) {
-            val answer = NativeBridge.trackVideo(trackUri) ?: return@launch
+        videoLookup = viewModelScope.launch {
+            // The lookup itself cannot be stopped. Back here an answer for a
+            // song that has been skipped since goes no further.
+            val answer = withContext(Dispatchers.IO) { NativeBridge.trackVideo(trackUri) } ?: return@launch
             val fileId = runCatching {
                 org.json.JSONObject(answer).optString("fileId").takeIf { it.isNotEmpty() }
             }.getOrNull()
