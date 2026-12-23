@@ -891,6 +891,10 @@ pub fn set_network_gone(gone: bool) {
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMED_OUT: &str = "the handshake timed out";
 
+/// How long a second [`reconnect`] waits for the first: a handshake for each
+/// credential there is to try.
+const RECONNECT_WAIT: Duration = Duration::from_secs(2 * HANDSHAKE_LIMIT.as_secs() + 5);
+
 /// Ends when a handshake is not worth waiting for: the network went, or
 /// [`HANDSHAKE_LIMIT`] passed.
 async fn handshake_abandoned() -> &'static str {
@@ -1317,7 +1321,13 @@ pub fn reconnect() -> EngineResult<()> {
     // caller already handles; the new bundle is put back under the lock.
     if RECONNECTING.swap(true, Ordering::SeqCst) {
         // One at a time: a second request would tear down the session the
-        // first is still building.
+        // first is still building. Waited for, not answered at once: whoever
+        // asked looks at the session next, and told "done" in the middle of
+        // the first, it found none and called the app offline for good.
+        let asked = std::time::Instant::now();
+        while RECONNECTING.load(Ordering::SeqCst) && asked.elapsed() < RECONNECT_WAIT {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         return Ok(());
     }
     if OFFLINE.load(Ordering::SeqCst) {
