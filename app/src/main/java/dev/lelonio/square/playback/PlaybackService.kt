@@ -571,6 +571,11 @@ class PlaybackService : MediaLibraryService() {
                     if (!leaveForOffline()) swapPlayer(PlayerKind.SPOTIFY, restore = true)
                 } else if (!offline && leftSoloistOffline) {
                     leftSoloistOffline = false
+                    // Only what is on the phone was handed over. The rest is
+                    // back now rather than with the next song: until then a
+                    // skip went to the next download, past everything between.
+                    (player as? LibrespotPlayer)?.fillUp()
+                    planEngineChange()
                     if (soloistWanted() && playerKind == PlayerKind.SPOTIFY &&
                         !handedOver(player.currentMediaItem?.mediaId)
                     ) {
@@ -1192,12 +1197,13 @@ class PlaybackService : MediaLibraryService() {
     private fun leaveForOffline(): Boolean {
         val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer ?: return false
         if (!oneQueue) return false
-        val (items, index) = soloist.offlineList(::downloadedHere) ?: return false
+        val (whole, at) = soloist.wholeList() ?: return false
+        val (items, index) = soloist.offlineList(whole, at, ::downloadedHere) ?: return false
         val same = items[index].mediaId == soloist.currentMediaItem?.mediaId
         val position = if (same) soloist.currentPosition else 0L
         val playing = soloist.playWhenReady
         if (same && soloist.playsFile) soloist.giveFile()
-        handOver(PlayerKind.SPOTIFY, items, index, position, playing)
+        handOver(PlayerKind.SPOTIFY, items, index, position, playing, cutFrom = whole)
         return true
     }
 
@@ -1210,6 +1216,8 @@ class PlaybackService : MediaLibraryService() {
         playing: Boolean,
         /** A song running into the next, not a change asked for; see below. */
         natural: Boolean = false,
+        /** The queue [items] are only a part of; see LibrespotPlayer.fillUp. */
+        cutFrom: List<androidx.media3.common.MediaItem>? = null,
     ) {
         if (handingOver) return
         handingOver = true
@@ -1261,7 +1269,7 @@ class PlaybackService : MediaLibraryService() {
                 if (back && !overlap) (leaving as? LibrespotPlayer)?.interlude = false
                 (player as? LibrespotPlayer)?.let {
                     it.interlude = leaving is dev.lelonio.square.playback.soloist.SoloistPlayer && !oneQueue
-                    it.handedOver = LibrespotPlayer.HandedOver(shuffled, original)
+                    it.handedOver = LibrespotPlayer.HandedOver(shuffled, original, cutFrom)
                 }
                 (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.goingOn = back
                 val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer

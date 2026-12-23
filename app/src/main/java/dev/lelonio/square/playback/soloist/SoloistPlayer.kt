@@ -466,15 +466,19 @@ class SoloistPlayer(
     /** What plays now is a song's file, which needs no network. */
     val playsFile: Boolean get() = inFile || early
 
+    /** The whole queue and where in it the song shown is; null for an empty one. */
+    fun wholeList(): Pair<List<MediaItem>, Int>? {
+        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
+        return handOverList(uri) ?: (showing() to currentIndex())
+    }
+
     /**
-     * The songs of the queue that are on this phone, around the one shown or
+     * The songs of [whole] that are on this phone, around the one at [at] or
      * the next of them, for librespot to go on with offline; null for none.
      */
-    fun offlineList(here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
-        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
-        val (all, at) = handOverList(uri) ?: (showing() to currentIndex())
-        val before = all.take(at).filter { here(it.mediaId) }
-        val after = all.drop(at).filter { here(it.mediaId) }
+    fun offlineList(whole: List<MediaItem>, at: Int, here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
+        val before = whole.take(at).filter { here(it.mediaId) }
+        val after = whole.drop(at).filter { here(it.mediaId) }
         return if (after.isEmpty()) null else (before + after) to before.size
     }
 

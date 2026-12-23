@@ -1031,10 +1031,31 @@ class LibrespotPlayer(
             engine("interlude") { NativeBridge.setOfflineOnly(value || OfflineMode.active.value) }
         }
 
-    /** The next queue given comes from Soloist: whether it is shuffled, and the list's own order. */
-    class HandedOver(val shuffled: Boolean, val original: List<String>)
+    /**
+     * The next queue given comes from Soloist: whether it is shuffled, and the
+     * list's own order. [whole] is all of it, when only the songs on this
+     * phone were given; see [fillUp].
+     */
+    class HandedOver(val shuffled: Boolean, val original: List<String>, val whole: List<MediaItem>? = null)
 
     var handedOver: HandedOver? = null
+
+    /** What the queue playing was cut from, and which of it was given. */
+    private var cutFrom: Pair<HandedOver, Set<String>>? = null
+
+    /**
+     * The songs left out of the queue for want of a network, back in their
+     * places around the one playing, which goes on.
+     */
+    fun fillUp() {
+        val (from, given) = cutFrom ?: return
+        cutFrom = null
+        if (released || !queue.fillFromMediaItems(from.whole.orEmpty(), given, from.original)) return
+        android.util.Log.i("SquarePlayer", "the whole queue again: ${queue.items.size} tracks at ${queue.currentIndex}")
+        pushOrder()
+        onQueueChanged()
+        invalidateState()
+    }
 
     /** The queue in the order shuffle was turned on in, by uri. */
     val ownOrder: List<String> get() = queue.originalTracks.map { it.uri }
@@ -1271,6 +1292,7 @@ class LibrespotPlayer(
         // queue from Soloist is in the order it was playing already.
         val from = handedOver
         handedOver = null
+        cutFrom = from?.takeIf { it.whole != null }?.let { it to mediaItems.mapTo(HashSet()) { item -> item.mediaId } }
         if (from != null) {
             shuffleEnabled = from.shuffled
             if (from.shuffled) queue.markShuffled(from.original)

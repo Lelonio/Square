@@ -141,4 +141,41 @@ class PlayQueueTest {
         assertNull(queue.shuffleOrder)
         assertEquals(queue.items, queue.originalTracks)
     }
+
+    /** Given only the downloads for want of a network, and then the rest again. */
+    @Test fun whatWasLeftOutOfTheQueueGoesBackToItsPlace() {
+        val whole = (0 until 6).map { track("$it") }
+        val given = setOf("1", "4").map { "spotify:track:$it" }.toSet()
+        val queue = PlayQueue()
+        queue.replace(listOf(whole[1], whole[4]), 1)
+        assertTrue(queue.fill(whole, given, emptyList()))
+        assertEquals(listOf("0", "1", "2", "3", "4", "5"), queue.titles)
+        assertEquals("4", queue.playing)
+        assertFalse(queue.fill(whole, whole.map { it.uri }.toSet(), emptyList()))
+    }
+
+    @Test fun whatChangedInTheQueueMeanwhileStaysChanged() {
+        val whole = (0 until 6).map { track("$it") }
+        val given = setOf("1", "3", "4").map { "spotify:track:$it" }.toSet()
+        val queue = PlayQueue()
+        queue.replace(listOf(whole[1], whole[3], whole[4]), 0)
+        queue.remove(1, 2)
+        queue.insertNext(listOf(track("x")))
+        queue.fill(whole, given, emptyList())
+        assertEquals(listOf("0", "1", "x", "2", "4", "5"), queue.titles)
+        assertEquals("1", queue.playing)
+    }
+
+    @Test fun aShuffledQueueFilledUpStillGoesBackToTheListsOwnOrder() {
+        val order = (0 until 5).map { track("$it") }
+        val whole = listOf("3", "0", "4", "2", "1").map { track(it) }
+        val queue = PlayQueue()
+        queue.replace(listOf(whole[1], whole[3]), 0)
+        queue.markShuffled(order.map { it.uri })
+        queue.fill(whole, setOf(whole[1].uri, whole[3].uri), order.map { it.uri })
+        assertEquals(whole.map { it.title }, queue.titles)
+        queue.setShuffled(false)
+        assertEquals(order.map { it.title }, queue.titles)
+        assertEquals("0", queue.playing)
+    }
 }

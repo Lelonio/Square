@@ -272,6 +272,45 @@ class PlayQueue {
     }
 
     /**
+     * Puts back what this queue was given without: the tracks of [whole] that
+     * were not among [given], each after the one it follows there.
+     *
+     * A track that was given and is gone was taken out since, and stays out;
+     * one queued since still comes next. [original] is as in [markShuffled].
+     */
+    fun fill(whole: List<Track>, given: Set<String>, original: List<String>): Boolean {
+        val here = _entries.groupBy { it.track.uri }.mapValues { it.value.toMutableList() }
+        val missing = LinkedHashMap<Long?, MutableList<Entry>>()
+        var after: Long? = null
+        for (track in whole) {
+            if (track.uri in given) here[track.uri]?.removeFirstOrNull()?.let { after = it.id }
+            else missing.getOrPut(after) { mutableListOf() }.add(entryOf(track))
+        }
+        if (missing.isEmpty()) return false
+        val shuffled = isShuffled
+        edit {
+            val filled = missing[null].orEmpty().toMutableList()
+            val held = mutableListOf<Entry>()
+            _entries.forEachIndexed { at, entry ->
+                filled += entry
+                held += missing[entry.id].orEmpty()
+                if (_entries.getOrNull(at + 1)?.track?.queued != true) {
+                    filled += held
+                    held.clear()
+                }
+            }
+            _entries.clear()
+            _entries.addAll(filled)
+        }
+        if (shuffled) markShuffled(original)
+        return true
+    }
+
+    /** [fill], from another player's items. */
+    fun fillFromMediaItems(whole: List<MediaItem>, given: Set<String>, original: List<String>): Boolean =
+        fill(whole.mapNotNull(::toTrack), given, original)
+
+    /**
      * Inserts tracks to play right after the current one.
      *
      * Queueing two tracks in a row has to play them in the order they were
