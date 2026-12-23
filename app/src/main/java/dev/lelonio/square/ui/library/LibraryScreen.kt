@@ -239,7 +239,9 @@ fun LibraryScreen(
             var order by remember {
                 mutableStateOf(Order.entries.firstOrNull { it.key == view.order } ?: Order.RECENT)
             }
-            var filter by remember { mutableStateOf(Filter.ALL) }
+            // Kept, with what is typed below, for the way back from a page
+            // opened from here.
+            var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Filter.ALL) }
             val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
             // The chip lights at once; what is under it changes when the old has gone.
             var picked by remember { mutableStateOf(filter) }
@@ -305,7 +307,7 @@ fun LibraryScreen(
             // What the field at the top of the list is asking for, on top of the
             // chips: the same act as the field inside a record, narrowing what
             // is already here rather than fetching anything.
-            var query by remember { mutableStateOf("") }
+            var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
             val matching = remember(shown, query) {
                 if (query.isBlank()) shown
                 else shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
