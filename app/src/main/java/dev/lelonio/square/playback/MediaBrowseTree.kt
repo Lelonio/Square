@@ -446,16 +446,21 @@ class MediaBrowseTree(
         )
 
         parentId == ID_PLAYLISTS -> {
-            if (!engineReady()) emptyList() else lock.withLock {
-                Catalog.playlists().map { playlist ->
-                    nodeLabels[playlist.uri] = playlist.name
-                    browsable(
-                        playlist.uri,
-                        playlist.name,
-                        MediaMetadata.MEDIA_TYPE_PLAYLIST,
-                        playlist.artworkUrl?.let(Uri::parse),
-                    )
-                }
+            // The source in use: Spotify's engine is not even running with the
+            // other one chosen, and waiting for it ended in an empty shelf.
+            val playlists = when {
+                app.activeBackend.id != dev.lelonio.square.backend.BackendId.SPOTIFY -> app.activeBackend.playlists()
+                engineReady() -> lock.withLock { Catalog.playlists() }
+                else -> emptyList()
+            }
+            playlists.map { playlist ->
+                nodeLabels[playlist.uri] = playlist.name
+                browsable(
+                    playlist.uri,
+                    playlist.name,
+                    MediaMetadata.MEDIA_TYPE_PLAYLIST,
+                    playlist.artworkUrl?.let(Uri::parse),
+                )
             }
         }
 
@@ -464,7 +469,7 @@ class MediaBrowseTree(
         parentId == ID_RECENT ->
             app.recentStore.tracks.value.map { playable(ID_RECENT, it) }
 
-        parentId.startsWith("spotify:") ->
+        parentId.startsWith("spotify:") || app.youtubeBackend.owns(parentId) ->
             tracksOf(parentId).map { playable(parentId, it) }
 
         else -> emptyList()
@@ -480,11 +485,16 @@ class MediaBrowseTree(
     private suspend fun tracksOf(parentId: String): List<CatalogTrack> {
         if (parentId == ID_RECENT) return app.recentStore.tracks.value
         trackCache[parentId]?.let { return it }
-        if (!engineReady()) return emptyList()
+        val youtube = app.youtubeBackend.owns(parentId)
+        if (!youtube && !engineReady()) return emptyList()
 
         return lock.withLock {
             trackCache[parentId] ?: runCatching {
-                Catalog.tracks(Catalog.contextTrackUris(parentId).take(TRACK_LIMIT))
+                if (youtube) {
+                    app.youtubeBackend.tracksOf(parentId).take(TRACK_LIMIT)
+                } else {
+                    Catalog.tracks(Catalog.contextTrackUris(parentId).take(TRACK_LIMIT))
+                }
             }.getOrElse {
                 android.util.Log.w(TAG, "tracks of $parentId failed: $it")
                 emptyList()
@@ -651,7 +661,7 @@ class MediaBrowseTree(
                             // Only a real context can be handed to the engine as
                             // one; a search result list is a set of tracks that
                             // happen to be together.
-                            if (parentId.startsWith("spotify:")) {
+                            if (parentId.startsWith("spotify:") || app.youtubeBackend.owns(parentId)) {
                                 putString(EXTRA_CONTEXT_URI, parentId)
                                 putBoolean(EXTRA_CONTEXT_ORDERED, true)
                             } else {
