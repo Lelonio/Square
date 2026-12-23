@@ -3,6 +3,7 @@ package dev.lelonio.square.ui.settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,9 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -824,7 +828,7 @@ private fun GlassSwitch(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            .switchRow(checked, onChange)
             .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -833,7 +837,7 @@ private fun GlassSwitch(
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
         }
-        PlainToggle(checked = checked, onChange = onChange)
+        PlainToggle(checked = checked)
     }
 }
 
@@ -1027,9 +1031,18 @@ internal fun PlainSlider(
     }
 }
 
-/** The same trade as [PlainSlider], for a switch. */
+/** A row that is a switch: tapped anywhere on it, and read out as one, with its label and state. */
+internal fun Modifier.switchRow(checked: Boolean, onChange: (Boolean) -> Unit): Modifier =
+    toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+
+/**
+ * The same trade as [PlainSlider], for a switch.
+ *
+ * Only the picture of one in a [switchRow], which does the switching. Standing
+ * alone it takes [onChange], and [label] to be read out.
+ */
 @Composable
-internal fun PlainToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun PlainToggle(checked: Boolean, label: String? = null, onChange: ((Boolean) -> Unit)? = null) {
     val accent = settingsAccent()
     val knob by androidx.compose.animation.core.animateDpAsState(
         if (checked) 22.dp else 2.dp,
@@ -1040,7 +1053,12 @@ internal fun PlainToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             .size(width = 46.dp, height = 28.dp)
             .clip(ContinuousCapsule())
             .background(if (checked) accent else Ink.copy(alpha = 0.22f))
-            .clickable { onChange(!checked) },
+            .then(
+                if (onChange == null) Modifier
+                else Modifier
+                    .semantics { label?.let { contentDescription = it } }
+                    .switchRow(checked, onChange),
+            ),
     ) {
         Box(
             Modifier
