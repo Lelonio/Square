@@ -135,7 +135,9 @@ fun PlayerPanelSection(
             .collectAsStateWithLifecycle()
         val reverb by dev.lelonio.square.playback.AudioEffects.reverb
             .collectAsStateWithLifecycle()
-        val effectsOn = speed != 1f || pitch != 1f || reverb > 0f
+        val eightD by dev.lelonio.square.playback.AudioEffects.eightD
+            .collectAsStateWithLifecycle()
+        val effectsOn = speed != 1f || pitch != 1f || reverb > 0f || eightD > 0f
         val karaoke by dev.lelonio.square.playback.AudioEffects.karaoke
             .collectAsStateWithLifecycle()
         // The official SDK mixes its own audio, so it has no effects to offer.
