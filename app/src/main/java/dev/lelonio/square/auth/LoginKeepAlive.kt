@@ -44,7 +44,8 @@ class LoginKeepAlive : Service() {
 
     private fun channel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        // Again where it is there already: that is how it gets its name in
+        // another language.
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.login_channel), NotificationManager.IMPORTANCE_LOW),
         )
