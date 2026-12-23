@@ -767,9 +767,9 @@ class LibrespotPlayer(
      * The track this side has already moved on from, by uri.
      *
      * Offline nothing else advances the queue — there is no Connect device to
-     * own it — so this side does, and it must do it once. Kept as the uri
-     * rather than a flag so a track that comes round again in a loop is a
-     * different question each time.
+     * own it — so this side does, and it must do it once. Kept until the next
+     * song is heard: by then nothing is said about the end of this one any
+     * more, and the next may be the same song again.
      */
     private var advancedFrom: String? = null
 
@@ -2027,8 +2027,10 @@ class LibrespotPlayer(
                 } else {
                     wantPlay = true
                     // A new track to watch, and one this side has not moved on
-                    // from yet.
-                    if (uri != advancedFrom) advancedFrom = null
+                    // from yet. Also when it is the same song again, queued
+                    // twice or repeated: taken for the one already moved on
+                    // from, its end was passed over and the music stopped.
+                    if (uri != advancedFrom || (pendingTrack && targetMatches)) advancedFrom = null
                     playbackState = Player.STATE_READY
                     playWhenReady = true
                     if (uri.isNotEmpty()) bandwidth.playing(uri)
