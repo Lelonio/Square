@@ -46,17 +46,24 @@ object LrcLib {
                 body = get(url(cleaned, primary, durationMs))
             }
 
-            // 3. Exact match with primary artist without duration
-            if (body == null) {
-                body = get(url(cleaned, primary, durationMs = null))
-            }
-
             if (body != null) {
                 parseJson(body)?.let { return@withContext it }
             }
 
-            // 4. Fallback search via /api/search when exact lookup misses
-            search(cleaned, primary, durationMs)
+            // 3. Exact match with primary artist without duration
+            val named = get(url(cleaned, primary, durationMs = null))
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (named != null && fits(named, durationMs)) {
+                (timed(named) ?: untimed(named))?.let { return@withContext it }
+            }
+
+            // 4. Fallback search via /api/search when exact lookup misses,
+            // and last the words of another version of the song, whose times
+            // are not this one's.
+            get(searchUrl("$cleaned $primary".trim()))
+                ?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }
+                ?.let { pick(it, cleaned, durationMs) }
+                ?: named?.let(::untimed)
         }
 
     internal fun parseJson(body: String): Lyrics? {
@@ -85,40 +92,34 @@ object LrcLib {
         synced = false,
     )
 
-    private fun search(title: String, artist: String, durationMs: Long): Lyrics? {
-        val query = "$title $artist".trim()
-        val searchUrl = "https://lrclib.net/api/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")
-        val raw = get(searchUrl) ?: return null
-        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return null
-        if (array.length() == 0) return null
-
-        val targetSec = durationMs / 1000.0
-        var bestSynced: Lyrics? = null
-        var bestPlain: Lyrics? = null
-        var minDiff = Double.MAX_VALUE
-
-        for (i in 0 until array.length().coerceAtMost(10)) {
-            val item = array.optJSONObject(i) ?: continue
-            val synced = timed(item)
-            if (synced == null && item.words("plainLyrics") == null) continue
-
-            val itemDuration = item.optDouble("duration", 0.0)
-            val diff = if (targetSec > 0 && itemDuration > 0) kotlin.math.abs(itemDuration - targetSec) else 0.0
-
-            if (synced != null) {
-                if (diff <= 4.0 && diff < minDiff) {
-                    minDiff = diff
-                    bestSynced = synced
-                } else if (bestSynced == null) {
-                    bestSynced = synced
-                }
-            } else if (bestPlain == null && diff <= 5.0) {
-                bestPlain = untimed(item)
-            }
-        }
-
-        return bestSynced ?: bestPlain
+    /** How far apart in seconds the two lengths are; null where one is not known. */
+    private fun apart(item: JSONObject, durationMs: Long): Double? {
+        val length = item.optDouble("duration", 0.0)
+        return if (durationMs > 0 && length > 0) kotlin.math.abs(length - durationMs / 1000.0) else null
     }
+
+    private fun fits(item: JSONObject, durationMs: Long): Boolean = (apart(item, durationMs) ?: 0.0) <= MAX_APART
+
+    /**
+     * What a search found for the song, if it found it.
+     *
+     * A search answers with whatever is nearest to the words asked for, so
+     * the length says whether it is this song and this version of it, and the
+     * title where no length is known. The first one with times, whatever its
+     * length, was the words of another song, or of this one at other times.
+     */
+    internal fun pick(found: org.json.JSONArray, title: String, durationMs: Long): Lyrics? {
+        val items = (0 until found.length().coerceAtMost(10)).mapNotNull(found::optJSONObject)
+            .filter { item ->
+                fits(item, durationMs) && (apart(item, durationMs) != null ||
+                    item.optString("trackName").songTitle().equals(title, ignoreCase = true))
+            }
+            .sortedBy { apart(it, durationMs) ?: 0.0 }
+        return items.firstNotNullOfOrNull(::timed) ?: items.firstNotNullOfOrNull(::untimed)
+    }
+
+    private fun searchUrl(query: String): String =
+        "https://lrclib.net/api/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")
 
     private fun url(title: String, artist: String, durationMs: Long?): String = buildString {
         append("https://lrclib.net/api/get?track_name=")
@@ -163,6 +164,9 @@ object LrcLib {
     }
 
     private val LRC_LINE = Regex("\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.*)")
+
+    /** Further apart than this in seconds, it is another version. */
+    private const val MAX_APART = 4.0
 
     private const val USER_AGENT = "Square (https://github.com/lelonio/square)"
 }
