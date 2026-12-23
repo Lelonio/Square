@@ -610,51 +610,92 @@ private const val STORY_VOLUME = 0.5f
 @Composable
 private fun StoryAudio(url: String?) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val player = remember { arrayOfNulls<android.media.MediaPlayer>(1) }
-    val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
-    val attributes = remember {
-        android.media.AudioAttributes.Builder()
-            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
+    val sound = remember { StorySound(context) }
+    // Only while the app is in front: left behind, it played on in a loop.
+    androidx.lifecycle.compose.LifecycleStartEffect(sound) {
+        sound.resume()
+        onStopOrDispose { sound.pause() }
     }
-    val focus = remember {
+    androidx.compose.runtime.DisposableEffect(sound) {
+        onDispose { sound.release() }
+    }
+    LaunchedEffect(url) {
+        sound.fadeOut()
+        if (url != null) sound.play(url)
+    }
+}
+
+/** What [StoryAudio] plays with, and the audio focus it plays under. */
+private class StorySound(context: android.content.Context) {
+    private val audio = context.getSystemService(android.media.AudioManager::class.java)
+    private val attributes = android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private val focus =
         android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes)
             .setOnAudioFocusChangeListener { }
             .build()
+
+    private var player: android.media.MediaPlayer? = null
+
+    /** Whether [player] has got far enough to be started. */
+    private var ready = false
+
+    /** Whether it may be heard: only in front. */
+    private var allowed = false
+
+    private fun allow(yes: Boolean) {
+        allowed = yes
+        val current = player?.takeIf { ready } ?: return
+        runCatching { if (yes) current.start() else current.pause() }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) {
+
+    fun resume() {
         audio?.requestAudioFocus(focus)
-        onDispose {
-            player[0]?.release()
-            player[0] = null
-            audio?.abandonAudioFocusRequest(focus)
+        allow(true)
+    }
+
+    fun pause() {
+        allow(false)
+        audio?.abandonAudioFocusRequest(focus)
+    }
+
+    /** Out over a third of a second, rather than cut. */
+    suspend fun fadeOut() {
+        val old = player ?: return
+        try {
+            for (step in 9 downTo 0) {
+                runCatching { old.setVolume(STORY_VOLUME * step / 10f, STORY_VOLUME * step / 10f) }
+                kotlinx.coroutines.delay(35)
+            }
+        } finally {
+            if (player === old) release()
         }
     }
-    LaunchedEffect(url) {
-        val old = player[0]
-        if (old != null) {
-            // Out over a third of a second, rather than cut.
-            runCatching {
-                for (step in 9 downTo 0) {
-                    old.setVolume(STORY_VOLUME * step / 10f, STORY_VOLUME * step / 10f)
-                    kotlinx.coroutines.delay(35)
-                }
-            }
-            old.release()
-            player[0] = null
-        }
-        if (url == null) return@LaunchedEffect
+
+    fun play(url: String) {
         val next = android.media.MediaPlayer()
-        player[0] = next
+        player = next
+        ready = false
         runCatching {
             next.setAudioAttributes(attributes)
             next.setDataSource(url)
             next.isLooping = true
             next.setVolume(STORY_VOLUME, STORY_VOLUME)
-            next.setOnPreparedListener { if (player[0] === it) it.start() }
+            next.setOnPreparedListener {
+                if (player !== it) return@setOnPreparedListener
+                ready = true
+                if (allowed) it.start()
+            }
             next.prepareAsync()
         }.onFailure { android.util.Log.i("SpotifyWrapped", "story audio not played: ${it.message}") }
+    }
+
+    fun release() {
+        player?.release()
+        player = null
+        ready = false
     }
 }
