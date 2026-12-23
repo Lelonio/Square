@@ -314,6 +314,9 @@ fun BoxScope.GlassChoiceMenu(
     upward: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Added as it opens, so that it is asked before the page or the player it
+    // is open in: back left those, with the menu still open.
+    if (visible) androidx.activity.compose.BackHandler(onBack = onDismiss)
     // The morph uses the large multi-shape AGSL program. If this GPU rejected
     // it, retain the prior glass menu rather than leaving choices unpainted.
     if (!LiquidGlassRenderer.enabled) {
