@@ -2734,6 +2734,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         librarySnapshotFile().delete()
         _playlist.value = PlaylistState()
         _feed.value = FeedState()
+        forgetShelves()
         // Signed out of Spotify while playing from somewhere else leaves that
         // source exactly as usable as it was: its library is read again rather
         // than replaced with a screen asking to sign in to Spotify.
@@ -2744,9 +2745,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = UiState.LoggedOut
     }
 
+    /**
+     * Empties the library's shelves of albums, artists and podcasts, for a
+     * source or an account they are not from. A read that fails leaves them as
+     * they are, so nothing else would.
+     */
+    private fun forgetShelves() {
+        _savedAlbums.value = emptyList()
+        _savedShows.value = emptyList()
+        _followedArtists.value = emptyList()
+    }
+
     /** Starts over on the newly chosen source; see the note in `init`. */
     private fun reload() {
         resetFollowedReleases()
+        forgetShelves()
         inFlight?.cancel()
         feedJob?.cancel()
         searchJob?.cancel()
@@ -2864,9 +2877,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         ?.let { it.copy(displayName = name.orEmpty().ifEmpty { it.displayName }) }
                         ?: UiState.Ready(displayName = name.orEmpty(), playlists = withLocalFiles(emptyList()))
                 }
-            // The other two shelves of the same library. They read the active
-            // backend and empty themselves for one that keeps neither, which is
-            // also what clears Spotify's off the screen when the source changes.
+            // The other shelves of the same library, read from the active
+            // backend; see [forgetShelves] for the ones of the source before.
             loadSavedAlbums()
             loadFollowedArtists()
             loadSavedShows()
@@ -7504,8 +7516,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // other backend answers for itself, and one that keeps no albums
         // answers with none.
         if (container.activeBackend.id != BackendId.SPOTIFY) {
-            _savedAlbums.value = runCatching { container.activeBackend.savedAlbums() }
-                .getOrDefault(emptyList())
+            runCatching { container.activeBackend.savedAlbums() }
+                .onSuccess { _savedAlbums.value = it }
+                .onFailure { android.util.Log.w(TAG, "saved albums unavailable: ${describe(it)}") }
             return@launch
         }
         // The library through the gateway, as the web player reads it; the Web
@@ -7514,10 +7527,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _savedAlbums.value = it
             return@launch
         }
-        if (!container.webApi.isReady) {
-            _savedAlbums.value = emptyList()
-            return@launch
-        }
+        // Neither will say: what is on the shelf stays, here and in the two
+        // below. A moment without a network emptied it until the next read.
+        if (!container.webApi.isReady) return@launch
         runCatching {
             val gathered = mutableListOf<CatalogPlaylist>()
             var offset = 0
@@ -7608,20 +7620,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val savedShows: StateFlow<List<CatalogPlaylist>> = _savedShows.asStateFlow()
 
     fun loadSavedShows() = viewModelScope.launch {
-        _savedShows.value = runCatching { readSavedShows() }
+        runCatching { readSavedShows() }
+            .onSuccess { _savedShows.value = it }
             .onFailure { android.util.Log.w(TAG, "followed shows unavailable: ${describe(it)}") }
-            .getOrDefault(emptyList())
     }
 
-    /** From Spotify's library page for them, or whatever the source keeps. */
+    /** From Spotify's library page for them, or whatever the source keeps; thrown when it cannot be read. */
     private suspend fun readSavedShows(): List<CatalogPlaylist> {
         if (container.activeBackend.id != BackendId.SPOTIFY) return container.activeBackend.savedShows()
-        if (!awaitEngine()) return emptyList()
+        check(awaitEngine()) { "no session" }
         val gathered = mutableListOf<CatalogPlaylist>()
         while (gathered.size < MAX_SHOWS) {
             val page = container.gateway.followedShows(offset = gathered.size)
                 ?.let(dev.lelonio.square.data.SpotifyPodcasts::parseFollowed)
-                ?: break
+                ?: if (gathered.isEmpty()) error("no answer") else break
             gathered += page
             if (page.isEmpty()) break
         }
@@ -7684,17 +7696,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadFollowedArtists() = viewModelScope.launch {
         if (container.activeBackend.id != BackendId.SPOTIFY) {
-            _followedArtists.value = runCatching { container.activeBackend.followedArtists().distinctBy { it.uri } }
-                .getOrDefault(emptyList())
+            runCatching { container.activeBackend.followedArtists().distinctBy { it.uri } }
+                .onSuccess { _followedArtists.value = it }
+                .onFailure { android.util.Log.w(TAG, "followed artists unavailable: ${describe(it)}") }
             return@launch
         }
         // The gateway first: it answers for anyone signed in, and without an
         // application of one's own it is the only thing that does.
         val fromLibrary = container.gateway.followedArtists()
-        if (fromLibrary == null && !container.webApi.isReady) {
-            _followedArtists.value = emptyList()
-            return@launch
-        }
+        if (fromLibrary == null && !container.webApi.isReady) return@launch
         runCatching {
             (fromLibrary ?: followedReleaseRepository.webArtists()).mapNotNull { artist ->
                 SearchItem(
