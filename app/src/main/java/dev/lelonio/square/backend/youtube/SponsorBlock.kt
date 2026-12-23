@@ -96,7 +96,15 @@ class SponsorBlock(
                     // being over: move on rather than seek to its last frame.
                     if (length > 0 && inside.endMs >= length - END_SLACK_MS) {
                         android.util.Log.i(TAG, "skipping the rest of the track at ${at}ms")
-                        if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                        when {
+                            player.repeatMode == Player.REPEAT_MODE_ONE -> {
+                                // Another play of it, with its segments to skip again.
+                                skipped.clear()
+                                player.seekTo(0)
+                            }
+                            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+                            else -> player.pause()
+                        }
                     } else {
                         android.util.Log.i(TAG, "skipping ${inside.startMs}..${inside.endMs}ms")
                         player.seekTo(inside.endMs)
