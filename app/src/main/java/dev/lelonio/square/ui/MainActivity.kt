@@ -433,8 +433,7 @@ class MainActivity : ComponentActivity() {
         // The song that was tapped keeps its place, wherever the filtering left
         // it; falling back to the top rather than to whatever now sits at the
         // old index, which would be a different song entirely.
-        val wanted = tracks.getOrNull(index)?.uri
-        val start = playable.indexOfFirst { it.uri == wanted }.coerceAtLeast(0)
+        val start = placeAfterFiltering(tracks, index, playable) { it.uri }
 
         // Another device playing the account: the song goes there, as in
         // Spotify's own apps, rather than starting here and taking the music
@@ -446,7 +445,7 @@ class MainActivity : ComponentActivity() {
         val streamed = playable.filter { it.uri.startsWith("spotify:track:") || it.uri.startsWith("spotify:episode:") }
         val streamable = streamed.any { it.uri == playable[start].uri }
         if (remote != null && dev.lelonio.square.data.RemoteConnect.elsewhereActive.value && streamable) {
-            val at = streamed.indexOfFirst { it.uri == playable[start].uri }
+            val at = placeAfterFiltering(playable, start, streamed) { it.uri }
             val from = (at - REMOTE_BEFORE).coerceAtLeast(0)
             val window = streamed.subList(from, minOf(streamed.size, at + REMOTE_AFTER)).map { it.uri }
             val source = contextUri?.takeIf { asContext && it.startsWith("spotify:") }
@@ -612,6 +611,22 @@ class MainActivity : ComponentActivity() {
                     .build(),
             )
             .build()
+}
+
+/**
+ * Where the entry at [index] of [all] is in [left], which is [all] with some
+ * taken out; 0 when it is one of those.
+ *
+ * By [name] and by how many of that name come before it: a song can be in a
+ * list twice, and by its name alone the second was taken for the first.
+ */
+internal fun <T> placeAfterFiltering(all: List<T>, index: Int, left: List<T>, name: (T) -> String): Int {
+    val wanted = all.getOrNull(index)?.let(name) ?: return 0
+    var before = all.subList(0, index).count { name(it) == wanted }
+    left.forEachIndexed { at, entry ->
+        if (name(entry) == wanted && before-- == 0) return at
+    }
+    return 0
 }
 
 /** A `spotify:` URI the app was opened with, and which opening it was. */
