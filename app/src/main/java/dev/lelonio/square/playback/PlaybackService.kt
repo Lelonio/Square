@@ -150,6 +150,7 @@ class PlaybackService : MediaLibraryService() {
             reason: Int,
         ) {
             redrawButtons()
+            followSpeed(mediaItem)
             releaseRepeatOne(mediaItem, reason)
             // A sleep timer set to the end of the track, at the moment the
             // track ends. Not faded: the next one has already started, and
@@ -235,6 +236,13 @@ class PlaybackService : MediaLibraryService() {
             android.util.Log.i(TAG, "${player.duration - player.currentPosition} ms left: ${target.name.lowercase()} takes the next song")
             handOver(target, items, index, 0L, playing = true, natural = true)
         }
+    }
+
+    /** Songs at the speed set for songs, episodes at the one set for those; see [AudioEffects.turnTo]. */
+    private fun followSpeed(mediaItem: androidx.media3.common.MediaItem?) {
+        val uri = mediaItem?.mediaId?.substringAfterLast('/') ?: return
+        val speed = AudioEffects.turnTo(dev.lelonio.square.data.SpotifyPodcasts.isPodcast(uri)) ?: return
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(speed, AudioEffects.pitch.value)
     }
 
     /** The song playing at the last change of song; see [releaseRepeatOne]. */
