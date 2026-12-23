@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -74,48 +76,62 @@ fun LazyScrollBar(
     // Visible while the list is moving and for a moment after, or for as long as
     // it is being dragged. A permanent bar over the artwork is noise; one that
     // appears when you scroll is an answer to the question you just asked.
-    val alpha by animateFloatAsState(
+    val alpha = animateFloatAsState(
         targetValue = if (state.isScrollInProgress || dragging) 1f else 0f,
         animationSpec = tween(if (state.isScrollInProgress || dragging) 120 else 500),
         label = "scrollbarAlpha",
     )
+    val shown by remember { derivedStateOf { alpha.value > 0f } }
 
     BoxWithConstraints(
         modifier
             .fillMaxHeight()
-            .width(THUMB_WIDTH + TOUCH_MARGIN * 2)
-            .pointerInput(state) {
-                detectVerticalDragGestures(
-                    onDragStart = { down ->
-                        dragging = true
-                        scope.launch { state.scrollToItem(itemFor(down.y, size.height, state)) }
-                    },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    change.consume()
-                    scope.launch {
-                        state.scrollToItem(itemFor(change.position.y, size.height, state))
-                    }
-                }
-            },
+            .width(THUMB_WIDTH + TOUCH_MARGIN * 2),
     ) {
         val trackPx = with(density) { maxHeight.toPx() }
         val thumbPx = with(density) { thumbHeight.toPx() }
+        // Nothing to take hold of while there is nothing to see: the strip took
+        // every swipe along the edge of the screen for a jump.
+        if (!shown) return@BoxWithConstraints
+
+        // Where the thumb stands now, for a finger measured from it.
+        val placed = remember { FloatArray(1) }
 
         Box(
             Modifier
+                // Read here rather than in composition: scrolling then moves the
+                // thumb without recomposing the list it is drawn over.
+                .offset {
+                    val top = state.topOffsetFor(startAfter)
+                    val y = (top + (trackPx - top - thumbPx).coerceAtLeast(0f) * state.progress()).roundToInt()
+                    placed[0] = y.toFloat()
+                    IntOffset(0, y)
+                }
+                // The thumb and nothing beside it, so that a finger next to it
+                // scrolls the list.
+                .pointerInput(state, trackPx, thumbPx) {
+                    var held = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { down ->
+                            dragging = true
+                            held = down.y
+                        },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                    ) { change, _ ->
+                        change.consume()
+                        val top = state.topOffsetFor(startAfter)
+                        val span = trackPx - top - thumbPx
+                        if (span > 0f) {
+                            val item = itemAt((placed[0] + change.position.y - held - top) / span, state)
+                            scope.launch { state.scrollToItem(item) }
+                        }
+                    }
+                }
                 .padding(horizontal = TOUCH_MARGIN)
                 .width(THUMB_WIDTH)
                 .height(thumbHeight)
-                // Read here rather than in composition: scrolling then moves the
-                // thumb without recomposing the list it is drawn over.
-                .graphicsLayer {
-                    this.alpha = alpha
-                    val top = state.topOffsetFor(startAfter)
-                    translationY = top + (trackPx - top - thumbPx).coerceAtLeast(0f) *
-                        state.progress()
-                }
+                .graphicsLayer { this.alpha = alpha.value }
                 .clip(RoundedCornerShape(50))
                 .background(color),
         )
@@ -168,11 +184,10 @@ private fun LazyListState.lastStart(): Float {
     return (info.totalItemsCount - viewport / average).coerceAtLeast(0f)
 }
 
-/** Which item a touch at [y] within a bar [height] tall is asking for. */
-private fun itemFor(y: Float, height: Int, state: LazyListState): Int {
+/** Which item a thumb held at [fraction] of its way down is asking for. */
+private fun itemAt(fraction: Float, state: LazyListState): Int {
     val last = state.lastStart()
-    val fraction = (y / height.toFloat()).coerceIn(0f, 1f)
-    return (fraction * last).roundToInt().coerceIn(0, last.roundToInt().coerceAtLeast(0))
+    return (fraction.coerceIn(0f, 1f) * last).roundToInt().coerceIn(0, last.roundToInt().coerceAtLeast(0))
 }
 
 private val THUMB_WIDTH = 4.dp
