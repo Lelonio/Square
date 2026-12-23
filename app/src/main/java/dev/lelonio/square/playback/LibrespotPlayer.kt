@@ -897,7 +897,7 @@ class LibrespotPlayer(
      * context playing on the account and on other devices; anything further is
      * a load at the target, which is one request instead of a dozen.
      */
-    private fun requestSkipTo(index: Int, positionMs: Long) {
+    private fun requestSkipTo(index: Int, positionMs: Long, load: Boolean = false) {
         // A skip on a device in another room is a skip there; the index this
         // side would step through means nothing to it.
         if (remote != null) {
@@ -909,7 +909,7 @@ class LibrespotPlayer(
         }
 
         val coalesce = skipInFlight || skipPending
-        val forceLoad = skipInFlight || ownQueuePending
+        val forceLoad = load || skipInFlight || ownQueuePending
         clearSeek()
         queue.currentIndex = index.coerceIn(0, maxOf(0, queue.items.lastIndex))
         // A skip starts the new track at its beginning. Media3 sends
@@ -1880,18 +1880,25 @@ class LibrespotPlayer(
         val from = queue.currentIndex
         val current = queue.items.getOrNull(from) ?: return
         if (advancedFrom == current.uri) return
-        val next = from + 1
-        // The end of the queue is the end. Repeat is the engine's own setting
-        // and it is not reachable from here; a queue that restarted itself
-        // offline would be doing something the listener did not ask for.
-        if (next > queue.items.lastIndex) return
+        // Repeat is the engine's to do with a connection, and nobody's but this
+        // side's without one. Not repeated, the end of the queue is the end.
+        val next = when {
+            repeatMode == Player.REPEAT_MODE_ONE -> from
+            from < queue.items.lastIndex -> from + 1
+            repeatMode == Player.REPEAT_MODE_ALL -> 0
+            else -> return
+        }
+        // A song does not dissolve into itself: the player has one of it, and
+        // starting it again would only cut its last seconds off.
+        if (early && queue.items[next].uri == current.uri) return
 
         advancedFrom = current.uri
         android.util.Log.i(
             "SquarePlayer",
             "offline: ${if (early) "dissolving into" else "advancing to"} track $next",
         )
-        requestSkipTo(next, 0L)
+        // Not a step forward, so not one the engine could be told to take.
+        requestSkipTo(next, 0L, load = next != from + 1)
     }
 
     /**
