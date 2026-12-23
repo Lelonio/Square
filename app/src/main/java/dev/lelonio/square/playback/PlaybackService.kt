@@ -2618,6 +2618,9 @@ class PlaybackService : MediaLibraryService() {
                 artistUri = metadata.extras
                     ?.getString(dev.lelonio.square.ui.EXTRA_ARTIST_URI),
                 artists = creditedArtists(metadata.extras),
+                album = metadata.albumTitle?.toString().orEmpty(),
+                albumUri = metadata.extras?.getString(dev.lelonio.square.ui.EXTRA_ALBUM_URI),
+                explicit = metadata.extras?.getBoolean(dev.lelonio.square.ui.EXTRA_EXPLICIT) == true,
                 durationMs = metadata.durationMs ?: 0L,
                 artworkUrl = metadata.artworkUri?.toString(),
             )
@@ -2726,6 +2729,9 @@ class PlaybackService : MediaLibraryService() {
         artist = track.artist,
         artistUri = track.artistUri,
         artists = track.artists,
+        album = track.album,
+        albumUri = track.albumUri,
+        explicit = track.explicit,
         durationMs = track.durationMs,
         artworkUrl = track.artworkUri?.toString(),
         smartRecommended = track.recommended,
