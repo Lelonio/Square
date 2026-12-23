@@ -737,6 +737,8 @@ private fun EffectSlider(
             accentColor = dev.lelonio.square.ui.theme.Accent,
             trackColor = GlassInk.copy(alpha = 0.22f),
             modifier = Modifier.padding(top = 4.dp),
+            label = label,
+            reading = { reading(shown) },
         )
     }
 }

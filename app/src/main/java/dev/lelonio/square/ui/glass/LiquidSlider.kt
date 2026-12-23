@@ -86,6 +86,11 @@ fun LiquidSlider(
     // half the pane it sits in is what hangs the refraction shader.
     thumbRestScale: Float = 1f,
     thumbPressedScale: Float = 1.5f,
+    // LOCAL CHANGE: for screen readers; see sliderSemantics. The value is what
+    // it is read from where that is less often than it is drawn.
+    label: String? = null,
+    reading: (() -> String)? = null,
+    readValue: () -> Float = value,
 ) {
 
     val trackBackdrop = rememberLayerBackdrop()
@@ -181,6 +186,10 @@ fun LiquidSlider(
         Box(
             Modifier
                 .matchParentSize()
+                .sliderSemantics(readValue, valueRange, label, reading) {
+                    latestOnValueChange(it)
+                    latestOnFinished()
+                }
                 .pointerInput(animationScope, trackWidth) {
                     fun seekTo(x: Float) {
                         // Nothing to divide by before the track has been

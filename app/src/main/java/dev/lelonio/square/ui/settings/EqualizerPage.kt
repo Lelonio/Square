@@ -153,6 +153,8 @@ fun EqualizerPage(contentPadding: PaddingValues, header: @Composable () -> Unit)
                         range = -Equalizer.RANGE_DB..Equalizer.RANGE_DB,
                         onChange = { Equalizer.setPreamp(editing, it) },
                         modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                        label = stringResource(R.string.eq_preamp),
+                        reading = decibels(curve.preamp),
                     )
                 }
                 SettingsDivider()

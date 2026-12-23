@@ -93,6 +93,7 @@ import dev.lelonio.square.ui.glass.liquidGlass
 import dev.lelonio.square.ui.glass.shapes.ContinuousCapsule
 import dev.lelonio.square.ui.glass.LENS_MAX_DP
 import dev.lelonio.square.ui.glass.isGlassSupported
+import dev.lelonio.square.ui.glass.sliderSemantics
 import dev.lelonio.square.ui.theme.Ink
 import dev.lelonio.square.ui.theme.InkDim
 import kotlin.math.roundToInt
@@ -809,6 +810,8 @@ private fun GlassSlider(
             range = range,
             onChange = onChange,
             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+            label = label,
+            reading = readout(value),
         )
     }
 }
@@ -984,6 +987,9 @@ internal fun PlainSlider(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    /** What it sets and what it stands at, for a screen reader. */
+    label: String? = null,
+    reading: String? = null,
 ) {
     val accent = settingsAccent()
     val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
@@ -1019,6 +1025,7 @@ internal fun PlainSlider(
         Box(
             Modifier
                 .matchParentSize()
+                .sliderSemantics({ value }, range, label, reading?.let { { it } }, onChange)
                 .pointerInput(width, range) { detectTapGestures { pick(it.x) } }
                 .pointerInput(width, range) {
                     detectHorizontalDragGestures { change, _ -> pick(change.position.x) }
