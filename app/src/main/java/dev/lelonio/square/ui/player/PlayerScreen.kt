@@ -699,8 +699,17 @@ fun PlayerScreen(
     // the views — lyrics, queue, effects, credits — to the right; see SongCard.
     val readingSideways = sideways
     // The cover is the card's on its side, so the views start at the lyrics.
+    // Turned back, the cover it was is there again, unless another view was
+    // picked meanwhile.
+    var lyricsForItsSide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sideways, panel) {
-        if (sideways && panel == PlayerPanel.NONE) panel = PlayerPanel.LYRICS
+        if (sideways && panel == PlayerPanel.NONE) {
+            lyricsForItsSide = true
+            panel = PlayerPanel.LYRICS
+        } else if (lyricsForItsSide && (!sideways || panel != PlayerPanel.LYRICS)) {
+            lyricsForItsSide = false
+            if (panel == PlayerPanel.LYRICS) panel = PlayerPanel.NONE
+        }
     }
 
     // The words on their own, as Apple Music does it: while a song plays over
