@@ -1806,6 +1806,7 @@ fun SquareApp(
                 //
                 // Everything else is a page, and the page opens in front of
                 // whatever was on screen.
+                var lastBackend by remember { mutableStateOf(backend) }
                 LaunchedEffect(link) {
                     val uri = link?.uri ?: return@LaunchedEffect
                     // The player with it: left open, the page opened unseen behind it.
@@ -1818,9 +1819,15 @@ fun SquareApp(
                         if (navController.currentDestination?.route != Routes.PLAYLIST) {
                             navController.navigate(Routes.PLAYLIST) { launchSingleTop = true }
                         }
-                    } else if (!page) {
-                        sharedTrack = viewModel.resolveTrack(uri)
                     } else {
+                        // Coming from the other source, that change goes home
+                        // first, and took the page opened before it along.
+                        viewModel.toSpotify()
+                        snapshotFlow { lastBackend }.first { it == dev.lelonio.square.backend.BackendId.SPOTIFY }
+                        if (!page) {
+                            sharedTrack = viewModel.resolveTrack(uri)
+                            return@LaunchedEffect
+                        }
                         viewModel.openLink(uri)
                         if (navController.currentDestination?.route != Routes.PLAYLIST) {
                             navController.navigate(Routes.PLAYLIST) { launchSingleTop = true }
@@ -1831,7 +1838,6 @@ fun SquareApp(
                 // Back to the home page when the source changes: an open
                 // playlist, a search or a detail page all belong to the
                 // catalogue that was just swapped out.
-                var lastBackend by remember { mutableStateOf(backend) }
                 // Held up over the switch, so the page changing catalogue
                 // underneath is something that happens behind a curtain rather
                 // than a screen half of one source and half of the other.

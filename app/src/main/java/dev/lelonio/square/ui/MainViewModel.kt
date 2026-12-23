@@ -2784,6 +2784,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _takenOut.value = emptySet()
     }
 
+    /** The source everything here is of; behind the chosen one until [reload] has run. */
+    private val loadedBackend = MutableStateFlow(container.activeBackend.id)
+
     /** Starts over on the newly chosen source; see the note in `init`. */
     private fun reload() {
         resetFollowedReleases()
@@ -2813,6 +2816,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             loadYouTubeHome(force = true)
         }
+        loadedBackend.value = container.activeBackend.id
     }
 
     /**
@@ -3448,14 +3452,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * sent.
      */
     fun openLink(uri: String) = viewModelScope.launch {
-        // A Spotify link is a Spotify page. Arriving on the other backend, it
-        // would resolve against a catalogue that has never heard of it.
-        if (container.activeBackend.id != BackendId.SPOTIFY) {
-            container.preferences.setBackend(BackendId.SPOTIFY)
-        }
+        toSpotify()
         // No name and no picture: the page asks for both itself, and shows the
         // list without waiting for either.
         openContext(uri, "")
+    }
+
+    /**
+     * Over to Spotify, if the other source is in use, with everything of that
+     * one put away.
+     *
+     * A Spotify link is a Spotify page. Arriving on the other backend, it
+     * would resolve against a catalogue that has never heard of it; and opened
+     * before [reload] had run, it was put away with the rest. Its engine only
+     * starts with the change, and a page asked for before it was up came back
+     * as an error.
+     */
+    suspend fun toSpotify() {
+        if (container.activeBackend.id == BackendId.SPOTIFY) return
+        container.preferences.setBackend(BackendId.SPOTIFY)
+        loadedBackend.first { it == BackendId.SPOTIFY }
+        if (container.spotifySignedIn) withTimeoutOrNull(8000L) { awaitEngine() }
     }
 
     /**
