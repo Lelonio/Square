@@ -4254,6 +4254,10 @@ impl PlayerInternal {
     /// for it.
     fn reload_track(&mut self, track_id: SpotifyUri, play_request_id: u64, position_ms: u32) {
         let start_playback = self.state.is_playing();
+        // Where the tries after this one start as well: they went by where the
+        // track had been started, and a song that took two tries to come back
+        // came back from its beginning.
+        self.load_position_ms = position_ms;
         self.send_event(PlayerEvent::Loading {
             track_id: track_id.clone(),
             play_request_id,
