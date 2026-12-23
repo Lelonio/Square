@@ -1798,7 +1798,7 @@ fun SquareApp(
 
                 // A link from outside.
                 //
-                // A song is offered rather than started. Whoever sent it may
+                // A song, or an episode, is offered rather than started. Whoever sent it may
                 // have meant "listen to this now" or "keep this", and a link
                 // that begins playing over whatever was already on takes the
                 // choice away: the card shows what the link is, and both
@@ -1815,7 +1815,7 @@ fun SquareApp(
                         if (navController.currentDestination?.route != Routes.PLAYLIST) {
                             navController.navigate(Routes.PLAYLIST) { launchSingleTop = true }
                         }
-                    } else if (uri.startsWith("spotify:track:")) {
+                    } else if (uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:")) {
                         sharedTrack = viewModel.resolveTrack(uri)
                     } else {
                         viewModel.openLink(uri)
