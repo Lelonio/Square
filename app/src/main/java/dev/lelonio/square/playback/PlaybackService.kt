@@ -2363,7 +2363,7 @@ class PlaybackService : MediaLibraryService() {
                             title = title,
                             artist = metadata.artist?.toString().orEmpty(),
                             artworkUri = metadata.artworkUri?.toString(),
-                            playing = player.isPlaying,
+                            playing = dev.lelonio.square.widget.SquareWidget.wantsPlay(player),
                         ),
                     )
                 }

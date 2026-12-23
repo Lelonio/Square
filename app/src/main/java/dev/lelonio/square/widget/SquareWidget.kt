@@ -81,7 +81,10 @@ open class SquareWidget : AppWidgetProvider() {
                 when (action) {
                     ACTION_PREVIOUS -> controller?.seekToPrevious()
                     ACTION_NEXT -> controller?.seekToNext()
-                    ACTION_TOGGLE -> controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                    // Whether it is meant to play, as in the player: a song
+                    // still loading was told to play again, and could not be
+                    // stopped before it began.
+                    ACTION_TOGGLE -> controller?.let { if (wantsPlay(it)) it.pause() else it.play() }
                 }
             } finally {
                 controller?.release()
@@ -89,6 +92,7 @@ open class SquareWidget : AppWidgetProvider() {
             }
         }, MoreExecutors.directExecutor())
     }
+
 
     /** What the widget shows of the song. */
     data class NowPlaying(
@@ -113,6 +117,11 @@ open class SquareWidget : AppWidgetProvider() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var drawing: Job? = null
         private var last: NowPlaying? = null
+
+        /** Playing, or about to as soon as it can. */
+        fun wantsPlay(player: androidx.media3.common.Player): Boolean = player.playWhenReady &&
+            player.playbackState != androidx.media3.common.Player.STATE_IDLE &&
+            player.playbackState != androidx.media3.common.Player.STATE_ENDED
 
         /** A new song or state from the playback service; ignored when nothing changed. */
         fun publish(context: Context, now: NowPlaying) {
