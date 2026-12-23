@@ -624,20 +624,30 @@ object YouTube {
                             client = WEB_REMIX,
                             continuation = continuation,
                         ).body<BrowseResponse>()
-                songs +=
+                // The songs and the token for the page after them come
+                // together, in either of two places; the token was looked for
+                // in the one the songs are not in, and every album ended with
+                // its second page.
+                val appended =
                     response.onResponseReceivedActions
                         ?.firstOrNull()
                         ?.appendContinuationItemsAction
                         ?.continuationItems
-                        ?.getItems()
-                        ?.mapNotNull {
+                        .orEmpty()
+                val shelved = response.continuationContents?.musicPlaylistShelfContinuation
+                val more =
+                    (appended + shelved?.contents.orEmpty())
+                        .getItems()
+                        .mapNotNull {
                             AlbumPage.getSong(it, album)
-                        }.orEmpty()
+                        }
+                songs += more
                 continuation =
-                    response.continuationContents
-                        ?.musicPlaylistShelfContinuation
-                        ?.continuations
-                        ?.getContinuation()
+                    if (more.isEmpty()) {
+                        null
+                    } else {
+                        appended.getContinuation() ?: shelved?.continuations?.getContinuation()
+                    }
             }
             songs
         }
