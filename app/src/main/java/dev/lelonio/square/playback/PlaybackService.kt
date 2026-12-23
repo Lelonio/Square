@@ -2476,8 +2476,11 @@ class PlaybackService : MediaLibraryService() {
                         artworkUrl = metadata?.artworkUri?.toString(),
                     ) else null
                     val tick = android.os.SystemClock.elapsedRealtime()
-                    val event = sampler.sample(track, player.isPlaying && !remote, System.currentTimeMillis(), tick)
-                    if (event != null && (tick - lastSaved >= 10_000 || previouslyPlaying != player.isPlaying || event.track.uri != track?.uri)) {
+                    val event = sampler.sample(
+                        track, player.isPlaying && !remote, System.currentTimeMillis(), tick, player.currentPosition,
+                    )
+                    val over = event?.id != sampler.current?.id
+                    if (event != null && (over || tick - lastSaved >= 10_000 || previouslyPlaying != player.isPlaying)) {
                         account?.let { container.listeningStore.record(event, it) }
                         lastSaved = tick
                     }

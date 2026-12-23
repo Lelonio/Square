@@ -78,5 +78,22 @@ class ListeningHistoryTest {
         assertEquals(1L, ListeningHistory.summarize(recorded, YearMonth.of(2026, 10), ZoneId.of("UTC")).minutes)
         assertEquals(recorded, ListeningHistory.record(recorded, local.copy(listenedMs = 30_000)))
     }
-
+    @Test fun aSongOnRepeatCountsEachTimeRound() {
+        val sampler = ListeningSampler()
+        var second = 0
+        fun play(from: Int, to: Int): ListeningEvent? {
+            var event: ListeningEvent? = null
+            for (at in from..to) event = sampler.sample(song, true, time + second * 1_000L, second++ * 1_000L, at * 1_000L)
+            return event
+        }
+        play(0, 58)
+        val first = sampler.current!!
+        assertTrue(first.qualified)
+        assertEquals(first, sampler.sample(song, true, time + second * 1_000L, second++ * 1_000L, 500))
+        assertNotEquals(first.id, sampler.current!!.id)
+        assertFalse(sampler.current!!.qualified)
+        // Wound back from the middle, it is still the one play.
+        val id = play(1, 40)!!.id
+        assertEquals(id, play(0, 10)!!.id)
+    }
 }
