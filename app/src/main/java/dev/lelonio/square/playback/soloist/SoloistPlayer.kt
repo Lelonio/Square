@@ -951,6 +951,11 @@ class SoloistPlayer(
             // Soloist plays it now: its queue is the one to show.
             local = null
             sentUri = null
+            // Asked for while it had nothing to play, it may not have heard.
+            askedRepeat?.takeIf { it != next.repeat }?.let {
+                askedRepeatAt = System.currentTimeMillis()
+                SoloistEngine.setRepeat(it)
+            }
             fadeBackIn()
         }
         if (local == null && was.active && !next.active && was.song != null) {
@@ -1410,15 +1415,13 @@ class SoloistPlayer(
             resync = false
         }
         builder.setShuffleModeEnabled(shuffleShown())
-        if (local == null) {
-            builder.setRepeatMode(
-                    when (state.repeat) {
-                        "track" -> Player.REPEAT_MODE_ONE
-                        "context" -> Player.REPEAT_MODE_ALL
-                        else -> Player.REPEAT_MODE_OFF
-                    },
-                )
-        }
+        builder.setRepeatMode(
+            when (repeatShown()) {
+                "track" -> Player.REPEAT_MODE_ONE
+                "context" -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_OFF
+            },
+        )
         return builder.build()
     }
 
@@ -2366,14 +2369,33 @@ class SoloistPlayer(
     }
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
-        SoloistEngine.setRepeat(
-            when (repeatMode) {
-                Player.REPEAT_MODE_ONE -> "track"
-                Player.REPEAT_MODE_ALL -> "context"
-                else -> "off"
-            },
-        )
+        val mode = when (repeatMode) {
+            Player.REPEAT_MODE_ONE -> "track"
+            Player.REPEAT_MODE_ALL -> "context"
+            else -> "off"
+        }
+        askedRepeat = mode
+        askedRepeatAt = System.currentTimeMillis()
+        SoloistEngine.setRepeat(mode)
         return done()
+    }
+
+    /**
+     * The repeat last asked for: what the button shows until Soloist says it
+     * too. A queue still waiting to be sent (one put back as the app starts)
+     * has no word of Soloist's to go by, and showed the button off whatever
+     * it was, and whatever was pressed.
+     */
+    private var askedRepeat: String? = null
+    private var askedRepeatAt = 0L
+
+    private fun repeatShown(): String {
+        val asked = askedRepeat ?: return state.repeat
+        if (local == null && (asked == state.repeat || System.currentTimeMillis() - askedRepeatAt > ASKED_SHOWN_MS)) {
+            askedRepeat = null
+            return state.repeat
+        }
+        return asked
     }
 
     /**
