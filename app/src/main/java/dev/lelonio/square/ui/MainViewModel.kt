@@ -5604,9 +5604,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!uri.startsWith("spotify:") && container.activeBackend.owns(uri)) {
             val before = _playlist.value.tracks
             _playlist.value = _playlist.value.copy(tracks = before.filterNot { it.uri == track.uri })
-            invalidateContext(uri)
+            dropContext(uri)
             viewModelScope.launch {
                 runCatching { container.activeBackend.removeFromPlaylist(uri, track.uri) }
+                    .onSuccess { invalidateContext(uri) }
                     .onFailure {
                         android.util.Log.e(TAG, "remove from playlist failed: ${chain(it)}", it)
                         if (_playlist.value.uri == uri) {
@@ -5621,7 +5622,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         val before = _playlist.value.tracks
         _playlist.value = _playlist.value.copy(tracks = before.filterNot { it.uri == track.uri })
-        invalidateContext(uri)
+        dropContext(uri)
 
         viewModelScope.launch {
             runCatching {
@@ -5638,7 +5639,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-            }.onFailure {
+            }.onSuccess { invalidateContext(uri) }.onFailure {
                 android.util.Log.e(TAG, "remove from playlist failed: ${chain(it)}", it)
                 _takenOut.value = _takenOut.value - "$uri|${track.uri}"
                 // Only if the screen is still showing the same playlist.
@@ -5687,7 +5688,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val track = before[from]
         val moved = before.toMutableList().apply { add(to, removeAt(from)) }
         _playlist.value = state.copy(tracks = moved)
-        invalidateContext(uri)
+        dropContext(uri)
         viewModelScope.launch {
             runCatching {
                 if (uri.startsWith("spotify:")) {
@@ -5695,7 +5696,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     container.activeBackend.moveInPlaylist(uri, track.uri, moved.getOrNull(to + 1)?.uri)
                 }
-            }.onFailure {
+            }.onSuccess { invalidateContext(uri) }.onFailure {
                 android.util.Log.e(TAG, "move in playlist failed: ${chain(it)}", it)
                 // Only if nothing else has changed the list since.
                 if (_playlist.value.uri == uri && _playlist.value.tracks === moved) {
@@ -5882,13 +5883,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val uri = _playlist.value.uri?.takeIf { it.startsWith("spotify:playlist:") } ?: return
         _suggestions.value = _suggestions.value.copy(tracks = _suggestions.value.tracks.filterNot { it.uri == track.uri })
         _playlist.value = _playlist.value.copy(tracks = _playlist.value.tracks + track)
-        invalidateContext(uri)
+        dropContext(uri)
         viewModelScope.launch {
             runCatching {
                 writeToPlaylist(uri, listOf(track.uri), add = true) {
                     container.api.addToPlaylist(uri.substringAfterLast(':'), AddTracksRequestDto(listOf(track.uri)))
                 }
             }
+                .onSuccess { invalidateContext(uri) }
                 .onFailure {
                     android.util.Log.e(TAG, "add suggestion failed: ${chain(it)}", it)
                     if (_playlist.value.uri == uri) {
@@ -6126,10 +6128,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         invalidateContext(uri)
     }
 
-    /** Drops a context from both caches so the next open re-reads it. */
-    private fun invalidateContext(uri: String) {
+    /**
+     * The same without following it: for a change that is only on screen so
+     * far. A kept list read again before the service had the change came back
+     * as it was, and was filed over it.
+     */
+    private fun dropContext(uri: String) {
         contextCache.remove(uri)
         viewModelScope.launch { container.contextCache.remove(uri) }
+    }
+
+    /** Drops a context from both caches so the next open re-reads it. */
+    private fun invalidateContext(uri: String) {
+        dropContext(uri)
         // A song just added to, or taken out of, a list that is kept: read
         // again now rather than on the next open, so the download follows the
         // change while the listener is still looking at it. Spotify's too:
