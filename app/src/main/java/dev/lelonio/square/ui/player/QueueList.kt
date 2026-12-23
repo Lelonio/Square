@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -198,6 +199,15 @@ internal fun QueueList(queue: List<QueueEntry>, actions: QueueActions) {
                     }
                 }
                 item(key = key) {
+                    // The handle keeps the actions it was first given for as
+                    // long as the row is there: dragged a second time, or after
+                    // the song changed, a track was moved from where it used to
+                    // be, and another one went in its stead.
+                    val moved by rememberUpdatedState {
+                        val now = upcoming.indexOfFirst { it.first == key }
+                        val to = firstUpcomingIndex + now
+                        if (now >= 0 && to != entry.index) actions.onMove(entry.index, to)
+                    }
                     ReorderableItem(reorder, key = key) { isDragging ->
                         // Lifted on a tinted card of its own: a shadow under a
                         // see-through row drew a dark box behind its text.
@@ -238,12 +248,9 @@ internal fun QueueList(queue: List<QueueEntry>, actions: QueueActions) {
                                                         dismissLock.value = true
                                                     },
                                                     onDragStopped = {
-                                                        val now = upcoming.indexOfFirst { it.first == key }
                                                         dragging = null
                                                         dismissLock.value = false
-                                                        if (now >= 0 && now != position) {
-                                                            actions.onMove(entry.index, firstUpcomingIndex + now)
-                                                        }
+                                                        moved()
                                                     },
                                                 )
                                                 .padding(10.dp)
