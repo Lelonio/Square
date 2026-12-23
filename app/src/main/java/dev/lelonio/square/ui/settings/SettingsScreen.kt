@@ -172,6 +172,8 @@ fun SettingsScreen(
     onYouTubeSignIn: () -> Unit = {},
     /** After switching channel: the library and the home belong to the new one. */
     onYouTubeChannelChange: () -> Unit = {},
+    /** The kept copies of the playlists are gone from the disk. */
+    onListsCleared: () -> Unit = {},
 ) {
     val ready = state as? MainViewModel.UiState.Ready
     val context = LocalContext.current
@@ -695,6 +697,7 @@ fun SettingsScreen(
                 ) {
                     scope.launch {
                         dev.lelonio.square.data.ContextCacheStore(context).clear()
+                        onListsCleared()
                         clearedLists = true
                         android.widget.Toast.makeText(
                             context,
@@ -718,6 +721,8 @@ fun SettingsScreen(
                                 context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
                             }
                         }
+                        // The lists are kept in there as well.
+                        onListsCleared()
                         clearedCache = true
                         android.widget.Toast.makeText(
                             context,

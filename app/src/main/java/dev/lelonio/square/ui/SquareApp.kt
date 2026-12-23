@@ -2504,6 +2504,7 @@ fun SquareApp(
                                 onConnectWebApi = viewModel::connectWebApi,
                                 onDisconnectWebApi = viewModel::disconnectWebApi,
                                 onLogOut = viewModel::logOut,
+                                onListsCleared = viewModel::forgetReadLists,
                                 onShowTutorial = { showTutorial = true },
                                 language = language,
                                 onLanguage = setLanguage,

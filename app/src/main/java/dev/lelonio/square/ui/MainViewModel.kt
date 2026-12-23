@@ -4356,6 +4356,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 size > CONTEXT_CACHE_SIZE
         }
 
+    /** The copies on disk were cleared, and with them goes what was read since the start. */
+    fun forgetReadLists() {
+        // The imported files are no list that opening reads again.
+        contextCache.keys.retainAll { it == SpotifyUploads.LIST }
+    }
+
     private val artistPageCache =
         object : LinkedHashMap<String, ArtistPage>(0, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<String, ArtistPage>) =
