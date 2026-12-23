@@ -4479,7 +4479,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * since it is the order the page shows offline.
      *
      * Only from a whole list read from the service: offline, or from a list
-     * that came back empty, there is nothing to say the playlist changed.
+     * that came back empty or broke off part way, there is nothing to say the
+     * playlist changed. Followed from half of one, the downloads of the other
+     * half were deleted.
      */
     private fun followKept(uri: String, tracks: List<CatalogTrack>) {
         val kept = container.downloads.owners.value[uri] ?: return
@@ -4515,8 +4517,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val kept = container.downloads.owners.value.keys
         kept.filter { it.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.PLAYLIST_PREFIX) }
             .forEach { uri ->
-                runCatching { youtube.tracksOf(uri) }
-                    .onSuccess { followKept(uri, it) }
+                runCatching { youtube.tracksIfChanged(uri, null) }
+                    .onSuccess { if (it.whole) followKept(uri, it.tracks.orEmpty()) }
                     .onFailure { android.util.Log.w(TAG, "kept $uri not read: ${describe(it)}") }
             }
         val spotify = kept.filter { it.startsWith("spotify:playlist:") || it.endsWith(":collection") }
@@ -5123,6 +5125,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // full only when its first page says it has changed. Long
                     // lists are a page a hundred songs, asked one after another.
                     val youtubeLists = container.activeBackend as? dev.lelonio.square.backend.youtube.YouTubeBackend
+                    var whole = true
                     val tracks = if (youtubeLists != null) {
                         val read = youtubeLists.tracksIfChanged(
                             playlist.uri,
@@ -5132,6 +5135,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // that stays, until the list can be read to its end.
                         val fresh = read.tracks?.takeIf { read.whole || it.size > cached.size }
                         val stamp = read.stamp
+                        whole = read.whole
                         val now = System.currentTimeMillis()
                         if (stamp != null) {
                             val kept = fresh ?: cached
@@ -5142,7 +5146,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         container.activeBackend.tracksOf(playlist.uri)
                     }
-                    followKept(playlist.uri, tracks)
+                    if (whole) followKept(playlist.uri, tracks)
                     if (isActive && _playlist.value.uri == playlist.uri) {
                         publishPlaylist(base.copy(tracks = tracks, loading = false))
                     }
@@ -6131,8 +6135,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (uri.startsWith("spotify:")) {
                     followKeptSpotify(uri)
                 } else {
-                    runCatching { container.activeBackend.tracksOf(uri) }
-                        .onSuccess { followKept(uri, it) }
+                    runCatching { container.youtubeBackend.tracksIfChanged(uri, null) }
+                        .onSuccess { if (it.whole) followKept(uri, it.tracks.orEmpty()) }
                 }
             }
         }
