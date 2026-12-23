@@ -4555,7 +4555,8 @@ private fun EditorialNotes(notes: String) {
         Text(
             // The notes arrive as HTML often enough to matter, and a stray
             // <p> in the middle of a paragraph reads as a bug in the app.
-            notes.replace(Regex("<[^>]+>"), "").trim(),
+            // An apostrophe comes as &#39; in them too.
+            remember(notes) { dev.lelonio.square.data.plainText(notes) },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (open) Int.MAX_VALUE else 3,
@@ -4691,7 +4692,7 @@ private fun ArtistAbout(
         if (!bio.isNullOrBlank()) {
             var open by remember(bio) { mutableStateOf(false) }
             Text(
-                bio.replace(Regex("<[^>]+>"), "").trim(),
+                remember(bio) { dev.lelonio.square.data.plainText(bio) },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (open) Int.MAX_VALUE else 4,
