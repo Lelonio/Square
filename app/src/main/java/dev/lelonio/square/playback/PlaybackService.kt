@@ -2040,6 +2040,7 @@ class PlaybackService : MediaLibraryService() {
         if (!engineStarted) return
         rebuilding = true
         val wasPlaying = player.playWhenReady
+        val song = player.currentMediaItem?.mediaId
         val position = player.currentPosition.coerceAtLeast(0)
         runCatching { savePlayback() }
         android.util.Log.i(TAG, "rebuilding the player ($reason)")
@@ -2064,8 +2065,11 @@ class PlaybackService : MediaLibraryService() {
             rebuilding = false
             if (!ok) return@launch
             // The queue on screen is untouched and is still the right one; the
-            // engine's copy went with the session.
-            engine.reloadQueue(playing = wasPlaying, positionMs = position)
+            // engine's copy went with the session. The place is that of the
+            // song it was read from: skipped meanwhile, the next one began as
+            // far in as the last one had been.
+            val same = player.currentMediaItem?.mediaId == song
+            engine.reloadQueue(playing = wasPlaying, positionMs = if (same) position else 0L)
         }
     }
 
