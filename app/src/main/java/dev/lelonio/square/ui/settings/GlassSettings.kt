@@ -996,7 +996,11 @@ internal fun PlainSlider(
     BoxWithConstraints(modifier.fillMaxWidth().height(28.dp)) {
         val width = constraints.maxWidth.toFloat()
         val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
-        val pick = { x: Float -> onChange(range.start + (x / width).coerceIn(0f, 1f) * span) }
+        // Read through this: the gestures below are kept for as long as the
+        // slider is, and went on setting what the first one of them had set,
+        // which in the equalizer is the output chosen before.
+        val latest by androidx.compose.runtime.rememberUpdatedState(onChange)
+        val pick = { x: Float -> latest(range.start + (x / width).coerceIn(0f, 1f) * span) }
         Box(
             Modifier
                 .fillMaxWidth()
