@@ -5124,10 +5124,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // lists are a page a hundred songs, asked one after another.
                     val youtubeLists = container.activeBackend as? dev.lelonio.square.backend.youtube.YouTubeBackend
                     val tracks = if (youtubeLists != null) {
-                        val (stamp, fresh) = youtubeLists.tracksIfChanged(
+                        val read = youtubeLists.tracksIfChanged(
                             playlist.uri,
                             entry?.snapshotId.takeIf { cached.isNotEmpty() },
                         )
+                        // Broken off part way, less than what is here already:
+                        // that stays, until the list can be read to its end.
+                        val fresh = read.tracks?.takeIf { read.whole || it.size > cached.size }
+                        val stamp = read.stamp
                         val now = System.currentTimeMillis()
                         if (stamp != null) {
                             val kept = fresh ?: cached

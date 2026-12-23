@@ -532,7 +532,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
             // Videos stay videos: no swapping them for their songs here, which
             // is the whole reason somebody opened this list.
-            uri.startsWith(VIDEOS_PREFIX) -> wholePlaylist(id).map(::toVideoTrack)
+            uri.startsWith(VIDEOS_PREFIX) -> wholePlaylist(id).songs.map(::toVideoTrack)
 
             // A record opened from the player, by the album's own id.
             // YouTube Music dates a record by its year alone, which every
@@ -559,9 +559,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     .map(::toCatalogTrack)
             }
 
-            isPodcast(uri) -> podcastEpisodes(id)
+            isPodcast(uri) -> podcastEpisodes(id).tracks.orEmpty()
 
-            else -> playlistTracks(id, wholePlaylist(id))
+            else -> playlistTracks(id, wholePlaylist(id).songs)
         }
     }
 
@@ -573,18 +573,21 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * in full as any playlist is; the show's own page, which gives only its
      * latest twenty, where that list has none.
      */
-    private suspend fun podcastEpisodes(id: String): List<CatalogTrack> {
+    private suspend fun podcastEpisodes(id: String): Read {
         // The latest few hundred, newest first, rather than all of them: a
         // show with thousands of episodes was read a hundred at a time, and
         // its page stood empty for half a minute before any appeared.
         val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE), cap = PODCAST_CAP) }
-            .getOrDefault(emptyList())
-        if (listed.isNotEmpty()) return listed.map(::toCatalogTrack)
-        return YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack)
+            .getOrDefault(Listed(emptyList(), whole = false))
+        if (listed.songs.isNotEmpty()) return Read(listed.songs.map(::toCatalogTrack), whole = listed.whole)
+        return Read(YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack), whole = false)
     }
 
     private fun isPodcast(uri: String) =
         uri.startsWith(PLAYLIST_PREFIX) && uri.substringAfterLast(':').startsWith(PODCAST_PAGE)
+
+    /** A list as [tracksIfChanged] read it; not [whole] when a page of it failed and it ends there. */
+    class Read(val tracks: List<CatalogTrack>?, val stamp: String? = null, val whole: Boolean = true)
 
     /**
      * A playlist's songs, unless they are what [stamp] says they were; and the
@@ -593,24 +596,36 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * many. The way Spotify's snapshot id is used for its lists, for a service
      * that has none, and the reason a long list opens at once the second time.
      *
-     * Null stamp for anything that is not a playlist, read in full as before.
+     * Null stamp for anything that is not a playlist, read in full as before,
+     * and for one that broke off part way: kept under its stamp, the half of
+     * it that arrived was taken for all of it from then on.
      */
-    suspend fun tracksIfChanged(uri: String, stamp: String?): Pair<String?, List<CatalogTrack>?> =
+    suspend fun tracksIfChanged(uri: String, stamp: String?): Read =
         withContext(Dispatchers.IO) {
-            val listed = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
-            if (!listed || isStation(uri) || isPodcast(uri)) return@withContext null to tracksOf(uri)
             val id = uri.substringAfterLast(':')
+            if (isPodcast(uri)) return@withContext podcastEpisodes(id)
+            val playlist = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
+            if (!playlist || isStation(uri)) return@withContext Read(tracksOf(uri))
             val first = YouTube.playlist(id).getOrThrow()
             val now = stampOf(first)
-            if (stamp != null && now == stamp) return@withContext now to null
-            val songs = wholePlaylist(id, first)
-            now to if (uri.startsWith(VIDEOS_PREFIX)) songs.map(::toVideoTrack) else playlistTracks(id, songs)
+            if (stamp != null && now == stamp) return@withContext Read(null, now)
+            val listed = wholePlaylist(id, first)
+            Read(
+                if (uri.startsWith(VIDEOS_PREFIX)) listed.songs.map(::toVideoTrack) else playlistTracks(id, listed.songs),
+                now.takeIf { listed.whole },
+                listed.whole,
+            )
         }
+
+    /** As [Read], before its songs are Square's. */
+    private class Listed(val songs: List<SongItem>, val whole: Boolean)
 
     /** What a list's first page says about all of it; see [tracksIfChanged]. */
     private fun stampOf(first: com.metrolist.innertube.pages.PlaylistPage): String {
         val entries = first.songs.joinToString(",") { it.setVideoId ?: it.id }
-        return "${first.playlist.songCountText.orEmpty()}|${entries.hashCode()}|${first.songs.size}"
+        // The "whole" is for the lists cut short that were kept before: under a
+        // stamp no list has any more, they are read again once.
+        return "whole|${first.playlist.songCountText.orEmpty()}|${entries.hashCode()}|${first.songs.size}"
     }
 
     /** A playlist's entries as the songs to show; see the note on own lists. */
@@ -646,18 +661,20 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         id: String,
         given: com.metrolist.innertube.pages.PlaylistPage? = null,
         cap: Int = PLAYLIST_CAP,
-    ): List<SongItem> {
+    ): Listed {
         val first = given ?: YouTube.playlist(id).getOrThrow()
         val songs = first.songs.toMutableList()
         var token = first.songsContinuation ?: first.continuation
         var pages = 0
         while (token != null && songs.size < cap && pages++ < PLAYLIST_MAX_PAGES) {
-            val page = YouTube.playlistContinuation(token).getOrNull() ?: break
+            val page = YouTube.playlistContinuation(token)
+                .onFailure { android.util.Log.w(TAG, "playlist $id ends at ${songs.size} songs", it) }
+                .getOrNull() ?: return Listed(songs, whole = false)
             if (page.songs.isEmpty()) break
             songs += page.songs
             token = page.continuation
         }
-        return songs
+        return Listed(songs, whole = true)
     }
 
     /**
