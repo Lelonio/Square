@@ -1972,7 +1972,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
-                    if (!results.isEmpty) searchCache[key] = asked to results
+                    if (!results.isEmpty && results.complete) searchCache[key] = asked to results
                     _search.value = _search.value.copy(
                         loading = false,
                         results = results,

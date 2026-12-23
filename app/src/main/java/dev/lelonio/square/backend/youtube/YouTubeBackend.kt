@@ -109,6 +109,12 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             if (offset > 0) return@withContext SearchResults()
             val trimmed = query.trim()
 
+            // Set where one of them does not come back: what the others found
+            // is shown, but not kept for the next time the same is asked.
+            val unanswered = java.util.concurrent.atomic.AtomicBoolean()
+            suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =
+                searchOf(query, filter) { unanswered.set(true) }
+
             coroutineScope {
                 val songs = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_SONG) }
                 val albums = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ALBUM) }
@@ -160,14 +166,21 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                         )
                     },
                     episodes = episodes.await().filterIsInstance<EpisodeItem>().map(::toCatalogTrack),
+                    // Read last, when all of them are through.
+                    complete = !unanswered.get(),
                 )
             }
         }
 
     /** One filtered search, with a failure treated as "nothing of this kind". */
-    private suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =
+    private suspend fun searchOf(
+        query: String,
+        filter: YouTube.SearchFilter,
+        failed: () -> Unit,
+    ): List<YTItem> =
         YouTube.search(query, filter)
             .map { it.items }
+            .onFailure { failed() }
             .getOrDefault(emptyList())
 
     /**

@@ -40,6 +40,8 @@ data class SearchResults(
     val podcasts: List<SearchItem> = emptyList(),
     /** Single episodes, which play. */
     val episodes: List<CatalogTrack> = emptyList(),
+    /** Whether every kind was answered for; one that was not is missing here, not empty. */
+    val complete: Boolean = true,
 ) {
     /** How many rows this holds in total, for telling a page from an echo. */
     val count: Int
