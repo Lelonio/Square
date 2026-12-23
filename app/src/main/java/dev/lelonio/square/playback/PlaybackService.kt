@@ -70,8 +70,8 @@ class PlaybackService : MediaLibraryService() {
      * The end of a sleep timer: down to silence, then paused.
      *
      * Falling asleep to music and being cut off mid-bar is the one thing a
-     * sleep timer should not do. Where the player cannot be turned down, which
-     * is Spotify's own engine, it pauses, which is still the promise kept.
+     * sleep timer should not do. Where the player cannot be turned down, it
+     * pauses, which is still the promise kept.
      *
      * The volume is put back once it is paused, so pressing play afterwards is
      * not silent.
@@ -82,6 +82,9 @@ class PlaybackService : MediaLibraryService() {
             // the timer is about the time, not about the song.
             if (!fadeEngineOutAndPause(SLEEP_FADE_MS, player.currentMediaItem?.mediaId)) player.pause()
             return
+        }
+        (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.let {
+            return it.fadeOutAndPause(SLEEP_FADE_MS)
         }
         if (!player.isCommandAvailable(androidx.media3.common.Player.COMMAND_SET_VOLUME)) {
             player.pause()

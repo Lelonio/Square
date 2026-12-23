@@ -159,6 +159,34 @@ class SoloistPlayer(
     /** Stopped for another player: Soloist's own play meanwhile is not the listener's. */
     private var stoppedForOther = false
 
+    private fun lower(factor: Float) {
+        output.lower(factor)
+        fileOutput?.lower(factor)
+    }
+
+    /**
+     * Down to silence over [durationMs], then paused: the end of a sleep timer.
+     * By lowering the output, since Soloist has no volume of its own to turn
+     * down.
+     */
+    suspend fun fadeOutAndPause(durationMs: Long) {
+        if (!isPlaying || isRemotePlayback) return pause()
+        val steps = (durationMs / SLEEP_STEP_MS).coerceAtLeast(1).toInt()
+        try {
+            for (step in 1..steps) {
+                lower(1f - step.toFloat() / steps)
+                kotlinx.coroutines.delay(durationMs / steps)
+            }
+            pause()
+            // The pause has a fade of its own: back up before it is over, the
+            // music would be heard once more.
+            kotlinx.coroutines.delay(SLEEP_SETTLE_MS)
+        } finally {
+            // Also when the timer is turned off on the way down.
+            lower(1f)
+        }
+    }
+
     /**
      * Audio focus, as the Spotify engine's player keeps it.
      *
@@ -2909,6 +2937,10 @@ class SoloistPlayer(
                 Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
             ).build()
         }
+
+        /** How often a sleep timer's fade lowers the music, and how long the pause after it takes. */
+        private const val SLEEP_STEP_MS = 100L
+        private const val SLEEP_SETTLE_MS = 800L
 
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
