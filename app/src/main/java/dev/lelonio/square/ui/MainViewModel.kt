@@ -2528,13 +2528,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // And which songs already have a heart: the account's liked
                 // list, so the heart in the notification starts right.
                 runCatching {
-                    val liked = container.youtubeBackend.tracksOf(
+                    val liked = container.youtubeBackend.tracksIfChanged(
                         dev.lelonio.square.backend.youtube.YouTubeBackend.LIKED_MUSIC_URI,
+                        null,
                     )
-                    container.likedStore.replaceSource(
-                        dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX,
-                        liked.map { it.uri },
-                    )
+                    val hearts = liked.tracks.orEmpty().map { it.uri }
+                    // Broken off part way, it says nothing about the songs
+                    // after that, whose hearts would all have gone.
+                    if (liked.whole) {
+                        container.likedStore.replaceSource(
+                            dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX,
+                            hearts,
+                        )
+                    } else {
+                        container.likedStore.seed(hearts)
+                    }
                 }.onFailure { android.util.Log.w(TAG, "youtube likes unavailable: ${describe(it)}") }
                 store.keepYoutubeReading(sections.flatMap { it.second }.map { it.uri }, now)
                 android.util.Log.i(TAG, "youtube history: ${sections.map { it.first }}, ${plays.size} plays filed")
@@ -6192,6 +6200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (tracks.isEmpty() && priorCached != null) {
                 tracks = priorCached
             }
+            if (!paged.isNullOrEmpty()) dropStaleHearts(paged)
             val localLikedUris = container.likedStore.likedTracks.value
             val existingUris = tracks.map { it.uri }.toSet()
             val priorPool = (priorCached.orEmpty() + contextCache.values.flatMap { it.tracks })
@@ -6223,6 +6232,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         rememberMembership(uri, tracks)
         container.contextCache.write(uri, tracks, snapshotId)
     }
+
+    /**
+     * Takes back the hearts of songs that are no longer in the account's list,
+     * [listed] being all of it: taken out on a computer, a song kept its heart
+     * here and was put back on top of the list every time it was read.
+     *
+     * Each one missing is asked about rather than taken for gone. The list
+     * leaves out what cannot be played here, and that is still liked.
+     */
+    private suspend fun dropStaleHearts(listed: List<CatalogTrack>) {
+        val held = listed.mapTo(HashSet()) { it.uri }
+        val store = container.likedStore
+        val missing = store.likedTracks.value.filter {
+            it.startsWith("spotify:track:") && it !in held && !store.turnedLately(it)
+        }
+        for (batch in missing.chunked(LIKED_ASK_BATCH).take(LIKED_ASK_BATCHES)) {
+            val answers = container.spotifyLibrary.contains(batch) ?: return
+            store.drop(batch.filterIndexed { index, _ -> answers.getOrNull(index) == false })
+        }
+    }
+
+    /** How many hearts are asked about in one request, and how many requests a reading may cost. */
+    private val LIKED_ASK_BATCH = 50
+    private val LIKED_ASK_BATCHES = 6
 
     /**
      * How long a stored copy nobody could vouch for is used anyway, and how a
