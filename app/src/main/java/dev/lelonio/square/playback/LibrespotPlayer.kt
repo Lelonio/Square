@@ -226,7 +226,7 @@ class LibrespotPlayer(
         if (positionAdvancing) ((now - positionAnchorRealtimeMs) * positionAnchorSpeed).toLong() else 0L
 
     private fun positionSupplier(): PositionSupplier {
-        val advancing = queue.items.isNotEmpty() && playbackState == Player.STATE_READY && playWhenReady &&
+        val advancing = queue.items.isNotEmpty() && playbackState == Player.STATE_READY && playWhenReady && !ranDry &&
             !ownQueuePending && !skipPending && !skipInFlight && !seekInFlight
         val speed = playbackParameters.speed
         if (advancing != positionAdvancing || speed != positionAnchorSpeed) {
@@ -303,8 +303,18 @@ class LibrespotPlayer(
         // during a load, so a slow one looks exactly like a buffer that ran dry
         // and was being counted twice — once as a slow load, once as a stall.
         if (loadInFlight) return@Runnable
-        if (playWhenReady && playbackState == Player.STATE_READY) bandwidth.stalled()
+        if (playWhenReady && playbackState == Player.STATE_READY) {
+            bandwidth.stalled()
+            // The clock would go on by itself, over a song nobody hears any
+            // more, and jump back once it was loaded again.
+            ranDry = true
+            positionMs = positionAnchorMs
+            invalidateState()
+        }
     }
+
+    /** True from the music having run out of data until it is heard again. */
+    private var ranDry = false
 
     /** True between a track being asked for and that same track playing. */
     private var loadInFlight = false
@@ -438,7 +448,11 @@ class LibrespotPlayer(
         // what taking playback back from another device does. Idle is the
         // honest answer while the queue is empty, and the next event, once the
         // queue has arrived, corrects it.
-        val reportedState = if (items.isEmpty()) Player.STATE_IDLE else playbackState
+        val reportedState = when {
+            items.isEmpty() -> Player.STATE_IDLE
+            ranDry && playbackState == Player.STATE_READY -> Player.STATE_BUFFERING
+            else -> playbackState
+        }
 
         val builder = State.Builder()
             .setAvailableCommands(COMMANDS)
@@ -2018,6 +2032,7 @@ class LibrespotPlayer(
             (type == "stopped" || type == "end_of_track" || type == "unavailable")
         ) return
         if (uri.isNotEmpty() && trackEvent) lastReportedUri = uri
+        if (positionEvent || trackEvent || type == "stopped") ranDry = false
         if (type == "loading" && targetMatches) awaitingLoadStart = false
 
         // One line per track change, and nothing for the events that arrive
