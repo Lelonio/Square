@@ -4672,6 +4672,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** How many detail screens are composed: two while one replaces another. */
     private var detailScreens = 0
 
+    /** The pages whose songs have not all been read yet, by uri; see [popPage]. */
+    private val unread = mutableSetOf<String>()
+
     /** A page has been asked for whose screen is not up yet. */
     private var screenAwaited = false
 
@@ -4720,6 +4723,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _pageDepth.value = pageStack.size
         // Opened again, the page left starts at its top.
         pagePlaces.keys.removeAll { (_, depth) -> depth > pageStack.size }
+        // Its reading stopped with the page being left. The history is left
+        // alone: opened from the page itself, nothing is put onto it.
+        if (pageOnScreen && previous.uri != null && unread.remove(previous.uri)) {
+            openPlaylist(
+                CatalogPlaylist(uri = previous.uri, name = previous.name, artworkUrl = previous.artworkUrl),
+            )
+        }
         return true
     }
 
@@ -4732,6 +4742,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun clearPageHistory() {
         pageStack.clear()
+        unread.clear()
         pagePlaces.clear()
         _hasPreviousPage.value = false
         _pageDepth.value = 0
@@ -4969,12 +4980,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false,
             ))
         } else {
+            // Come back to half read, it keeps the half while the rest is read.
+            val shown = _playlist.value.takeIf { it.uri == playlist.uri }?.tracks.orEmpty()
             publishPlaylist(base.copy(
-                tracks = remembered?.tracks.orEmpty(),
-                loading = remembered == null,
+                tracks = remembered?.tracks ?: shown,
+                loading = remembered == null && shown.isEmpty(),
             ))
         }
 
+        unread += playlist.uri
         playlistJob = viewModelScope.launch {
             // Opened by URI alone, from a tap on the player's text: there was no
             // row to take the picture from. Asked for alongside the track list
@@ -5338,6 +5352,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (!hasCachedContent) base.copy(error = describe(t), loading = false) else base.copy(tracks = fallbackTracks, loading = false),
                     )
                 }
+            } finally {
+                // Read to the end, or failed: not cut short by another page.
+                if (isActive) unread -= playlist.uri
             }
         }
     }
