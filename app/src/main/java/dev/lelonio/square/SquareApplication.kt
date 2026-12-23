@@ -214,9 +214,17 @@ class SquareApplication : Application(), ImageLoaderFactory {
         kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
         ).launch {
-            downloadSettings.offlineMode.collect(
-                dev.lelonio.square.playback.OfflineMode::setManual,
-            )
+            downloadSettings.offlineMode.collect { offline ->
+                val mode = dev.lelonio.square.playback.OfflineMode
+                mode.setManual(offline)
+                // The tries for a session end with the switch, so turning it
+                // back begins them again when there is none.
+                if (!offline && mode.reason.value == dev.lelonio.square.playback.OfflineMode.Reason.NO_SESSION &&
+                    !dev.lelonio.square.playback.NetworkWatch.gone
+                ) {
+                    dev.lelonio.square.playback.SessionKeeper.sessionMissing()
+                }
+            }
         }
 
         // Whether Spotify goes through the official SDK depends on the source

@@ -3785,6 +3785,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun retryOnline(): Boolean {
         container.downloadSettings.setOfflineMode(false)
+        dev.lelonio.square.playback.OfflineMode.setManual(false)
         withContext(Dispatchers.IO) {
             runCatching { NativeBridge.setOfflineOnly(false) }
             runCatching { NativeBridge.reconnect() }
@@ -3793,6 +3794,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val offline = runCatching { NativeBridge.isOffline }.getOrDefault(false)
         dev.lelonio.square.playback.OfflineMode.setNoSession(offline)
         dev.lelonio.square.playback.OfflineMode.setSlow(false)
+        // Asked for while the network was still finding its feet, one try got
+        // nowhere and there was never another: the tries that go on by
+        // themselves end with the switch, and nothing had begun them again.
+        val live = runCatching { NativeBridge.isConnected }.getOrDefault(false)
+        if (!live && !dev.lelonio.square.playback.NetworkWatch.gone) {
+            dev.lelonio.square.playback.SessionKeeper.sessionMissing()
+        }
         if (!offline) {
             // The library was built from the download index while there was no
             // session; now there is one, and it is a different library.
