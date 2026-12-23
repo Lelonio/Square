@@ -96,8 +96,19 @@ class MediaBrowseTree(
      * A service is not re-created when the language changes and below Android 13
      * its configuration is the phone's, not the app's — the same reason the
      * engine asks [SquareApplication.language] rather than its own resources.
+     * Made again for another language: the service outlives the change.
      */
-    private val strings: Context = app.language.wrap(app)
+    private val strings: Context
+        get() {
+            val tag = app.language.tag.value
+            wrapped?.let { (language, context) -> if (language == tag) return context }
+            return app.language.wrap(app).also { wrapped = tag to it }
+        }
+
+    private var wrapped: Pair<String, Context>? = null
+
+    /** The language changed: the car reads the names of the shelves again. */
+    fun reworded(session: MediaLibrarySession) = session.notifyChildrenChanged(ID_ROOT, 2, null)
 
     /** Track lists already resolved, keyed by the node they were listed under. */
     private val trackCache = mutableMapOf<String, List<CatalogTrack>>()

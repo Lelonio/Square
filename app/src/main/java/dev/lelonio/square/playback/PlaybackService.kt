@@ -63,6 +63,23 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** The buttons and the car's shelves again, in the language chosen since. */
+    private fun reword() {
+        redrawButtons()
+        session?.let(browseTree::reworded)
+    }
+
+    private var wordedIn: android.os.LocaleList? = null
+
+    // From Android 13 the app's language is the system's to change, and it is
+    // in the resources only by the time this is called.
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val before = wordedIn
+        wordedIn = newConfig.locales
+        if (before != null && before != newConfig.locales && ::browseTree.isInitialized) reword()
+    }
+
     /** The countdown that is running, if one is; see SleepTimer. */
     private var sleepJob: kotlinx.coroutines.Job? = null
 
@@ -492,6 +509,8 @@ class PlaybackService : MediaLibraryService() {
             out = { sessionPlayer },
         ).start()
         browseTree = MediaBrowseTree(this, scope, ::ensurePlayerFor, ::resumption)
+        wordedIn = resources.configuration.locales
+        scope.launch { container.language.tag.drop(1).collect { reword() } }
         // Covers go out to the session as the app's own addresses, which
         // Android Auto's small card needs (#137); see CarArtwork.
         CarArtwork.attach(this)
