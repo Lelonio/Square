@@ -65,7 +65,35 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * The networks there are apart from a VPN, which stays the default one
+     * after the last of them is gone; null when the system would not say.
+     */
+    @Volatile
+    private var beneathVpn: MutableSet<Network>? = null
+
+    private val beneathCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            beneathVpn?.add(network)
+            recheck()
+        }
+        override fun onLost(network: Network) {
+            beneathVpn?.remove(network)
+            recheck()
+        }
+    }
+
     fun start() {
+        // Every request leaves VPNs out unless it says otherwise.
+        beneathVpn = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        runCatching {
+            connectivity?.registerNetworkCallback(
+                android.net.NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                beneathCallback,
+            )
+        }.onFailure { beneathVpn = null }
         val registered = runCatching {
             connectivity?.registerDefaultNetworkCallback(callback)
         }.isSuccess
@@ -171,6 +199,10 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
      * (Google 204 probe) frequently fails or is blocked on local/regional networks
      * despite having working internet.
      *
+     * A VPN only while there is something for it to run over: with Wi-Fi and
+     * mobile data off it stays the default network, validated and all, and the
+     * app stayed online with nothing getting through.
+     *
      * Mobile data is not given that benefit of the doubt. With data on and no
      * coverage the cellular network stays the default, with internet and
      * nothing getting through, and the app stayed online: a library full of
@@ -187,6 +219,7 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
         val isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
         if (!hasInternet || !(isWifi || isEthernet || isCellular || isVpn)) return false
+        if (isVpn && !(isWifi || isEthernet || isCellular) && beneathVpn?.isEmpty() == true) return false
         if (!onMobileData(capabilities)) return true
         val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val reached = reachable.takeIf { probed == current?.first }
