@@ -10,13 +10,21 @@ import android.content.Context
  * engine, may never reach it. So the phone keeps its own, and an episode's row
  * says whichever of the two got further — unless either says it was finished,
  * which wins: an episode heard to the end elsewhere is not one to resume here.
+ *
+ * Further is only a guess at later, and a wrong one for an episode wound back:
+ * where Spotify still says what it said when this phone last wrote, nothing
+ * has been heard elsewhere since, and the phone's own is the later of the two.
  */
 class EpisodeProgress(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
-    private class Entry(val positionMs: Long, val finished: Boolean, val at: Long)
+    /** [theirs] is what Spotify said of the episode at the time, null where that was not known. */
+    private class Entry(val positionMs: Long, val finished: Boolean, val at: Long, val theirs: Long?)
+
+    /** What Spotify last said of each episode listed, before the phone's own was folded in. */
+    private val said = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Where [uri] stands, from a position the player reported. */
     fun record(uri: String, positionMs: Long, durationMs: Long) {
@@ -32,7 +40,9 @@ class EpisodeProgress(context: Context) {
 
     /** Where to start [uri] from, or zero for the beginning. */
     fun resumeFor(track: CatalogTrack): Long {
-        val known = apply(track)
+        // A row of a page still open has the phone's progress in it already, as
+        // it was when the page was read.
+        val known = fold(track, said[track.uri] ?: track.resumeMs)
         if (known.played) return 0
         // Within the last half minute is the end, and starting there is
         // starting at the credits.
@@ -43,11 +53,20 @@ class EpisodeProgress(context: Context) {
     /** [track] with this phone's progress folded into the source's. */
     fun apply(track: CatalogTrack): CatalogTrack {
         if (!track.isEpisode) return track
+        said[track.uri] = track.resumeMs
+        return fold(track, track.resumeMs)
+    }
+
+    private fun fold(track: CatalogTrack, theirs: Long): CatalogTrack {
         val local = read(track.uri) ?: return track
         val played = track.played || local.finished
         return track.copy(
             played = played,
-            resumeMs = if (played) 0 else maxOf(track.resumeMs, local.positionMs),
+            resumeMs = when {
+                played -> 0
+                local.theirs == theirs -> local.positionMs
+                else -> maxOf(theirs, local.positionMs)
+            },
         )
     }
 
@@ -58,12 +77,18 @@ class EpisodeProgress(context: Context) {
             positionMs = parts.getOrNull(0)?.toLongOrNull() ?: return null,
             finished = parts.getOrNull(1) == "1",
             at = parts.getOrNull(2)?.toLongOrNull() ?: 0L,
+            theirs = parts.getOrNull(3)?.toLongOrNull(),
         )
     }
 
     private fun write(uri: String, positionMs: Long, finished: Boolean) {
+        val theirs = said[uri] ?: read(uri)?.theirs
         val edit = prefs.edit()
-            .putString(uri, "$positionMs,${if (finished) 1 else 0},${System.currentTimeMillis()}")
+            .putString(
+                uri,
+                "$positionMs,${if (finished) 1 else 0},${System.currentTimeMillis()}" +
+                    theirs?.let { ",$it" }.orEmpty(),
+            )
         // Kept to the most recent few hundred: nobody is half-way through more.
         val all = prefs.all
         if (all.size > MAX_ENTRIES) {
