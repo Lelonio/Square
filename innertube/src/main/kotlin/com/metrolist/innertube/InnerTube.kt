@@ -129,6 +129,8 @@ class InnerTube {
                 
                 // Retry on connection failure
                 retryOnConnectionFailure(true)
+                // but for what would then have been done twice.
+                addInterceptor(SendOnce())
                 
                 // Cache configuration for better performance
                 cache(
@@ -236,6 +238,28 @@ class InnerTube {
                 if (attempt >= maxAttempts) throw e
                 delay(currentDelay)
                 currentDelay = (currentDelay * factor).toLong()
+            }
+        }
+    }
+
+    /**
+     * As [withRetry], for what must not happen twice: only tried again when
+     * the request cannot have arrived. One whose answer was lost on the way
+     * back had been done, and asked for once more it was done twice.
+     */
+    private suspend fun <T> withRetryUnsent(maxAttempts: Int = 3, block: suspend () -> T): T {
+        var currentDelay = 500L
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: IOException) {
+                val unsent = e is java.net.ConnectException || e is java.net.UnknownHostException ||
+                    e is java.net.NoRouteToHostException
+                attempt++
+                if (!unsent || attempt >= maxAttempts) throw e
+                delay(currentDelay)
+                currentDelay *= 2
             }
         }
     }
@@ -590,7 +614,7 @@ class InnerTube {
         client: YouTubeClient,
         playlistId: String,
         videoId: String,
-    ) = withRetry {
+    ) = withRetryUnsent {
         httpClient.post("browse/edit_playlist") {
             ytClient(client, setLogin = true)
             setBody(
@@ -609,7 +633,7 @@ class InnerTube {
         client: YouTubeClient,
         playlistId: String,
         addPlaylistId: String,
-    ) = withRetry {
+    ) = withRetryUnsent {
         httpClient.post("browse/edit_playlist") {
             ytClient(client, setLogin = true)
             setBody(
@@ -673,7 +697,7 @@ class InnerTube {
     suspend fun createPlaylist(
         client: YouTubeClient,
         title: String,
-    ) = withRetry {
+    ) = withRetryUnsent {
         httpClient.post("playlist/create") {
             ytClient(client, true)
             setBody(
