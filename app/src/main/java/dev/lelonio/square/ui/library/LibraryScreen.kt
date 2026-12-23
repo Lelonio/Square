@@ -308,10 +308,14 @@ fun LibraryScreen(
             // chips: the same act as the field inside a record, narrowing what
             // is already here rather than fetching anything.
             var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-            val matching = remember(shown, query) {
+            // Over everything, the artists as well: they stand in a shelf of
+            // their own, which a search has no use for.
+            val matching = remember(shown, artistItems, filter, query) {
                 if (query.isBlank()) shown
-                else shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
+                else (if (filter == Filter.ALL) shown + artistItems else shown)
+                    .filter { it.name.contains(query.trim(), ignoreCase = true) }
             }
+            val artistShelf = artists.isNotEmpty() && filter == Filter.ALL && query.isBlank()
 
             val playlists = remember(matching, playlistOrder, pinned, order, descending) {
                 when (order) {
@@ -519,7 +523,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        if (artists.isNotEmpty() && filter == Filter.ALL) {
+                        if (artistShelf) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "artists") {
                                 ArtistShelf(artists, onOpenArtist)
                             }
@@ -604,7 +608,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        if (artists.isNotEmpty() && filter == Filter.ALL) {
+                        if (artistShelf) {
                             item(key = "artists") { ArtistShelf(artists, onOpenArtist) }
                         }
 
