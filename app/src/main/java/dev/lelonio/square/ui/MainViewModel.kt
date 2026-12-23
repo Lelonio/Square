@@ -7266,7 +7266,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .map { it.item }
 
                 val followersCount = artist?.followers?.total ?: 0
-                val monthlyListenersFormatted = formatMonthlyListeners(followersCount.toLong())
 
                 var albumsList = shelf("album", "compilation")
                 var singlesList = shelf("single")
@@ -7303,7 +7302,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     relatedArtists = emptyList(),
                     followers = followersCount,
                     genres = artist?.genres.orEmpty(),
-                    monthlyListeners = monthlyListenersFormatted,
+                    // Not known here, and the followers are not it.
+                    monthlyListeners = null,
                     name = resolvedName.takeIf { it.isNotEmpty() },
                     artworkUrl = artist?.images?.firstOrNull()?.url,
                 )
@@ -7385,7 +7385,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     relatedArtists = emptyList(),
                     followers = followers,
                     genres = emptyList(),
-                    monthlyListeners = formatMonthlyListeners(followers.toLong()) ?: webArtist?.monthlyListeners,
+                    monthlyListeners = webArtist?.monthlyListeners,
                     name = searchName,
                     artworkUrl = artwork,
                     biography = webArtist?.biography,
@@ -7413,23 +7413,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             relatedArtists = emptyList(),
             followers = meta?.followers ?: 0,
             genres = emptyList(),
-            monthlyListeners = meta?.followers?.let { formatMonthlyListeners(it.toLong()) },
+            monthlyListeners = null,
             name = searchName.takeIf { it.isNotEmpty() },
             artworkUrl = meta?.artworkUrl,
         )
-    }
-
-    private fun formatMonthlyListeners(count: Long): String? {
-        if (count <= 0) return null
-        val res = getApplication<SquareApplication>().resources
-        val locale = java.util.Locale.getDefault()
-        val formattedCount = when {
-            count >= 1_000_000 -> String.format(locale, "%.1f M", count / 1_000_000.0)
-            count >= 1_000 -> String.format(locale, "%.1f K", count / 1_000.0)
-            else -> String.format(locale, "%,d", count)
-        }
-        val quantity = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return res.getQuantityString(R.plurals.monthly_listeners, quantity, formattedCount)
     }
 
     /**
