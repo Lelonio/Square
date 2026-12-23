@@ -464,7 +464,7 @@ class MediaBrowseTree(
             // other one chosen, and waiting for it ended in an empty shelf.
             val playlists = when {
                 app.activeBackend.id != dev.lelonio.square.backend.BackendId.SPOTIFY -> app.activeBackend.playlists()
-                engineReady() -> lock.withLock { Catalog.playlists() }
+                engineReady() -> lock.withLock { Catalog.playlists(strings.getString(R.string.unnamed)) }
                 else -> emptyList()
             }
             playlists.map { playlist ->
