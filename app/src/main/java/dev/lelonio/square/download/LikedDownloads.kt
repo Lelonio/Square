@@ -61,10 +61,11 @@ object LikedDownloads {
             ?.takeIf { it.isNotEmpty() }
             ?.let { return it }
 
-        val hearts = app.likedStore.likedTracks.value
+        // Spotify's only: the hearts of YouTube Music are kept in the same place.
+        val hearts = app.likedStore.likedTracks.value.filter { it.startsWith("spotify:track:") }
         val known = hearts.mapNotNull { uri -> app.downloads.trackOf(uri)?.takeIf { it.name.isNotBlank() } }
             .associateBy { it.uri }
-        val found = (hearts - known.keys).chunked(LOOKUP_BATCH).flatMap { batch ->
+        val found = hearts.filterNot(known::containsKey).chunked(LOOKUP_BATCH).flatMap { batch ->
             runCatching { Catalog.tracks(batch) }
                 .onFailure { android.util.Log.w(TAG, "liked songs not looked up: ${it.message}") }
                 .getOrDefault(emptyList())
