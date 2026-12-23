@@ -97,6 +97,13 @@ class SponsorBlock(
                     if (length > 0 && inside.endMs >= length - END_SLACK_MS) {
                         android.util.Log.i(TAG, "skipping the rest of the track at ${at}ms")
                         when {
+                            // The sleep timer waits for this end, and took the
+                            // jump to the next song for the listener's own.
+                            dev.lelonio.square.playback.SleepTimer.atTrackEnd.value -> {
+                                dev.lelonio.square.playback.SleepTimer.cancel()
+                                player.pause()
+                                player.seekTo((length - 1).coerceAtLeast(0))
+                            }
                             player.repeatMode == Player.REPEAT_MODE_ONE -> {
                                 // Another play of it, with its segments to skip again.
                                 skipped.clear()
