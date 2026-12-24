@@ -45,8 +45,10 @@ class AudioFocusController(
         // Told rather than ducked. The app still ducks rather than pauses for
         // a notification (onDuck, not onPause, on CAN_DUCK), but does it
         // itself: the reverb is an auxiliary effect on the output mix, which
-        // the system's own ducking does not reach, so a song ducked by the
-        // system came back as mostly room. Ducking here lowers both.
+        // the system's own ducking does not reach, and it does not say when it
+        // ducks either, so a song ducked by the system came back as mostly
+        // room. Ducking here lowers both, the way the system does it; see
+        // AudioOutput.duck.
         .setWillPauseWhenDucked(true)
         .setOnAudioFocusChangeListener(::onFocusChange)
         .build()
@@ -120,6 +122,7 @@ class AudioFocusController(
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (granted) {
             holdsFocus = true
+            onDuck(false)
             registerNoisyReceiver()
         }
         return granted
@@ -131,6 +134,9 @@ class AudioFocusController(
         if (!holdsFocus) return
         audioManager.abandonAudioFocusRequest(request)
         holdsFocus = false
+        // Nobody says any more when the other sound is over: paused under a
+        // voice note, the music played on at a fraction of its level.
+        onDuck(false)
         pausedByFocusLoss = false
         noisyAt = 0L
         unregisterNoisyReceiver()

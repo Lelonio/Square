@@ -71,14 +71,8 @@ class LibrespotPlayer(
      * AudioOutput.setPlaybackActive.
      */
     private val onPlaybackActive: (Boolean) -> Unit,
-    /**
-     * Holds the reverb down while the music is ducked.
-     *
-     * Separate from the volume below because it has to be: the room is an
-     * effect on the output mix, and its send is fed before the level this
-     * player sets. See AudioOutput.duckReverb.
-     */
-    private val onDuckReverb: (Float) -> Unit,
+    /** Steps back under another app's sound, or comes back; see AudioOutput.duck. */
+    private val onDuck: (Boolean) -> Unit,
 ) : SimpleBasePlayer(looper), NativeEvents {
 
     // The service and backend share the output registered with the native sink.
@@ -167,7 +161,7 @@ class LibrespotPlayer(
         context,
         onPause = { engine("pause") { NativeBridge.pause() } },
         onResume = { engine("play") { NativeBridge.play() } },
-        onDuck = ::applyDuck,
+        onDuck = { onDuck(it) },
         pauseOnLoss = {
             !parked && (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
@@ -186,9 +180,6 @@ class LibrespotPlayer(
             field = value
             NativeBridge.setKeepSounding(value)
         }
-
-    /** Volume before ducking, so it can be put back exactly. */
-    private var volumeBeforeDuck: Int? = null
 
     /** Mirrors what the engine last told us. Only touched on the app looper. */
     private var playbackState: @Player.State Int = Player.STATE_IDLE
@@ -1177,26 +1168,6 @@ class LibrespotPlayer(
             invalidateState()
         }
         return Futures.immediateVoidFuture()
-    }
-
-    /**
-     * Lower the volume for a transient interruption instead of pausing.
-     *
-     * librespot's volume is a raw 0..65535 value, so the previous one is kept
-     * verbatim and restored rather than recomputed.
-     */
-    private fun applyDuck(ducked: Boolean) {
-        onDuckReverb(if (ducked) DUCK_FACTOR.toFloat() else 1f)
-        engine(if (ducked) "duck" else "unduck") {
-            if (ducked && volumeBeforeDuck == null) {
-                val current = NativeBridge.volume
-                volumeBeforeDuck = current
-                NativeBridge.volume = (current * DUCK_FACTOR).toInt()
-            } else if (!ducked) {
-                volumeBeforeDuck?.let { NativeBridge.volume = it }
-                volumeBeforeDuck = null
-            }
-        }
     }
 
     override fun handleSeek(
@@ -2322,8 +2293,6 @@ class LibrespotPlayer(
             ).build()
         }
 
-        /** Ducked volume, as a fraction of the current one. */
-        const val DUCK_FACTOR = 0.3
 
         /** Everything the engine and this queue can actually carry out. */
         val COMMANDS: Player.Commands = Player.Commands.Builder()

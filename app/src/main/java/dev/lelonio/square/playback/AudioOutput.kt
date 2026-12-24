@@ -115,17 +115,39 @@ class AudioOutput {
     }
 
     /**
-     * Lowers the output under another app's sound, or brings it back; the
-     * reverb's room goes down with it. For a player with no engine volume of
-     * its own to lower (Soloist), see AudioFocusController.
+     * Steps back under another app's sound, or comes back from it, the way the
+     * system does it for a player that leaves it to it: to a fifth, over half
+     * a second, and back as gently. The reverb's room goes with the music,
+     * which is why it is done here at all; see AudioFocusController.
      */
-    fun duck(factor: Float) {
-        val wanted = factor.coerceIn(0f, 1f)
-        if (wanted == duckFactor) return
-        duckFactor = wanted
-        duckReverb(wanted)
-        val output = synchronized(this) { track?.takeIf { it.state == AudioTrack.STATE_INITIALIZED } } ?: return
-        runCatching { output.setVolume(currentGain * wanted) }
+    fun duck(ducked: Boolean) {
+        val target = if (ducked) DUCKED else 1f
+        val generation = duckGeneration.incrementAndGet()
+        if (target == duckFactor) return
+        ducker.execute {
+            val start = duckFactor
+            val steps = (DUCK_MS / FADE_STEP_MS).toInt()
+            for (step in 1..steps) {
+                if (duckGeneration.get() != generation) return@execute
+                // With nothing playing there is no one to be gentle with.
+                val heard = !held && track?.playState == AudioTrack.PLAYSTATE_PLAYING
+                val factor = if (heard) start + (target - start) * step / steps else target
+                synchronized(this) {
+                    duckFactor = factor
+                    track?.runCatching {
+                        setVolume(currentGain * factor)
+                        if (auxAttached) setAuxEffectSendLevel(ReverbTuning.sendLevel(reverbAmount) * factor)
+                    }
+                }
+                if (factor == target) return@execute
+                Thread.sleep(FADE_STEP_MS)
+            }
+        }
+    }
+
+    private val duckGeneration = java.util.concurrent.atomic.AtomicLong(0)
+    private val ducker = java.util.concurrent.Executors.newSingleThreadExecutor { work ->
+        Thread(work, "duck").apply { isDaemon = true }
     }
 
     /**
@@ -224,39 +246,12 @@ class AudioOutput {
      * be in. So the effect is only alive while this player is actually playing.
      */
     /**
-     * How far the room is held down while something else is talking.
-     *
-     * 1 at rest. The reverb is an auxiliary effect on the output mix and its
-     * send does not pass through the track's volume — which is the whole reason
-     * it can be attached at all — so a duck that quietens the music leaves the
-     * room at full level, and a song ducked under a voice note comes back as
-     * mostly reverb. See [duckReverb].
-     */
-    private var reverbDuck = 1f
-
-    /**
      * Whether the room is inside this track's session rather than on the mix.
      *
      * A session effect needs no send level and no attachment: it is part of the
      * track. See [applyReverb] for why that is worth preferring.
      */
     private var reverbOnSession = false
-
-    /**
-     * Holds the room down by the same amount as everything else.
-     *
-     * Called from the player's own ducking, since that is where the decision is
-     * made; the level is re-applied rather than remembered separately, so the
-     * listener moving the reverb slider mid-duck still lands in the right place.
-     */
-    fun duckReverb(factor: Float) {
-        synchronized(this) {
-            val wanted = factor.coerceIn(0f, 1f)
-            if (wanted == reverbDuck) return
-            reverbDuck = wanted
-            if (reverbAmount > 0f) applyReverb()
-        }
-    }
 
     private fun applyReverb() {
         val output = track
@@ -282,7 +277,7 @@ class AudioOutput {
         // volume whatever the volume keys said, muted included (OnePlus,
         // Android 17). The ducking that the session was for is now the app's
         // own (AudioFocusController asks to be told rather than ducked), and
-        // [duckReverb] takes the room down with it.
+        // [duck] takes the room down with it.
         val effect = reverb ?: run {
             runCatching {
                 // Priority 0: no reason to outbid anything else on the mix.
@@ -304,7 +299,7 @@ class AudioOutput {
             // has to be sent to.
             if (!reverbOnSession) {
                 if (!auxAttached) auxAttached = output.attachAuxEffect(effect.id) == AudioTrack.SUCCESS
-                output.setAuxEffectSendLevel(ReverbTuning.sendLevel(amount) * reverbDuck)
+                output.setAuxEffectSendLevel(ReverbTuning.sendLevel(amount) * duckFactor)
             }
             if (fresh) android.util.Log.i(TAG, "reverb on at $amount, id ${effect.id}")
         }.onFailure { android.util.Log.w(TAG, "reverb not applied: ${it.message}") }
@@ -617,6 +612,7 @@ class AudioOutput {
     private var delayMeasuredAt = 0L
     private var delaySaid = 0L
     private var wasPlaying = false
+    private var dryTimes = 0
 
     /**
      * How long after a frame leaves the track it is heard, as the phone's
@@ -628,6 +624,10 @@ class AudioOutput {
         val every = if (deviceDelayMs == 0L) DELAY_FIRST_MS else DELAY_EVERY_MS
         if (now - delayMeasuredAt < every || configuredSampleRate <= 0) return
         delayMeasuredAt = now
+        // Heard as a crackle or a hole, and told of by nothing else.
+        val dry = output.underrunCount
+        if (dry > dryTimes) android.util.Log.w(TAG, "the track ran dry ${dry - dryTimes} times, $writtenFrames frames in")
+        dryTimes = dry
         // Waiting for music, it has nothing on its way to go by.
         if (off >= writtenFrames) return
         if (!runCatching { output.getTimestamp(stamp) }.getOrDefault(false) || stamp.framePosition <= 0) return
@@ -1349,6 +1349,7 @@ class AudioOutput {
         }
         track = created
         speaker = dev.lelonio.square.playback.core.Speaker(sampleRate)
+        dryTimes = 0
         configuredSampleRate = sampleRate
         configuredChannels = channels
         configuredEncoding = encoding
@@ -1370,6 +1371,10 @@ class AudioOutput {
         @Volatile
         var deviceDelayMs = 0L
             private set
+
+        /** Android's own ducking; see PlaybackActivityMonitor's DUCK_VSHAPE. */
+        private const val DUCKED = 0.2f
+        private const val DUCK_MS = 500L
 
         private const val DELAY_FIRST_MS = 300L
         private const val DELAY_EVERY_MS = 1_000L

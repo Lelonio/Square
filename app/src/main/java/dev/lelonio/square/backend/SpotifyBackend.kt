@@ -445,7 +445,7 @@ class SpotifyBackend(private val container: SquareApplication) : MusicBackend {
                     ?.preferences?.skipFadeMs()?.let { it > 0 } ?: false
             },
             audioOutput::setPlaybackActive,
-            audioOutput::duckReverb,
+            audioOutput::duck,
         )
     }
 

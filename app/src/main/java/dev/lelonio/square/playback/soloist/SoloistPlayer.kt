@@ -174,8 +174,8 @@ class SoloistPlayer(
         onPause = { pauseForFocus() },
         onResume = { resumeAfterFocus() },
         onDuck = { ducked ->
-            output.duck(if (ducked) DUCK_FACTOR else 1f)
-            fileOutput?.duck(if (ducked) DUCK_FACTOR else 1f)
+            output.duck(ducked)
+            fileOutput?.duck(ducked)
         },
         pauseOnLoss = {
             (context.applicationContext as? dev.lelonio.square.SquareApplication)
@@ -2441,7 +2441,7 @@ class SoloistPlayer(
         dropFile()
         if (FileVoice.current === voice) FileVoice.current = null
         focus.release()
-        output.duck(1f)
+        output.duck(false)
         dev.lelonio.square.playback.Mixes.soloistMixing(false)
         main.removeCallbacksAndMessages(null)
         // The pause handleStop put off still comes, released or not, if
@@ -2833,8 +2833,6 @@ class SoloistPlayer(
 
         /** How long after a play Soloist may still name the song it had. */
         private const val OLD_SONG_MS = 3_000L
-        /** How far the music steps back under a voice note or a prompt. */
-        private const val DUCK_FACTOR = 0.3f
 
         /** Whether the account's playback has been looked at since the app started. */
         @Volatile
