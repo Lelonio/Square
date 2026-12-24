@@ -2002,7 +2002,9 @@ private const val QUICK_PICK_ROWS = 4
  * arrive a moment later, some of them above the ones already on screen. A lazy
  * list keeps whichever item was first in view where it was, so the new ones
  * went in above the fold and the home opened halfway down itself. Until a
- * finger has touched the list, any such move is put back to the top.
+ * finger has touched the list, any such move is put back to the top. One that
+ * is a scroll under way is somebody's too, only without a finger on the list:
+ * a screen reader's.
  *
  * A page coming back already scrolled — the listener returning from a
  * playlist — counts as touched from the start, so it is left where it was.
@@ -2021,7 +2023,8 @@ private fun HoldAtTopUntilTouched(listState: androidx.compose.foundation.lazy.La
         androidx.compose.runtime.snapshotFlow {
             listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0
         }.collect { moved ->
-            if (moved && !touched) listState.scrollToItem(0)
+            if (!moved || touched) return@collect
+            if (listState.isScrollInProgress) touched = true else listState.scrollToItem(0)
         }
     }
 }

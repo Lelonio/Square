@@ -670,7 +670,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     loadingMore = false,
                     // A page that failed after the first leaves what is already
                     // read on screen: the shelves above it are still good.
-                    error = if (before.rows.isEmpty()) describe(it) else null,
+                    error = if (before.rows.isEmpty()) told(it) else null,
                     cursor = if (replace) null else before.cursor,
                 )
             }
@@ -1045,7 +1045,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 } catch (e: Exception) {
                     android.util.Log.w(TAG, "Web API devices failed: ${chain(e)}")
-                    describe(e)
+                    told(e)
                 }
             } else {
                 // The engine's own list stands without the Web API: only the
@@ -1070,7 +1070,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "Web API playback control failed: ${chain(e)}")
-            if (_devices.value.open) _devices.value = _devices.value.copy(error = describe(e))
+            if (_devices.value.open) _devices.value = _devices.value.copy(error = told(e))
         } finally {
             _devices.value = _devices.value.copy(switchingTo = null)
         }
@@ -1201,7 +1201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "Connect transfer failed: ${chain(e)}")
-            _devices.value = _devices.value.copy(error = describe(e))
+            _devices.value = _devices.value.copy(error = told(e))
         } finally {
             _devices.value = _devices.value.copy(switchingTo = null)
         }
@@ -1383,7 +1383,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshDevices()
             } else {
                 android.util.Log.e(TAG, "list move failed")
-                _devices.value = _devices.value.copy(error = describe(web.exceptionOrNull() ?: IllegalStateException()))
+                _devices.value = _devices.value.copy(error = told(web.exceptionOrNull() ?: IllegalStateException()))
             }
             return
         }
@@ -1403,7 +1403,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             .onFailure {
                 android.util.Log.e(TAG, "transfer failed: ${chain(it)}", it)
-                _devices.value = _devices.value.copy(error = describe(it))
+                _devices.value = _devices.value.copy(error = told(it))
             }
     }
 
@@ -1924,7 +1924,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "resolve link failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loading = false, error = describe(it))
+                    _search.value = _search.value.copy(loading = false, error = told(it))
                 }
             }
             return
@@ -1989,7 +1989,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // on its way.
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "search failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loading = false, error = describe(it))
+                    _search.value = _search.value.copy(loading = false, error = told(it))
                 }
         }
     }
@@ -2230,7 +2230,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             .onFailure {
                 android.util.Log.e(TAG, "web api login failed: ${chain(it)}", it)
-                _webApi.value = _webApi.value.copy(connecting = false, error = describe(it))
+                _webApi.value = _webApi.value.copy(connecting = false, error = told(it, detail = true))
             }
         }
     }
@@ -2695,7 +2695,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) return@launch
                     android.util.Log.e(TAG, "login failed: ${chain(it)}", it)
-                    _state.value = UiState.Failed(describe(it))
+                    _state.value = UiState.Failed(told(it, detail = true))
                 }
         }
     }
@@ -2945,7 +2945,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // could not be read, and the downloads are unaffected by that.
                 // The library last read stays if it is on screen, and the read
                 // is tried again in a while rather than never.
-                if (snapshot == null) _state.value = offlineLibrary() ?: UiState.Failed(describe(it))
+                if (snapshot == null) _state.value = offlineLibrary() ?: UiState.Failed(told(it))
                 viewModelScope.launch {
                     kotlinx.coroutines.delay(LIBRARY_RETRY_MS)
                     if (_state.value !is UiState.LoggedOut) refresh()
@@ -3084,6 +3084,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             playlists.filterNot { it.uri == DownloadStore.SINGLES || it.uri == LocalLibrary.CONTEXT_URI },
         )
             .distinctBy { it.uri }
+
+    /** Names those two again: the library on screen may be older than the language. */
+    fun nameOwnShelves() {
+        val ready = _state.value as? UiState.Ready ?: return
+        if (ready.playlists.any { it.uri == LocalLibrary.CONTEXT_URI }) {
+            _state.value = ready.copy(playlists = withLocalFiles(ready.playlists))
+        }
+    }
 
     /** Whether files can be put into the account's library; see [importFiles]. */
     val canImport: Boolean get() = container.activeBackend.id == BackendId.SPOTIFY && container.spotifySignedIn
@@ -5303,7 +5311,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val hasCachedContent = cached.isNotEmpty() || rememberedArtist != null
                     val fallbackTracks = cached.ifEmpty { rememberedArtist?.tracks.orEmpty() }
                     publishPlaylist(
-                        if (!hasCachedContent) base.copy(error = describe(t), loading = false) else base.copy(tracks = fallbackTracks, loading = false),
+                        if (!hasCachedContent) base.copy(error = told(t), loading = false) else base.copy(tracks = fallbackTracks, loading = false),
                     )
                 }
             }
@@ -6257,7 +6265,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Nothing else knows this list: the access point refuses the
             // collection as a context, so without the gateway and without a
             // registered application there is no answer to give.
-            check(container.webApi.isReady || container.tokenStore.isLoggedIn) { string(R.string.liked_songs_failed) }
+            if (!container.webApi.isReady && !container.tokenStore.isLoggedIn) {
+                throw Told(string(R.string.liked_songs_failed))
+            }
             return webApiSavedTracks(base, showProgress)
         }
 
@@ -7790,9 +7800,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         generateSequence(error, Throwable::cause)
             .joinToString(" <- ") { "${it::class.java.name}: ${it.message}" }
 
+    /** A failure whose message is already one for the screen, in the app's language. */
+    private class Told(message: String) : IllegalStateException(message)
+
     /**
-     * A message worth putting on screen. `Throwable.message` alone is often null
-     * or an empty wrapper, which is how "unknown error" screens happen.
+     * What the screen says about [error], in the app's language: a request's
+     * own words, "context … failed: client error (Connect)", are for the log.
+     *
+     * [detail] adds them all the same, for signing in: which part of the setup
+     * Spotify refused is in nothing else.
+     */
+    private fun told(error: Throwable, detail: Boolean = false): String {
+        val causes = generateSequence(error, Throwable::cause).toList()
+        causes.firstNotNullOfOrNull { it as? Told }?.message?.let { return it }
+        val late = causes.any { it is kotlinx.coroutines.TimeoutCancellationException }
+        if (!late && causes.any { it is CancellationException }) return ""
+        val unreachable = late || causes.any {
+            it is java.io.IOException || it is java.net.BindException ||
+                it.message?.contains("EADDRINUSE") == true ||
+                it.message?.contains("Service unavailable") == true
+        }
+        return when {
+            causes.any { it is SpotifyOAuth.SessionExpired } -> string(R.string.web_api_expired_title)
+            unreachable && container.activeBackend.id == BackendId.SPOTIFY -> string(R.string.cannot_connect)
+            detail && !unreachable -> string(R.string.did_not_work) + "\n" + describe(error)
+            else -> string(R.string.did_not_work)
+        }
+    }
+
+    /**
+     * A failure in its own words, for the log. `Throwable.message` alone is
+     * often null or an empty wrapper, which says nothing.
      */
     private fun describe(error: Throwable): String {
         if (error is java.util.concurrent.CancellationException || error is CancellationException) {

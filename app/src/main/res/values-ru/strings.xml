@@ -55,6 +55,8 @@
     <string name="previous">Предыдущий</string>
     <string name="next">Следующий</string>
     <string name="repeat">Повтор</string>
+    <string name="repeat_all">Все треки</string>
+    <string name="repeat_one">Один трек</string>
     <string name="reset">Сбросить</string>
     <string name="off">Выкл.</string>
     <string name="queue">Очередь</string>
@@ -91,6 +93,7 @@
     <string name="new_from_your_artists">Новое у ваших исполнителей</string>
     <string name="all_time_favourites">Ваши любимые за всё время</string>
     <string name="cannot_connect">Не удалось связаться со Spotify.</string>
+    <string name="did_not_work">Не получилось. Попробуйте ещё раз чуть позже.</string>
     <string name="rootlist_unavailable">плейлисты недоступны</string>
     <!-- Library -->
     <string name="recently_opened">Недавно открытые</string>
@@ -99,10 +102,30 @@
     <string name="sort_descending">По убыванию</string>
     <string name="layout_grid">Плитка</string>
     <string name="layout_list">Список</string>
-    <string name="playlist_count">%1$d плейлистов</string>
-    <string name="item_count">%1$d элементов</string>
-    <string name="artist_count">%1$d исполнителей</string>
-    <string name="album_count">%1$d альбомов</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d плейлист</item>
+        <item quantity="few">%1$d плейлиста</item>
+        <item quantity="many">%1$d плейлистов</item>
+        <item quantity="other">%1$d плейлиста</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d элемент</item>
+        <item quantity="few">%1$d элемента</item>
+        <item quantity="many">%1$d элементов</item>
+        <item quantity="other">%1$d элемента</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d исполнитель</item>
+        <item quantity="few">%1$d исполнителя</item>
+        <item quantity="many">%1$d исполнителей</item>
+        <item quantity="other">%1$d исполнителя</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d альбом</item>
+        <item quantity="few">%1$d альбома</item>
+        <item quantity="many">%1$d альбомов</item>
+        <item quantity="other">%1$d альбома</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Порядок плейлиста</string>
     <string name="recently_added">Недавно добавленные</string>
@@ -368,6 +391,14 @@
     <string name="page_about_summary">Версия, разрешения, лицензии и разработчик</string>
     <string name="playing_on">Играет на %1$s</string>
     <string name="switching">Переключение…</string>
+    <string name="device_computer">Компьютер</string>
+    <string name="device_phone">Телефон</string>
+    <string name="device_tablet">Планшет</string>
+    <string name="device_speaker">Колонка</string>
+    <string name="device_tv">Телевизор</string>
+    <string name="device_console">Игровая приставка</string>
+    <string name="device_car">Автомобиль</string>
+    <string name="device_watch">Часы</string>
     <string name="in_a_playlist">Уже в плейлисте</string>
     <string name="effect_quality">Качество эффектов</string>
     <string name="effect_quality_high">Точное</string>
@@ -524,7 +555,12 @@
         <item quantity="many">%s слушателей в месяц</item>
         <item quantity="other">%s слушателя в месяц</item>
     </plurals>
-    <string name="songs_and_length">%1$d треков, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d трек, %2$s</item>
+        <item quantity="few">%1$d трека, %2$s</item>
+        <item quantity="many">%1$d треков, %2$s</item>
+        <item quantity="other">%1$d трека, %2$s</item>
+    </plurals>
     <string name="more_notes">ЕЩЁ</string>
     <string name="updated_ago">Обновлено: %1$s</string>
     <string name="ago_just_now">только что</string>
@@ -710,7 +746,12 @@
     <string name="episode_played">Прослушано</string>
     <string name="podcasts">Подкасты</string>
     <string name="new_episodes">Новые выпуски ваших подкастов</string>
-    <string name="podcast_count">Подкастов: %1$d</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d подкаст</item>
+        <item quantity="few">%1$d подкаста</item>
+        <item quantity="many">%1$d подкастов</item>
+        <item quantity="other">%1$d подкаста</item>
+    </plurals>
     <string name="lyrics_delay">Задержка текста</string>
     <string name="theme_pure_black">Чистый чёрный</string>
     <string name="theme_pure_black_note">В тёмной теме страницы на настоящем чёрном: на OLED-экране эти пиксели выключены.</string>

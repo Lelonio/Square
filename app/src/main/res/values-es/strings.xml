@@ -54,6 +54,8 @@
     <string name="previous">Anterior</string>
     <string name="next">Siguiente</string>
     <string name="repeat">Repetir</string>
+    <string name="repeat_all">Todas las canciones</string>
+    <string name="repeat_one">Una canción</string>
     <string name="reset">Restablecer</string>
     <string name="off">Off</string>
     <string name="queue">Cola</string>
@@ -90,6 +92,7 @@
     <string name="new_from_your_artists">Nuevo de tus artistas</string>
     <string name="all_time_favourites">Tus clásicos de siempre</string>
     <string name="cannot_connect">No se ha podido conectar con Spotify.</string>
+    <string name="did_not_work">No ha funcionado. Inténtalo dentro de un momento.</string>
     <string name="rootlist_unavailable">playlists no disponibles</string>
     <!-- Library -->
     <string name="recently_opened">Abiertas hace poco</string>
@@ -98,10 +101,22 @@
     <string name="sort_descending">Descendente</string>
     <string name="layout_grid">Cuadrícula</string>
     <string name="layout_list">Lista</string>
-    <string name="playlist_count">%1$d playlists</string>
-    <string name="item_count">%1$d elementos</string>
-    <string name="artist_count">%1$d artistas</string>
-    <string name="album_count">%1$d álbumes</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d elemento</item>
+        <item quantity="other">%1$d elementos</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d artista</item>
+        <item quantity="other">%1$d artistas</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d álbum</item>
+        <item quantity="other">%1$d álbumes</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Orden de la playlist</string>
     <string name="recently_added">Añadidas hace poco</string>
@@ -367,6 +382,14 @@
     <string name="page_about_summary">Versión, permisos, licencias y desarrollador</string>
     <string name="playing_on">Reproduciendo en %1$s</string>
     <string name="switching">Cambiando…</string>
+    <string name="device_computer">Ordenador</string>
+    <string name="device_phone">Móvil</string>
+    <string name="device_tablet">Tableta</string>
+    <string name="device_speaker">Altavoz</string>
+    <string name="device_tv">Televisor</string>
+    <string name="device_console">Consola</string>
+    <string name="device_car">Coche</string>
+    <string name="device_watch">Reloj</string>
     <string name="in_a_playlist">Ya está en una lista</string>
     <string name="effect_quality">Calidad de los efectos</string>
     <string name="effect_quality_high">Fiel</string>
@@ -519,7 +542,10 @@
         <item quantity="one">%s oyente mensual</item>
         <item quantity="other">%s oyentes mensuales</item>
     </plurals>
-    <string name="songs_and_length">%1$d canciones, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d canción, %2$s</item>
+        <item quantity="other">%1$d canciones, %2$s</item>
+    </plurals>
     <string name="more_notes">MÁS</string>
     <string name="updated_ago">Actualizada: %1$s</string>
     <string name="ago_just_now">hace un momento</string>
@@ -703,7 +729,10 @@
     <string name="episode_played">Escuchado</string>
     <string name="podcasts">Pódcasts</string>
     <string name="new_episodes">Episodios nuevos de tus pódcasts</string>
-    <string name="podcast_count">%1$d pódcasts</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d pódcast</item>
+        <item quantity="other">%1$d pódcasts</item>
+    </plurals>
     <string name="lyrics_delay">Retraso de la letra</string>
     <string name="theme_pure_black">Negro puro</string>
     <string name="theme_pure_black_note">En el tema oscuro, páginas en negro real: en una pantalla OLED esos píxeles están apagados.</string>

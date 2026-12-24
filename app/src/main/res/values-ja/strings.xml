@@ -55,6 +55,8 @@
     <string name="previous">前へ</string>
     <string name="next">次へ</string>
     <string name="repeat">リピート</string>
+    <string name="repeat_all">すべての曲</string>
+    <string name="repeat_one">1曲</string>
     <string name="reset">リセット</string>
     <string name="off">オフ</string>
     <string name="queue">キュー</string>
@@ -91,6 +93,7 @@
     <string name="new_from_your_artists">よく聴くアーティストの新着</string>
     <string name="all_time_favourites">あなたの定番曲</string>
     <string name="cannot_connect">Spotifyに接続できませんでした。</string>
+    <string name="did_not_work">うまくいきませんでした。しばらくしてから再試行してください。</string>
     <string name="rootlist_unavailable">プレイリストを利用できません</string>
     <!-- Library -->
     <string name="recently_opened">最近開いた項目</string>
@@ -99,10 +102,18 @@
     <string name="sort_descending">降順</string>
     <string name="layout_grid">グリッド</string>
     <string name="layout_list">リスト</string>
-    <string name="playlist_count">プレイリスト %1$d件</string>
-    <string name="item_count">%1$d件</string>
-    <string name="artist_count">アーティスト %1$d組</string>
-    <string name="album_count">アルバム %1$d枚</string>
+    <plurals name="playlist_count">
+        <item quantity="other">プレイリスト %1$d件</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d件</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">アーティスト %1$d組</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">アルバム %1$d枚</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">プレイリスト順</string>
     <string name="recently_added">最近追加した順</string>
@@ -368,6 +379,14 @@
     <string name="page_about_summary">バージョン、権限、ライセンス、開発者</string>
     <string name="playing_on">%1$sで再生中</string>
     <string name="switching">切り替え中…</string>
+    <string name="device_computer">パソコン</string>
+    <string name="device_phone">スマートフォン</string>
+    <string name="device_tablet">タブレット</string>
+    <string name="device_speaker">スピーカー</string>
+    <string name="device_tv">テレビ</string>
+    <string name="device_console">ゲーム機</string>
+    <string name="device_car">車</string>
+    <string name="device_watch">スマートウォッチ</string>
     <string name="in_a_playlist">プレイリストに追加済み</string>
     <string name="effect_quality">エフェクトの品質</string>
     <string name="effect_quality_high">高音質</string>
@@ -518,7 +537,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">月間リスナー %s人</item>
     </plurals>
-    <string name="songs_and_length">%1$d曲、%2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d曲、%2$s</item>
+    </plurals>
     <string name="more_notes">もっと見る</string>
     <string name="updated_ago">更新：%1$s</string>
     <string name="ago_just_now">たった今</string>
@@ -735,7 +756,9 @@
     <string name="episode_played">再生済み</string>
     <string name="podcasts">ポッドキャスト</string>
     <string name="new_episodes">フォロー中のポッドキャストの新着エピソード</string>
-    <string name="podcast_count">%1$d 件のポッドキャスト</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d 件のポッドキャスト</item>
+    </plurals>
     <string name="lyrics_delay">歌詞の遅延</string>
     <string name="theme_pure_black">完全な黒</string>
     <string name="theme_pure_black_note">ダークテーマでページを本当の黒にします。OLED 画面ではその画素が消灯します。</string>

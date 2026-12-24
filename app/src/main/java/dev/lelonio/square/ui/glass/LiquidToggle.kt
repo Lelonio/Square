@@ -37,8 +37,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -141,6 +144,17 @@ fun LiquidToggle(
 
     Box(
         modifier
+            // LOCAL CHANGE: read out as a switch, with its state, and flipped
+            // by a screen reader's double tap, which reaches no pointerInput.
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(selected())
+                onClick {
+                    fraction = if (selected()) 0f else 1f
+                    onSelect(fraction == 1f)
+                    true
+                }
+            }
             // Upstream's GlassSwitch flips wherever it is tapped, track or
             // thumb, and only once: the thumb's own gesture leaves taps to this.
             .pointerInput(Unit) {
@@ -175,9 +189,6 @@ fun LiquidToggle(
                     translationX =
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
-                }
-                .semantics {
-                    role = Role.Switch
                 }
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(

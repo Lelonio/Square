@@ -122,7 +122,9 @@ fun EqualizerPage(contentPadding: PaddingValues, header: @Composable () -> Unit)
                             color = InkDim,
                         )
                     }
-                    PlainToggle(checked = curve.enabled) { Equalizer.setEnabled(editing, it) }
+                    PlainToggle(checked = curve.enabled, label = outputName(editing, names)) {
+                        Equalizer.setEnabled(editing, it)
+                    }
                 }
             }
         }

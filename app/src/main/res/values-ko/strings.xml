@@ -55,6 +55,8 @@
     <string name="previous">이전</string>
     <string name="next">다음</string>
     <string name="repeat">반복</string>
+    <string name="repeat_all">모든 곡</string>
+    <string name="repeat_one">한 곡</string>
     <string name="reset">초기화</string>
     <string name="off">끄기</string>
     <string name="queue">대기열</string>
@@ -91,6 +93,7 @@
     <string name="new_from_your_artists">내 아티스트의 신곡</string>
     <string name="all_time_favourites">역대 최애곡</string>
     <string name="cannot_connect">Spotify에 연결할 수 없습니다.</string>
+    <string name="did_not_work">작업을 완료하지 못했습니다. 잠시 후 다시 시도하세요.</string>
     <string name="rootlist_unavailable">플레이리스트를 사용할 수 없음</string>
     <!-- Library -->
     <string name="recently_opened">최근에 연 항목</string>
@@ -99,10 +102,18 @@
     <string name="sort_descending">내림차순</string>
     <string name="layout_grid">격자</string>
     <string name="layout_list">목록</string>
-    <string name="playlist_count">플레이리스트 %1$d개</string>
-    <string name="item_count">항목 %1$d개</string>
-    <string name="artist_count">아티스트 %1$d명</string>
-    <string name="album_count">앨범 %1$d개</string>
+    <plurals name="playlist_count">
+        <item quantity="other">플레이리스트 %1$d개</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">항목 %1$d개</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">아티스트 %1$d명</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">앨범 %1$d개</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">플레이리스트 순서</string>
     <string name="recently_added">최근 추가됨</string>
@@ -368,6 +379,14 @@
     <string name="page_about_summary">버전, 권한, 라이선스, 개발자</string>
     <string name="playing_on">%1$s에서 재생 중</string>
     <string name="switching">전환 중…</string>
+    <string name="device_computer">컴퓨터</string>
+    <string name="device_phone">휴대전화</string>
+    <string name="device_tablet">태블릿</string>
+    <string name="device_speaker">스피커</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">게임 콘솔</string>
+    <string name="device_car">자동차</string>
+    <string name="device_watch">시계</string>
     <string name="in_a_playlist">이미 플레이리스트에 있음</string>
     <string name="effect_quality">효과 품질</string>
     <string name="effect_quality_high">충실</string>
@@ -518,7 +537,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">월간 리스너 %s명</item>
     </plurals>
-    <string name="songs_and_length">%1$d곡, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d곡, %2$s</item>
+    </plurals>
     <string name="more_notes">더 보기</string>
     <string name="updated_ago">업데이트: %1$s</string>
     <string name="ago_just_now">방금</string>
@@ -735,7 +756,9 @@
     <string name="episode_played">재생함</string>
     <string name="podcasts">팟캐스트</string>
     <string name="new_episodes">내 팟캐스트의 새 에피소드</string>
-    <string name="podcast_count">팟캐스트 %1$d개</string>
+    <plurals name="podcast_count">
+        <item quantity="other">팟캐스트 %1$d개</item>
+    </plurals>
     <string name="lyrics_delay">가사 지연</string>
     <string name="theme_pure_black">완전한 검정</string>
     <string name="theme_pure_black_note">다크 테마에서 페이지를 진짜 검정으로 표시합니다. OLED 화면에서는 해당 픽셀이 꺼집니다.</string>

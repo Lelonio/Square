@@ -55,6 +55,8 @@
     <string name="previous">上一首</string>
     <string name="next">下一首</string>
     <string name="repeat">循环</string>
+    <string name="repeat_all">所有歌曲</string>
+    <string name="repeat_one">单曲</string>
     <string name="reset">重置</string>
     <string name="off">关闭</string>
     <string name="queue">队列</string>
@@ -91,6 +93,7 @@
     <string name="new_from_your_artists">你关注的艺术家的新歌</string>
     <string name="all_time_favourites">你的永久收藏</string>
     <string name="cannot_connect">无法连接到 Spotify。</string>
+    <string name="did_not_work">操作未成功。请稍后再试。</string>
     <string name="rootlist_unavailable">播放列表不可用</string>
     <!-- Library -->
     <string name="recently_opened">最近打开</string>
@@ -99,10 +102,18 @@
     <string name="sort_descending">降序</string>
     <string name="layout_grid">网格</string>
     <string name="layout_list">列表</string>
-    <string name="playlist_count">%1$d 个播放列表</string>
-    <string name="item_count">%1$d 个项目</string>
-    <string name="artist_count">%1$d 位艺术家</string>
-    <string name="album_count">%1$d 张专辑</string>
+    <plurals name="playlist_count">
+        <item quantity="other">%1$d 个播放列表</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d 个项目</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">%1$d 位艺术家</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">播放列表顺序</string>
     <string name="recently_added">最近添加</string>
@@ -368,6 +379,14 @@
     <string name="page_about_summary">版本、权限、许可和开发者</string>
     <string name="playing_on">正在 %1$s 上播放</string>
     <string name="switching">正在切换……</string>
+    <string name="device_computer">电脑</string>
+    <string name="device_phone">手机</string>
+    <string name="device_tablet">平板电脑</string>
+    <string name="device_speaker">音箱</string>
+    <string name="device_tv">电视</string>
+    <string name="device_console">游戏机</string>
+    <string name="device_car">汽车</string>
+    <string name="device_watch">手表</string>
     <string name="in_a_playlist">已在播放列表中</string>
     <string name="effect_quality">效果质量</string>
     <string name="effect_quality_high">忠实</string>
@@ -520,7 +539,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">%s 位月度听众</item>
     </plurals>
-    <string name="songs_and_length">%1$d 首歌曲，%2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d 首歌曲，%2$s</item>
+    </plurals>
     <string name="more_notes">更多</string>
     <string name="updated_ago">更新：%1$s</string>
     <string name="ago_just_now">刚才</string>
@@ -737,7 +758,9 @@
     <string name="episode_played">已播放</string>
     <string name="podcasts">播客</string>
     <string name="new_episodes">你播客的新剧集</string>
-    <string name="podcast_count">%1$d 个播客</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d 个播客</item>
+    </plurals>
     <string name="lyrics_delay">歌词延迟</string>
     <string name="theme_pure_black">纯黑</string>
     <string name="theme_pure_black_note">在深色主题中，页面使用纯黑：在 OLED 屏幕上，这些像素会关闭。</string>

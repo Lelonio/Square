@@ -6,6 +6,7 @@ import dev.lelonio.square.ui.pageFade
 import dev.lelonio.square.ui.components.glassMenuTrigger
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.AnimatedContent
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -122,12 +124,12 @@ private enum class Order(val key: String, @StringRes val label: Int) {
  * albums". The sort is a menu now; the chips answer the question a library is
  * actually asked, which is what am I looking at.
  */
-private enum class Filter(@StringRes val label: Int, @StringRes val count: Int) {
-    ALL(R.string.library_all, R.string.item_count),
-    PLAYLISTS(R.string.playlists, R.string.playlist_count),
-    ARTISTS(R.string.artists, R.string.artist_count),
-    ALBUMS(R.string.albums, R.string.album_count),
-    PODCASTS(R.string.podcasts, R.string.podcast_count),
+private enum class Filter(@StringRes val label: Int, @PluralsRes val count: Int) {
+    ALL(R.string.library_all, R.plurals.item_count),
+    PLAYLISTS(R.string.playlists, R.plurals.playlist_count),
+    ARTISTS(R.string.artists, R.plurals.artist_count),
+    ALBUMS(R.string.albums, R.plurals.album_count),
+    PODCASTS(R.string.podcasts, R.plurals.podcast_count),
 }
 
 /**
@@ -801,7 +803,7 @@ private fun Header(
                 // same number labelled "playlists" under the albums chip is a
                 // line that contradicts the screen it sits on.
                 Text(
-                    stringResource(filter.count, count),
+                    pluralStringResource(filter.count, count, count),
                     modifier = Modifier.arrives("overline"),
                     style = MaterialTheme.typography.labelLarge,
                     color = InkDim,

@@ -225,7 +225,8 @@ class DownloadService : android.app.Service() {
 
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        // Again where it is there already: that is how it gets its name in
+        // another language.
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,

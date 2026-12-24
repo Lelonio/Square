@@ -55,6 +55,8 @@
     <string name="previous">Bài trước</string>
     <string name="next">Bài tiếp</string>
     <string name="repeat">Lặp lại</string>
+    <string name="repeat_all">Tất cả bài hát</string>
+    <string name="repeat_one">Một bài hát</string>
     <string name="reset">Đặt lại</string>
     <string name="off">Tắt</string>
     <string name="queue">Hàng đợi</string>
@@ -91,6 +93,7 @@
     <string name="new_from_your_artists">Mới từ nghệ sĩ của bạn</string>
     <string name="all_time_favourites">Yêu thích nhất mọi thời đại</string>
     <string name="cannot_connect">Không kết nối được tới Spotify.</string>
+    <string name="did_not_work">Không thực hiện được. Thử lại sau giây lát.</string>
     <string name="rootlist_unavailable">danh sách phát không khả dụng</string>
     <!-- Library -->
     <string name="recently_opened">Mở gần đây</string>
@@ -99,10 +102,18 @@
     <string name="sort_descending">Giảm dần</string>
     <string name="layout_grid">Lưới</string>
     <string name="layout_list">Danh sách</string>
-    <string name="playlist_count">%1$d danh sách phát</string>
-    <string name="item_count">%1$d mục</string>
-    <string name="artist_count">%1$d nghệ sĩ</string>
-    <string name="album_count">%1$d album</string>
+    <plurals name="playlist_count">
+        <item quantity="other">%1$d danh sách phát</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%1$d mục</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="other">%1$d nghệ sĩ</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="other">%1$d album</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Thứ tự danh sách phát</string>
     <string name="recently_added">Thêm gần đây</string>
@@ -368,6 +379,14 @@
     <string name="page_about_summary">Phiên bản, quyền, giấy phép và nhà phát triển</string>
     <string name="playing_on">Đang phát trên %1$s</string>
     <string name="switching">Đang chuyển…</string>
+    <string name="device_computer">Máy tính</string>
+    <string name="device_phone">Điện thoại</string>
+    <string name="device_tablet">Máy tính bảng</string>
+    <string name="device_speaker">Loa</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Máy chơi game</string>
+    <string name="device_car">Ô tô</string>
+    <string name="device_watch">Đồng hồ</string>
     <string name="in_a_playlist">Đã có trong một danh sách phát</string>
     <string name="effect_quality">Chất lượng hiệu ứng</string>
     <string name="effect_quality_high">Trung thực</string>
@@ -518,7 +537,9 @@
     <plurals name="monthly_listeners">
         <item quantity="other">%s người nghe hàng tháng</item>
     </plurals>
-    <string name="songs_and_length">%1$d bài hát, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="other">%1$d bài hát, %2$s</item>
+    </plurals>
     <string name="more_notes">THÊM</string>
     <string name="updated_ago">Cập nhật: %1$s</string>
     <string name="ago_just_now">vừa xong</string>
@@ -735,7 +756,9 @@
     <string name="episode_played">Đã nghe</string>
     <string name="podcasts">Podcast</string>
     <string name="new_episodes">Tập mới từ podcast của bạn</string>
-    <string name="podcast_count">%1$d podcast</string>
+    <plurals name="podcast_count">
+        <item quantity="other">%1$d podcast</item>
+    </plurals>
     <string name="lyrics_delay">Độ trễ lời bài hát</string>
     <string name="theme_pure_black">Đen tuyệt đối</string>
     <string name="theme_pure_black_note">Trong giao diện tối, trang nằm trên nền đen thật: trên màn hình OLED các điểm ảnh đó được tắt.</string>

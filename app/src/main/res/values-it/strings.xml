@@ -54,6 +54,8 @@
     <string name="previous">Precedente</string>
     <string name="next">Successivo</string>
     <string name="repeat">Ripeti</string>
+    <string name="repeat_all">Tutti i brani</string>
+    <string name="repeat_one">Un brano</string>
     <string name="reset">Azzera</string>
     <string name="off">Off</string>
     <string name="queue">Coda</string>
@@ -90,6 +92,7 @@
     <string name="new_from_your_artists">Nuovo dai tuoi artisti</string>
     <string name="all_time_favourites">I tuoi grandi classici</string>
     <string name="cannot_connect">Impossibile connettersi a Spotify.</string>
+    <string name="did_not_work">Non ha funzionato. Riprova tra poco.</string>
     <string name="rootlist_unavailable">rootlist non disponibile</string>
     <!-- Library -->
     <string name="recently_opened">Aperte di recente</string>
@@ -98,10 +101,22 @@
     <string name="sort_descending">Decrescente</string>
     <string name="layout_grid">Griglia</string>
     <string name="layout_list">Elenco</string>
-    <string name="playlist_count">%1$d playlist</string>
-    <string name="item_count">%1$d elementi</string>
-    <string name="artist_count">%1$d artisti</string>
-    <string name="album_count">%1$d album</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d elemento</item>
+        <item quantity="other">%1$d elementi</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d artista</item>
+        <item quantity="other">%1$d artisti</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d album</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordine della playlist</string>
     <string name="recently_added">Aggiunti di recente</string>
@@ -374,6 +389,14 @@
     <string name="page_about_summary">Versione, permessi, licenze e sviluppatore</string>
     <string name="playing_on">In riprod. su %1$s</string>
     <string name="switching">Passaggio in corso…</string>
+    <string name="device_computer">Computer</string>
+    <string name="device_phone">Telefono</string>
+    <string name="device_tablet">Tablet</string>
+    <string name="device_speaker">Altoparlante</string>
+    <string name="device_tv">TV</string>
+    <string name="device_console">Console</string>
+    <string name="device_car">Auto</string>
+    <string name="device_watch">Orologio</string>
     <string name="in_a_playlist">Già in una playlist</string>
     <string name="effect_quality">Qualità degli effetti</string>
     <string name="effect_quality_high">Fedele</string>
@@ -528,7 +551,10 @@
         <item quantity="one">%s ascoltatore mensile</item>
         <item quantity="other">%s ascoltatori mensili</item>
     </plurals>
-    <string name="songs_and_length">%1$d brani, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d brano, %2$s</item>
+        <item quantity="other">%1$d brani, %2$s</item>
+    </plurals>
     <string name="more_notes">ALTRO</string>
     <string name="updated_ago">Aggiornata: %1$s</string>
     <string name="ago_just_now">poco fa</string>
@@ -740,7 +766,10 @@
     <string name="episode_played">Ascoltato</string>
     <string name="podcasts">Podcast</string>
     <string name="new_episodes">Nuovi episodi dei tuoi podcast</string>
-    <string name="podcast_count">%1$d podcast</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d podcast</item>
+        <item quantity="other">%1$d podcast</item>
+    </plurals>
     <string name="lyrics_delay">Ritardo testi</string>
     <string name="theme_pure_black">Nero puro</string>
     <string name="theme_pure_black_note">Nel tema scuro, pagine su nero vero: su uno schermo OLED quei pixel sono spenti.</string>

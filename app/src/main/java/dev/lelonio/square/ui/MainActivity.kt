@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as dev.lelonio.square.SquareApplication).language.follow()
         // So that a page can tell a finger drawing it back; see BackGesture.
         BackGesture.watch(this)
         // Lets heavy animations hold the screen at 60 Hz on mid-range phones.

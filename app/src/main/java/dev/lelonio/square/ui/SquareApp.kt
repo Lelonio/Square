@@ -3175,6 +3175,7 @@ fun SquareApp(
                     dev.lelonio.square.ui.theme.CappedFontScale {
                     androidx.compose.foundation.layout.Column {
                     val localFiles = stringResource(R.string.local_files)
+                    LaunchedEffect(localFiles) { viewModel.nameOwnShelves() }
                     dev.lelonio.square.ui.components.ImportBubble(
                         glass = pillGlass,
                         film = GlassFilm,

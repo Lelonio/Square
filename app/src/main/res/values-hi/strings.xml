@@ -54,6 +54,8 @@
     <string name="previous">पिछला</string>
     <string name="next">अगला</string>
     <string name="repeat">दोहराएँ</string>
+    <string name="repeat_all">सभी गाने</string>
+    <string name="repeat_one">एक गाना</string>
     <string name="reset">रीसेट</string>
     <string name="off">बंद</string>
     <string name="queue">कतार</string>
@@ -90,6 +92,7 @@
     <string name="new_from_your_artists">आपके कलाकारों का नया</string>
     <string name="all_time_favourites">हमेशा के पसंदीदा</string>
     <string name="cannot_connect">Spotify तक नहीं पहुँच सके।</string>
+    <string name="did_not_work">यह नहीं हो सका। थोड़ी देर बाद फिर कोशिश करें।</string>
     <string name="rootlist_unavailable">प्लेलिस्ट उपलब्ध नहीं</string>
     <!-- Library -->
     <string name="recently_opened">हाल में खोले गए</string>
@@ -98,10 +101,22 @@
     <string name="sort_descending">अवरोही</string>
     <string name="layout_grid">ग्रिड</string>
     <string name="layout_list">सूची</string>
-    <string name="playlist_count">%1$d प्लेलिस्ट</string>
-    <string name="item_count">%1$d आइटम</string>
-    <string name="artist_count">%1$d कलाकार</string>
-    <string name="album_count">%1$d एल्बम</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d प्लेलिस्ट</item>
+        <item quantity="other">%1$d प्लेलिस्ट</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%1$d आइटम</item>
+        <item quantity="other">%1$d आइटम</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d कलाकार</item>
+        <item quantity="other">%1$d कलाकार</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d एल्बम</item>
+        <item quantity="other">%1$d एल्बम</item>
+    </plurals>
     <!-- Playlist, album, artist -->
     <string name="playlist_order">प्लेलिस्ट का क्रम</string>
     <string name="recently_added">हाल में जोड़े गए</string>
@@ -367,6 +382,14 @@
     <string name="page_about_summary">संस्करण, अनुमतियाँ, लाइसेंस और डेवलपर</string>
     <string name="playing_on">%1$s पर चल रहा है</string>
     <string name="switching">बदला जा रहा है…</string>
+    <string name="device_computer">कंप्यूटर</string>
+    <string name="device_phone">फ़ोन</string>
+    <string name="device_tablet">टैबलेट</string>
+    <string name="device_speaker">स्पीकर</string>
+    <string name="device_tv">टीवी</string>
+    <string name="device_console">गेम कंसोल</string>
+    <string name="device_car">कार</string>
+    <string name="device_watch">घड़ी</string>
     <string name="in_a_playlist">पहले से एक प्लेलिस्ट में</string>
     <string name="effect_quality">इफ़ेक्ट गुणवत्ता</string>
     <string name="effect_quality_high">सटीक</string>
@@ -519,7 +542,10 @@
         <item quantity="one">%s मासिक श्रोता</item>
         <item quantity="other">%s मासिक श्रोता</item>
     </plurals>
-    <string name="songs_and_length">%1$d गाने, %2$s</string>
+    <plurals name="songs_and_length">
+        <item quantity="one">%1$d गाना, %2$s</item>
+        <item quantity="other">%1$d गाने, %2$s</item>
+    </plurals>
     <string name="more_notes">और</string>
     <string name="updated_ago">अपडेट: %1$s</string>
     <string name="ago_just_now">अभी</string>
@@ -697,7 +723,10 @@
     <string name="episode_played">सुना गया</string>
     <string name="podcasts">पॉडकास्ट</string>
     <string name="new_episodes">आपके पॉडकास्ट के नए एपिसोड</string>
-    <string name="podcast_count">%1$d पॉडकास्ट</string>
+    <plurals name="podcast_count">
+        <item quantity="one">%1$d पॉडकास्ट</item>
+        <item quantity="other">%1$d पॉडकास्ट</item>
+    </plurals>
     <string name="lyrics_delay">बोल की देरी</string>
     <string name="theme_pure_black">शुद्ध काला</string>
     <string name="theme_pure_black_note">डार्क थीम में पेज असली काले पर: OLED स्क्रीन पर वे पिक्सल बंद रहते हैं।</string>

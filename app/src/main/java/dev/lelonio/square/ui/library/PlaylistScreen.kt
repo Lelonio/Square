@@ -34,7 +34,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
 import com.adamglin.phosphoricons.regular.SlidersHorizontal
 import com.adamglin.phosphoricons.regular.Sparkle
 import com.adamglin.phosphoricons.regular.Waveform
@@ -1176,8 +1177,9 @@ fun PlaylistScreen(
             heroHeight = heroHeight,
             full = { full },
             facts = if (state.kind != MainViewModel.DetailKind.SHOW && state.tracks.isNotEmpty()) {
-                stringResource(
-                    R.string.songs_and_length,
+                pluralStringResource(
+                    R.plurals.songs_and_length,
+                    state.tracks.size,
                     state.tracks.size,
                     formatTotal(state.tracks.sumOf { it.durationMs }),
                 )
@@ -1641,8 +1643,9 @@ fun PlaylistScreen(
                 ) {
                     item(contentType = "totals") {
                         Text(
-                            stringResource(
-                                R.string.songs_and_length,
+                            pluralStringResource(
+                                R.plurals.songs_and_length,
+                                state.tracks.size,
                                 state.tracks.size,
                                 formatTotal(state.tracks.sumOf { it.durationMs }),
                             ),
@@ -4243,7 +4246,8 @@ private fun MixPill(
             .padding(end = 4.dp)
             .semantics {
                 role = androidx.compose.ui.semantics.Role.Switch
-                stateDescription = if (on) "on" else "off"
+                // Read out in the app's language by itself, unlike a word here.
+                toggleableState = ToggleableState(on)
             },
     ) {
         Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) {
