@@ -19,8 +19,9 @@ import kotlinx.coroutines.withContext
  * for as the app asks for them, and the lyrics library answers a song it has
  * already been asked about from what it kept, so the two cost one lookup.
  *
- * Only the line's change is sent on, a few times a minute: four looks a
- * second at the position, and nothing done between lines.
+ * Only the line's change is sent on, a few times a minute, and a little before
+ * it is sung: the system takes a moment to draw it. The wait is for the next
+ * line's own time, cut short a few times a second for a seek to be noticed.
  */
 class LyricLineTicker(
     private val app: dev.lelonio.square.SquareApplication,
@@ -81,17 +82,33 @@ class LyricLineTicker(
                 delay(IDLE_MS)
                 continue
             }
-            val position = p.currentPosition
-            val line = words.lines
-                .lastOrNull { (it.startTimeMs ?: Long.MAX_VALUE) <= position }
-                ?.text?.trim()?.takeIf { it.isNotEmpty() }
+            val speed = p.playbackParameters.speed.coerceAtLeast(0.1f)
+            val position = p.currentPosition - offsetMs() + (DRAWN_AFTER_MS * speed).toLong()
+            val (line, next) = lineAt(words.lines, position)
             session?.showLine(line)
-            delay(TICK_MS)
+            delay(next?.let { ((it - position) / speed).toLong().coerceIn(1, TICK_MS) } ?: TICK_MS)
         }
     }
 
-    private companion object {
-        const val TICK_MS = 250L
-        const val IDLE_MS = 1_000L
+    /** How much later than heard the listener has the words shown on these headphones, as in the player (#143). */
+    private fun offsetMs(): Long {
+        val offsets = app.preferences.lyricsOffsets.value
+        if (offsets.isEmpty()) return 0
+        val audio = app.getSystemService(android.media.AudioManager::class.java) ?: return 0
+        return (offsets[dev.lelonio.square.ui.player.currentOutput(audio).key] ?: 0).toLong()
+    }
+
+    internal companion object {
+        /** The line sung at [position], null before the first and in a gap, and when the one after it starts. */
+        fun lineAt(lines: List<dev.lelonio.square.data.LyricLine>, position: Long): Pair<String?, Long?> {
+            val line = lines.lastOrNull { (it.startTimeMs ?: Long.MAX_VALUE) <= position }
+            val next = lines.mapNotNull { it.startTimeMs }.filter { it > position }.minOrNull()
+            return line?.text?.trim()?.takeIf { it.isNotEmpty() } to next
+        }
+
+        /** From the line being handed over to it standing in the notification: about what the system takes. */
+        private const val DRAWN_AFTER_MS = 200L
+        private const val TICK_MS = 250L
+        private const val IDLE_MS = 1_000L
     }
 }

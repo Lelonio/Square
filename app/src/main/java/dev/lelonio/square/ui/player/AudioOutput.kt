@@ -70,7 +70,7 @@ private val WIRED = setOf(
  * before that, the Bluetooth device connected for media if there is one, since
  * that is where Android sends music whenever one is.
  */
-private fun currentOutput(audio: AudioManager): AudioOutput {
+internal fun currentOutput(audio: AudioManager): AudioOutput {
     val routed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         runCatching {
             audio.getAudioDevicesForAttributes(
