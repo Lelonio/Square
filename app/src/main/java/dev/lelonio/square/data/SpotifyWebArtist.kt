@@ -113,7 +113,9 @@ object SpotifyWebArtist {
     private fun parseArtistData(data: JSONObject, artistId: String, resources: Resources?): ArtistPage {
         val profile = data.optJSONObject("profile")
         val name = profile?.optString("name").orEmpty()
-        val biography = profile?.optJSONObject("biography")?.optString("text")
+        // optString reads a null as the word "null", which stood under "About".
+        val biography = profile?.optJSONObject("biography")?.takeUnless { it.isNull("text") }
+            ?.optString("text")?.takeIf { it.isNotBlank() }
 
         val stats = data.optJSONObject("stats")
         val followersCount = stats?.optInt("followers") ?: 0
@@ -318,10 +320,17 @@ object SpotifyWebArtist {
                 list += SearchItem(uri = uri, title = title, subtitle = subtitle, artworkUrl = cover) to yearInt
             }
         }
-        return list.distinctBy { it.first.title.lowercase() }
+        return list.distinctBy { releaseKey(it.first) }
             .sortedByDescending { it.second }
             .map { it.first }
     }
+
+    /**
+     * What makes two releases the same one to a reader: the name, and the kind
+     * and year under it. By the name alone, a second album called what an
+     * earlier one was called was left out as a copy of it.
+     */
+    fun releaseKey(release: SearchItem): String = "${release.title.lowercase()}|${release.subtitle.lowercase()}"
 
     /**
      * One page of a discography shelf from the gateway's own query for it

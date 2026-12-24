@@ -239,7 +239,9 @@ fun LibraryScreen(
             var order by remember {
                 mutableStateOf(Order.entries.firstOrNull { it.key == view.order } ?: Order.RECENT)
             }
-            var filter by remember { mutableStateOf(Filter.ALL) }
+            // Kept, with what is typed below, for the way back from a page
+            // opened from here.
+            var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Filter.ALL) }
             val chipWave = remember { dev.lelonio.square.ui.components.ChipWave() }
             // The chip lights at once; what is under it changes when the old has gone.
             var picked by remember { mutableStateOf(filter) }
@@ -305,11 +307,15 @@ fun LibraryScreen(
             // What the field at the top of the list is asking for, on top of the
             // chips: the same act as the field inside a record, narrowing what
             // is already here rather than fetching anything.
-            var query by remember { mutableStateOf("") }
-            val matching = remember(shown, query) {
+            var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            // Over everything, the artists as well: they stand in a shelf of
+            // their own, which a search has no use for.
+            val matching = remember(shown, artistItems, filter, query) {
                 if (query.isBlank()) shown
-                else shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
+                else (if (filter == Filter.ALL) shown + artistItems else shown)
+                    .filter { it.name.contains(query.trim(), ignoreCase = true) }
             }
+            val artistShelf = artists.isNotEmpty() && filter == Filter.ALL && query.isBlank()
 
             val playlists = remember(matching, playlistOrder, pinned, order, descending) {
                 when (order) {
@@ -344,9 +350,11 @@ fun LibraryScreen(
             }
 
             // The pins as they stand during a drag; the rest below them.
-            var pinnedRows by remember(playlists, pinned) {
-                mutableStateOf(playlists.filter { it.uri in pinned })
-            }
+            // One state for all of them: a tile's handle keeps what it was
+            // given when it first came up, and with a new one after every
+            // drag the second drag was read from the order before the first.
+            var pinnedRows by remember { mutableStateOf(emptyList<CatalogPlaylist>()) }
+            remember(playlists, pinned) { pinnedRows = playlists.filter { it.uri in pinned } }
             val rows = if (reorderingPinned) pinnedRows + playlists.filterNot { it.uri in pinned } else playlists
             val movePin: (Any, Any) -> Unit = { from, to ->
                 val a = pinnedRows.indexOfFirst { "pl_${it.uri}" == from }
@@ -517,7 +525,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        if (artists.isNotEmpty() && filter == Filter.ALL) {
+                        if (artistShelf) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "artists") {
                                 ArtistShelf(artists, onOpenArtist)
                             }
@@ -602,7 +610,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        if (artists.isNotEmpty() && filter == Filter.ALL) {
+                        if (artistShelf) {
                             item(key = "artists") { ArtistShelf(artists, onOpenArtist) }
                         }
 

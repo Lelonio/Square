@@ -236,6 +236,16 @@ private fun toast(context: android.content.Context, text: Int) {
     android.widget.Toast.makeText(context, context.getString(text), android.widget.Toast.LENGTH_SHORT).show()
 }
 
+/** What the page at [uri] is, in a word. */
+@androidx.annotation.StringRes
+private fun pageKind(uri: String): Int = when {
+    uri.startsWith("spotify:album:") ||
+        dev.lelonio.square.backend.youtube.YouTubeBackend.isAlbum(uri) -> R.string.album
+    uri.startsWith("spotify:artist:") || uri.startsWith("ytmusic:artist:") -> R.string.artist
+    uri.startsWith("spotify:show:") || uri.startsWith("ytmusic:playlist:MPSP") -> R.string.podcast
+    else -> R.string.playlist
+}
+
 /** A track menu waiting to be drawn: what it is about, and where it points. */
 private data class TrackMenuRequest(
     val track: dev.lelonio.square.data.CatalogTrack,
@@ -2460,6 +2470,9 @@ fun SquareApp(
                                     // Whose it is, from the library's own index;
                                     // unknown is still offered, as before.
                                     playlistMenuMine = it.mine != false
+                                    // Said no by a page that is not kept, it
+                                    // stayed no for the library's own rows.
+                                    playlistMenuSaved = true
                                     playlistMenu = it
                                 },
                                 artists = followedArtists,
@@ -2626,6 +2639,7 @@ fun SquareApp(
                                     if (uri != null && page.mine == true && !page.loadingMore) viewModel.loadSuggestions(uri)
                                 }
                                 PlaylistScreen(
+                                    place = remember(page.uri, pageAt) { viewModel.placeOf(page.uri, pageAt) },
                                     suggestions = suggested.tracks.takeIf { suggested.playlistUri == page.uri }.orEmpty(),
                                     suggestionsLoading = suggested.loading && suggested.playlistUri == page.uri,
                                     onAddSuggestion = viewModel::addSuggestion,
@@ -2716,7 +2730,7 @@ fun SquareApp(
                                             // also holds lists it only saved.
                                             removable = page.kind ==
                                                 MainViewModel.DetailKind.PLAYLIST &&
-                                                viewModel.canRemoveFrom(page.uri),
+                                                viewModel.canRemoveFrom(page),
                                         )
                                     },
                                     storedSort = (trackOrders[page.uri] ?: viewModel.defaultTrackOrder).sort,
@@ -4137,7 +4151,7 @@ fun SquareApp(
                 TrackSheet(
                     visible = playlistMenu != null,
                     title = shownPlaylist?.name.orEmpty(),
-                    subtitle = stringResource(R.string.playlist),
+                    subtitle = stringResource(pageKind(shownPlaylist?.uri.orEmpty())),
                     artworkUrl = shownPlaylist?.artworkUrl,
                     backdrop = overlayBackdrop,
                     onDismiss = { playlistMenu = null },
@@ -4183,8 +4197,10 @@ fun SquareApp(
                         // "delete the list an editor made", and the app offering
                         // one meant offering a button whose only outcome was an
                         // error.
-                        val editable = !shownPlaylist.uri.endsWith(":collection") &&
-                            playlistMenuMine
+                        // A record, an artist and a podcast have neither: their
+                        // pages are nobody's, and "nobody said whose" is all
+                        // the page knows of them.
+                        val editable = playlistMenuMine && viewModel.isAccountPlaylist(shownPlaylist.uri)
                         // The rows' handles, for putting the songs in another
                         // order; shown only once asked for, so a list being
                         // scrolled is not a list being rearranged by accident.
@@ -4318,6 +4334,13 @@ fun SquareApp(
                     onConfirm = { target ->
                         viewModel.deletePlaylist(target.uri)
                         deleting = null
+                        // Its page with it, if that is what is open: it went on
+                        // offering to play and to add to a list that is gone.
+                        if (playlist.uri == target.uri &&
+                            navController.currentDestination?.route == Routes.PLAYLIST
+                        ) {
+                            if (!viewModel.popPage()) navController.popBackStack()
+                        }
                     },
                     onDismiss = { deleting = null },
                 )
@@ -5218,20 +5241,10 @@ private fun BarSearchField(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    // Held as a value with a selection, so a field that opens on words already
-    // typed puts the cursor after them, where the listener carries on typing;
-    // a plain string put it before the first letter. Kept in step with the
-    // query from outside, which the cross and a search from history change.
-    var field by remember {
-        mutableStateOf(
-            androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length)),
-        )
-    }
-    LaunchedEffect(query) {
-        if (field.text != query) {
-            field = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
-        }
-    }
+    // Its own copy of the words, kept in step with the query from outside,
+    // which the cross and a search from history change.
+    val field = remember { dev.lelonio.square.ui.components.QueryField(query) }
+    LaunchedEffect(query) { field.follow(query) }
 
     // The field inside the searchable bar, at GlassTextField.search's
     // measures: 12 in from the bar's edge, the magnifier 20 across and 8 from
@@ -5251,11 +5264,8 @@ private fun BarSearchField(
             modifier = Modifier.size(20.dp),
         )
         BasicTextField(
-            value = field,
-            onValueChange = {
-                field = it
-                if (it.text != query) onQuery(it.text)
-            },
+            value = field.value,
+            onValueChange = { if (field.type(it)) onQuery(it.text) },
             singleLine = true,
             textStyle = textStyle,
             cursorBrush = androidx.compose.ui.graphics.SolidColor(textColor),

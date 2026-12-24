@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,11 +120,11 @@ fun SearchScreen(
     onLoadMore: () -> Unit = {},
     backdrop: Backdrop,
 ) {
-    var kind by remember { mutableStateOf(Kind.ALL) }
     // A new search answers a new question, so the page goes back to showing all
     // of the answer rather than staying filtered to what the last one was about.
+    // Coming back from a page it opened is no new search: the filter is kept.
     val query = state.query
-    remember(query) { kind = Kind.ALL }
+    var kind by androidx.compose.runtime.saveable.rememberSaveable(query) { mutableStateOf(Kind.ALL) }
 
     val listState = rememberLazyListState()
 
@@ -140,8 +141,16 @@ fun SearchScreen(
             info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_AHEAD
         }
     }
-    LaunchedEffect(nearEnd, state.query, state.results.count) {
-        if (nearEnd && !state.loading && !state.loadingMore && !state.exhausted) onLoadMore()
+    LaunchedEffect(nearEnd, state.query, state.results.count, offline) {
+        if (nearEnd && !offline && !state.loading && !state.loadingMore && !state.exhausted) onLoadMore()
+    }
+    // One that never came is asked for again as the reader goes on scrolling:
+    // once to a scroll, so a network that is gone is not asked over and over.
+    LaunchedEffect(state.moreFailed) {
+        if (state.moreFailed) {
+            androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress }.drop(1)
+                .collect { scrolling -> if (scrolling && nearEnd) onLoadMore() }
+        }
     }
 
     LazyColumn(

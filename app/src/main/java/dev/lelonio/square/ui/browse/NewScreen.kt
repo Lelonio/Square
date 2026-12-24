@@ -157,7 +157,10 @@ fun NewScreen(
             item(contentType = "episodes") { SongPages(episodes, onSongMenu, onPlayEpisode) }
         }
 
-        if (followed.albums.isNotEmpty() || followed.error != null || followed.loaded || followed.loading) {
+        // Not where all of them are up there already: a heading over nothing.
+        if (shelfFollowed.isNotEmpty() || followed.error != null || followed.failedArtists > 0 ||
+            followed.albums.isEmpty() && (followed.loaded || followed.loading)
+        ) {
             item(key = "followedHeading", contentType = "shelfHeading") {
                 Heading(stringResource(R.string.new_from_followed_artists))
             }

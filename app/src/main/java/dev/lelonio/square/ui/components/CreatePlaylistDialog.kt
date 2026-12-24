@@ -256,31 +256,33 @@ private fun Field(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier
+    // The box is drawn inside the field, not around it: a press anywhere on
+    // it is one on the field, and not only one on its first line.
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 4,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink),
+        cursorBrush = SolidColor(Ink),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = imeAction,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(FieldFill)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        if (value.isEmpty()) {
-            Text(hint, style = MaterialTheme.typography.bodyLarge, color = InkDim)
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = singleLine,
-            maxLines = if (singleLine) 1 else 4,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink),
-            cursorBrush = SolidColor(Ink),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                imeAction = imeAction,
-            ),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+            .background(FieldFill),
+        decorationBox = { text ->
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                if (value.isEmpty()) {
+                    Text(hint, style = MaterialTheme.typography.bodyLarge, color = InkDim)
+                }
+                text()
+            }
+        },
+    )
 }
 
 /** A plain switch in the dialog's ink: lit when on, a hairline track when off. */

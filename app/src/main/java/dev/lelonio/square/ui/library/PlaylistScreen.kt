@@ -226,6 +226,8 @@ fun PlaylistScreen(
     state: MainViewModel.PlaylistState,
     contentPadding: PaddingValues,
     nowPlayingUri: String?,
+    /** Where the page was left, if it is one gone back to; kept up as it goes away. */
+    place: MainViewModel.PagePlace = remember { MainViewModel.PagePlace() },
     /** Whether what is current is playing; an episode's card shows pause then. */
     nowPlaying: Boolean = false,
     /** Pauses or resumes what is current, for that card's button. */
@@ -372,8 +374,11 @@ fun PlaylistScreen(
     // this sequence for this listener a minute ago, and sorting it by title
     // throws away the only thing that made it a radio rather than a bag of
     // songs. So the stored preference does not reach it.
+    // The page of the phone's own files too, where imported ones are all it
+    // has: nothing on it said that the rest are missing.
     val audioPermissionNeeded = state.tracks.any {
-        dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(it.uri)
+        state.uri == dev.lelonio.square.data.LocalLibrary.CONTEXT_URI ||
+            dev.lelonio.square.data.LocalLibrary.isSpotifyLocal(it.uri)
     } && !dev.lelonio.square.data.LocalLibrary.granted(LocalContext.current)
     val isStation = state.uri?.startsWith("spotify:station:") == true ||
         dev.lelonio.square.backend.youtube.YouTubeBackend.isStation(state.uri)
@@ -587,7 +592,7 @@ fun PlaylistScreen(
     val sortTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
 
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(place.row, place.offset)
     // On a page growing out of its cover the header is made first and the rows
     // a few to a frame after it: all of it at once was one long frame just as
     // the page set off. A mid-range phone makes it in one go, as before.
@@ -631,7 +636,6 @@ fun PlaylistScreen(
     // its copies it is: a key with the row's number in it would change under
     // the finger at every step.
     var dragRows by remember(visible) { mutableStateOf(keyedRows(visible)) }
-    var dragFrom by remember { mutableStateOf<Int?>(null) }
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         val a = dragRows.indexOfFirst { it.first == from.key }
         val b = dragRows.indexOfFirst { it.first == to.key }
@@ -653,19 +657,37 @@ fun PlaylistScreen(
     // list, so a single gesture closes the cover and then carries on into the
     // tracks.
     val collapseRange = with(density) { (heroHeight - collapsedHeight).toPx() }
-    var collapsed by remember(state.uri) { mutableFloatStateOf(0f) }
+    val firstUri = remember { state.uri }
+    var collapsed by remember(state.uri) {
+        mutableFloatStateOf(if (state.uri == firstUri) place.closed.coerceAtMost(collapseRange + place.past) else 0f)
+    }
     // How much further than shut it goes: by what of its title and buttons
     // would otherwise be left standing in the bar. The rows come with it, so
     // everything keeps the finger's pace, and a short list gets them out too.
-    val past = remember(collapseRange) { mutableFloatStateOf(0f) }
+    val past = remember(collapseRange) { mutableFloatStateOf(if (state.uri == firstUri) place.past else 0f) }
     LaunchedEffect(state.uri) {
-        listState.scrollToItem(0)
+        // Gone back to, it stays where it was left.
+        if (state.uri != firstUri) listState.scrollToItem(0)
+    }
+    val searchedFor by androidx.compose.runtime.rememberUpdatedState(query)
+    androidx.compose.runtime.DisposableEffect(place) {
+        onDispose {
+            // A search is not kept, so neither is a place among its matches.
+            val whole = searchedFor.isBlank()
+            place.row = if (whole) listState.firstVisibleItemIndex else 0
+            place.offset = if (whole) listState.firstVisibleItemScrollOffset else 0
+            place.closed = if (whole) collapsed else 0f
+            place.past = past.floatValue
+        }
     }
     // Every change to the search starts the list again from its first row:
     // the matches are at the top of what is left, and a list held where it
     // was showed an empty stretch below the last of them, or nothing at all.
     // The header stays as it is, so the field over it stays put.
+    val lastQuery = remember(state.uri) { arrayOf(query) }
     LaunchedEffect(query) {
+        if (query == lastQuery[0]) return@LaunchedEffect
+        lastQuery[0] = query
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             listState.scrollToItem(0)
         }
@@ -1609,20 +1631,23 @@ fun PlaylistScreen(
                         )
                     }
                     if (reorderable) {
+                        // The handle keeps the actions it was first given for
+                        // as long as the row is there: dragged a second time, a
+                        // track was looked up in the list as it stood before
+                        // the first, and the one now in its old place moved.
+                        val moved by androidx.compose.runtime.rememberUpdatedState {
+                            val from = keyedRows(visible).indexOfFirst { it.first == rowKey }
+                            val to = dragRows.indexOfFirst { it.first == rowKey }
+                            if (from >= 0 && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
+                        }
                         ReorderableItem(reorder, key = rowKey) { isDragging ->
                             row(
                                 isDragging,
                                 Modifier.draggableHandle(
                                     onDragStarted = {
                                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        dragFrom = visible.indices.firstOrNull { keyedRows(visible)[it].first == rowKey }
                                     },
-                                    onDragStopped = {
-                                        val from = dragFrom
-                                        dragFrom = null
-                                        val to = dragRows.indexOfFirst { it.first == rowKey }
-                                        if (from != null && to >= 0 && from != to) onMoveTrack?.invoke(from, to)
-                                    },
+                                    onDragStopped = { moved() },
                                 ),
                             )
                         }
@@ -3367,13 +3392,16 @@ private fun AlbumStrip(
     /** The whole shelf, where the source has a page for it. */
     onMore: (() -> Unit)? = null,
 ) {
+    // The source may name the same record twice in one shelf, and a list with
+    // the same key twice is a crash.
+    val once = remember(albums) { albums.distinctBy { it.uri } }
     Column(Modifier.padding(top = 18.dp)) {
         ShelfTitle(title, onMore)
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items = albums, key = { it.uri }) { album ->
+            items(items = once, key = { it.uri }) { album ->
                 dev.lelonio.square.ui.perf.PrefetchPageTint(album.uri, album.title)
                 PageCard { card ->
                     Column(
@@ -4527,7 +4555,8 @@ private fun EditorialNotes(notes: String) {
         Text(
             // The notes arrive as HTML often enough to matter, and a stray
             // <p> in the middle of a paragraph reads as a bug in the app.
-            notes.replace(Regex("<[^>]+>"), "").trim(),
+            // An apostrophe comes as &#39; in them too.
+            remember(notes) { dev.lelonio.square.data.plainText(notes) },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (open) Int.MAX_VALUE else 3,
@@ -4663,7 +4692,7 @@ private fun ArtistAbout(
         if (!bio.isNullOrBlank()) {
             var open by remember(bio) { mutableStateOf(false) }
             Text(
-                bio.replace(Regex("<[^>]+>"), "").trim(),
+                remember(bio) { dev.lelonio.square.data.plainText(bio) },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (open) Int.MAX_VALUE else 4,

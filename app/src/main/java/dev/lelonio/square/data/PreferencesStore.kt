@@ -37,13 +37,15 @@ class PreferencesStore(context: Context) {
     val defaultTrackOrder = TrackOrder(prefs.getString(KEY_TRACK_SORT, null), prefs.getBoolean(KEY_TRACK_DESC, false))
 
     fun setTrackSort(uri: String, value: String) {
-        val previous = _trackOrders.value[uri] ?: TrackOrder()
+        val previous = _trackOrders.value[uri] ?: defaultTrackOrder
         _trackOrders.value = _trackOrders.value + (uri to previous.copy(sort = value))
-        prefs.edit().putString("track_order:$uri", value).apply()
+        // Both, as below: the direction may be the shared order's until now.
+        prefs.edit().putString("track_order:$uri", value)
+            .putBoolean("track_direction:$uri", previous.descending).apply()
     }
 
     fun setTrackSortDescending(uri: String, value: Boolean) {
-        val previous = _trackOrders.value[uri] ?: TrackOrder()
+        val previous = _trackOrders.value[uri] ?: defaultTrackOrder
         _trackOrders.value = _trackOrders.value + (uri to previous.copy(descending = value))
         // Persist a sort key even when only the direction was changed.
         prefs.edit().putString("track_order:$uri", previous.sort ?: "ORIGINAL")

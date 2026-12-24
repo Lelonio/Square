@@ -15,6 +15,9 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
+/** Songs, albums and the rest a search on the Web API gives at once, each. */
+internal const val SEARCH_LIMIT = 10
+
 /**
  * The subset of the Web API this client uses.
  *
@@ -432,8 +435,8 @@ interface SpotifyApi {
     suspend fun search(
         @Query("q") query: String,
         @Query("type") type: String = "track,album,artist,playlist",
-        /** Fifty is this endpoint's maximum, and the fallback should not be thinner. */
-        @Query("limit") limit: Int = 40,
+        /** This endpoint's maximum since February 2026: asked for more, it refuses the search. */
+        @Query("limit") limit: Int = SEARCH_LIMIT,
         /** Where the page starts, for a second helping of the same search. */
         @Query("offset") offset: Int = 0,
     ): SearchDto

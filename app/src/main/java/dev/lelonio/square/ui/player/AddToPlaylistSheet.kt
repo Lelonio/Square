@@ -126,7 +126,7 @@ fun AddToPlaylistSheet(
                             PlaylistRow(
                                 playlist = playlist,
                                 busy = state.busy == playlist.uri,
-                                added = state.done == playlist.name,
+                                added = state.done != null && state.doneUri == playlist.uri,
                                 // Liked Songs is the one row that knows where
                                 // the track already is, and the one a second
                                 // press takes it out of.
@@ -210,7 +210,7 @@ fun PlaylistPicker(
                             PlaylistRow(
                                 playlist = playlist,
                                 busy = state.busy == playlist.uri,
-                                added = state.done == playlist.name,
+                                added = state.done != null && state.doneUri == playlist.uri,
                                 // Liked Songs is the one row that knows where
                                 // the track already is, and the one a second
                                 // press takes it out of.

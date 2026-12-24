@@ -331,10 +331,12 @@ object AppleCatalog {
 
         if (!mayAsk()) return null
 
+        val before = failures.get()
         val found = ask(name) { lookUpSong(name, artist, album, storefront) }
 
         found?.let { runCatching { remember(key, it) } }
-        synchronized(cache) { cache[key] = found }
+        // As for a record: a request that failed is no answer to keep.
+        if (found != null || failures.get() == before) synchronized(cache) { cache[key] = found }
         return found
     }
 

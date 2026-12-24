@@ -179,6 +179,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * meant offering a button that could only fail. Renaming is the same.
          */
         val mine: Boolean? = null,
+        /**
+         * Whether the account may change what is in this playlist: its own, or
+         * one it was invited to. Null while unknown.
+         */
+        val editable: Boolean? = null,
         /** Populated for artists only. */
         val albums: List<SearchItem> = emptyList(),
         /** Their singles and EPs, kept apart from the albums above. */
@@ -1430,6 +1435,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val busy: String? = null,
         /** Name of the playlist the track just went into. */
         val done: String? = null,
+        /** And its address: two lists can have the same name. */
+        val doneUri: String? = null,
         /** And of the one it just came out of, which only Liked Songs can be. */
         val removed: String? = null,
         /**
@@ -1573,7 +1580,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
                 .onSuccess {
-                    _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                    _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                     _inPlaylists.value = _inPlaylists.value + uris
                     invalidateContext(playlist.uri)
                     if (playlist.uri.endsWith(":collection")) uris.forEach(container.likedStore::add)
@@ -1618,7 +1625,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     dev.lelonio.square.nativecore.NativeBridge.addToPlaylist(playlist.uri, entry)
                 }
             }.onSuccess {
-                _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                 _inPlaylists.value = _inPlaylists.value + trackUri
                 invalidateContext(playlist.uri)
                 if (_playlist.value.uri == playlist.uri) openPlaylist(playlist)
@@ -1732,7 +1739,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 runCatching { container.activeBackend.addToPlaylist(playlist.uri, trackUri) }
                     .onSuccess {
-                        _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name)
+                        _addToPlaylist.value = _addToPlaylist.value.copy(busy = null, done = playlist.name, doneUri = playlist.uri)
                         _inPlaylists.value = _inPlaylists.value + trackUri
                         invalidateContext(playlist.uri)
                         if (_playlist.value.uri == playlist.uri) openPlaylist(playlist)
@@ -1817,7 +1824,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     _addToPlaylist.value = _addToPlaylist.value.copy(
                         busy = null,
-                        done = playlist.name,
+                        done = playlist.name, doneUri = playlist.uri,
                         removed = null,
                         containing = _addToPlaylist.value.containing + playlist.uri,
                     )
@@ -1869,6 +1876,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val loadingMore: Boolean = false,
         /** Set once a page comes back with nothing new to add. */
         val exhausted: Boolean = false,
+        /** The last page asked for never came; there may well be more. */
+        val moreFailed: Boolean = false,
     )
 
     private val _search = MutableStateFlow(SearchState())
@@ -1895,7 +1904,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onSearchQuery(query: String) {
         val backend = container.activeBackend
-        _search.value = _search.value.copy(query = query)
+        _search.value = _search.value.copy(query = query, moreFailed = false)
         searchJob?.cancel()
 
         searchMoreJob?.cancel()
@@ -2072,7 +2081,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.exhausted) return
         val backend = container.activeBackend
         searchMoreJob?.cancel()
-        _search.value = state.copy(loadingMore = true)
+        _search.value = state.copy(loadingMore = true, moreFailed = false)
         searchMoreJob = viewModelScope.launch {
             runCatching {
                 backend.search(
@@ -2103,7 +2112,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "search page failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loadingMore = false, exhausted = true)
+                    // Not the end of the results: asked again at the next
+                    // scroll, see SearchScreen.
+                    _search.value = _search.value.copy(loadingMore = false, moreFailed = true)
                 }
         }
     }
@@ -3177,6 +3188,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val before = missing.mapNotNull { gap -> kept.getString(gap.uri, null)?.let { gap.uri to it } }.toMap()
         if (before.isNotEmpty()) show(before)
+        // Shown at once, and put together again after a day: other songs may
+        // be the first ones by now.
+        val now = System.currentTimeMillis()
+        val old = before.keys.filterTo(mutableSetOf()) { now - kept.getLong("at:$it", 0L) !in 0..COVER_KEPT_MS }
 
         // The covers found put on screen together, at most once a second and
         // once at the end: one at a time, each one a new library, the whole
@@ -3193,12 +3208,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         // The last opened first: they are the ones at the top of the library.
         val order = container.playlistOrder.order.value.withIndex().associate { it.value to it.index }
-        missing.filterNot { it.uri in before }
+        missing.filter { it.uri !in before || it.uri in old }
             .sortedBy { order[it.uri] ?: Int.MAX_VALUE }
             .forEach { playlist ->
                 val own = coverCache[playlist.uri] ?: Catalog.playlistCover(playlist.uri)
                 val cover = own?.takeIf { it.isNotEmpty() }
-                    ?: coverFromSongs(playlist.uri)?.also { kept.edit().putString(playlist.uri, it).apply() }
+                    ?: coverFromSongs(playlist.uri)?.also {
+                        kept.edit().putString(playlist.uri, it).putLong("at:${playlist.uri}", now).apply()
+                    }
                     ?: return@forEach
                 coverCache[playlist.uri] = cover
 
@@ -3213,6 +3230,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How often covers found by [loadMissingCovers] are put on screen together. */
     private val COVERS_SHOWN_EVERY_MS = 1_000L
+
+    /** How long a cover put together from a playlist's songs is taken as it is. */
+    private val COVER_KEPT_MS = 24 * 60 * 60 * 1_000L
 
     /**
      * The first four different covers among a playlist's songs as one picture,
@@ -3444,6 +3464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 description = state.description.ifEmpty { current.description },
                 saved = state.saved ?: current.saved,
                 mine = state.mine ?: current.mine,
+                editable = state.editable ?: current.editable,
                 // Everything the other catalogue answered, kept across the
                 // republishes the page makes while it loads. It arrives once, on
                 // its own schedule, and the batch of tracks that lands after it
@@ -3488,6 +3509,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val description: String?,
         val mine: Boolean?,
         val owner: String?,
+        val editable: Boolean? = mine,
     )
 
     private suspend fun detailsOf(uri: String): PlaylistDetails? {
@@ -3501,6 +3523,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }?.takeIf { it.isNotEmpty() },
                 mine = if (meta.ownerId == null || me == null) null else meta.ownerId == me,
                 owner = meta.ownerName,
+                editable = meta.editable,
             )
         }
         if (!container.webApi.isReady) return null
@@ -4178,6 +4201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _addToPlaylist.value = _addToPlaylist.value.copy(
                         busy = null,
                         done = if (nowLiked) playlistName ?: string(R.string.liked_songs) else null,
+                        doneUri = null,
                         removed = if (!nowLiked) playlistName ?: string(R.string.liked_songs) else null,
                         liked = nowLiked,
                         error = null,
@@ -4606,6 +4630,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val pageStack = ArrayDeque<PlaylistState>()
 
+    /** How far down a detail page was read; filled in by the page as it goes. */
+    class PagePlace {
+        var row = 0
+        var offset = 0
+        /** How much of its header was closed, in pixels, and how far past shut it could go. */
+        var closed = 0f
+        var past = 0f
+    }
+
+    /** Where the pages in [pageStack] were left, by what they show and how deep they are. */
+    private val pagePlaces = HashMap<Pair<String?, Int>, PagePlace>()
+
+    /** Where [uri]'s page at [depth] was left: at its top unless it is one gone back to. */
+    fun placeOf(uri: String?, depth: Int): PagePlace = pagePlaces.getOrPut(uri to depth) { PagePlace() }
+
     /**
      * Whether there is a page behind this one, as something the screen can watch.
      *
@@ -4644,6 +4683,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How many detail screens are composed: two while one replaces another. */
     private var detailScreens = 0
+
+    /** The pages whose songs have not all been read yet, by uri; see [popPage]. */
+    private val unread = mutableSetOf<String>()
 
     /** A page has been asked for whose screen is not up yet. */
     private var screenAwaited = false
@@ -4691,6 +4733,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlist.value = previous
         _hasPreviousPage.value = pageStack.isNotEmpty()
         _pageDepth.value = pageStack.size
+        // Opened again, the page left starts at its top.
+        pagePlaces.keys.removeAll { (_, depth) -> depth > pageStack.size }
+        // Its reading stopped with the page being left. The history is left
+        // alone: opened from the page itself, nothing is put onto it.
+        if (pageOnScreen && previous.uri != null && unread.remove(previous.uri)) {
+            openPlaylist(
+                CatalogPlaylist(uri = previous.uri, name = previous.name, artworkUrl = previous.artworkUrl),
+            )
+        }
         return true
     }
 
@@ -4703,6 +4754,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun clearPageHistory() {
         pageStack.clear()
+        unread.clear()
+        pagePlaces.clear()
         _hasPreviousPage.value = false
         _pageDepth.value = 0
     }
@@ -4939,12 +4992,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false,
             ))
         } else {
+            // Come back to half read, it keeps the half while the rest is read.
+            val shown = _playlist.value.takeIf { it.uri == playlist.uri }?.tracks.orEmpty()
             publishPlaylist(base.copy(
-                tracks = remembered?.tracks.orEmpty(),
-                loading = remembered == null,
+                tracks = remembered?.tracks ?: shown,
+                loading = remembered == null && shown.isEmpty(),
             ))
         }
 
+        unread += playlist.uri
         playlistJob = viewModelScope.launch {
             // Opened by URI alone, from a tap on the player's text: there was no
             // row to take the picture from. Asked for alongside the track list
@@ -4979,12 +5035,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 base = base.copy(
                     description = text.orEmpty(),
                     mine = mine,
+                    editable = details.editable,
                     byline = details.owner.orEmpty(),
                 )
                 if (isActive && _playlist.value.uri == playlist.uri) {
                     _playlist.value = _playlist.value.copy(
                         description = text.orEmpty().ifEmpty { _playlist.value.description },
                         mine = mine,
+                        editable = details.editable,
                         byline = details.owner.orEmpty(),
                     )
                 }
@@ -5306,6 +5364,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (!hasCachedContent) base.copy(error = describe(t), loading = false) else base.copy(tracks = fallbackTracks, loading = false),
                     )
                 }
+            } finally {
+                // Read to the end, or failed: not cut short by another page.
+                if (isActive) unread -= playlist.uri
             }
         }
     }
@@ -5717,11 +5778,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Whether [uri] is a playlist an account can have made, to be edited and
+     * deleted: not a record, an artist or a podcast, nor the liked songs.
+     */
+    fun isAccountPlaylist(uri: String): Boolean =
+        if (uri.startsWith("spotify:")) uri.startsWith("spotify:playlist:")
+        else container.activeBackend.owns(uri) && container.activeBackend.canReorder(uri)
+
     /** Whether a track can be taken out of this particular list. */
-    fun canRemoveFrom(playlistUri: String?): Boolean {
-        val uri = playlistUri ?: return false
+    fun canRemoveFrom(page: PlaylistState): Boolean {
+        val uri = page.uri ?: return false
         return if (uri.startsWith("spotify:")) {
-            container.activeBackend.id == BackendId.SPOTIFY
+            // Not Liked Songs: the heart is what takes a song out of those.
+            uri.startsWith("spotify:playlist:") && container.activeBackend.id == BackendId.SPOTIFY &&
+                (page.editable ?: (page.mine != false))
         } else {
             container.activeBackend.owns(uri) && container.activeBackend.canWriteTo(uri)
         }
@@ -6041,8 +6112,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val source = resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
             ?: error("cannot read $uri")
         val side = minOf(source.width, source.height)
+        // A camera writes the picture as the sensor lies and says beside it
+        // which way up it goes. The preview reads that, the decoder does not.
+        val upright = runCatching {
+            resolver.openInputStream(uri)?.use { uprightOf(android.media.ExifInterface(it)) }
+        }.getOrNull()
         val square = android.graphics.Bitmap.createBitmap(
-            source, (source.width - side) / 2, (source.height - side) / 2, side, side,
+            source, (source.width - side) / 2, (source.height - side) / 2, side, side, upright, true,
         )
         val scaled = if (side > COVER_SIDE) {
             android.graphics.Bitmap.createScaledBitmap(square, COVER_SIDE, COVER_SIDE, true)
@@ -6059,6 +6135,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (bytes.size * 4 / 3 <= COVER_MAX_BASE64 || quality <= 30) return bytes
             quality -= 10
         }
+    }
+
+    /** The turn that puts a picture the right way up, or null where it is already. */
+    private fun uprightOf(exif: android.media.ExifInterface): android.graphics.Matrix? {
+        val turn = android.graphics.Matrix()
+        when (
+            exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+        ) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> turn.setRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> turn.setRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> turn.setRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> turn.setScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> turn.setScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+                turn.setRotate(90f)
+                turn.postScale(-1f, 1f)
+            }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+                turn.setRotate(270f)
+                turn.postScale(-1f, 1f)
+            }
+            else -> return null
+        }
+        return turn
     }
 
     private val COVER_SIDE = 640
@@ -6950,7 +7053,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 offset += DISCOGRAPHY_PAGE
             }
         }
-        val full = gathered.distinctBy { it.title.lowercase() }
+        val full = gathered.distinctBy(dev.lelonio.square.data.SpotifyWebArtist::releaseKey)
         if (full.size > first.size) {
             android.util.Log.i(TAG, "artist $id: ${full.size} of $total $shelf from the gateway")
             val listed = full.mapTo(mutableSetOf()) { it.uri }
@@ -7161,12 +7264,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             date = date,
                         )
                     }
-                    .distinctBy { it.item.title.lowercase() }
+                    .distinctBy { dev.lelonio.square.data.SpotifyWebArtist.releaseKey(it.item) }
                     .sortedByDescending { it.date }
                     .map { it.item }
 
                 val followersCount = artist?.followers?.total ?: 0
-                val monthlyListenersFormatted = formatMonthlyListeners(followersCount.toLong())
 
                 var albumsList = shelf("album", "compilation")
                 var singlesList = shelf("single")
@@ -7203,7 +7305,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     relatedArtists = emptyList(),
                     followers = followersCount,
                     genres = artist?.genres.orEmpty(),
-                    monthlyListeners = monthlyListenersFormatted,
+                    // Not known here, and the followers are not it.
+                    monthlyListeners = null,
                     name = resolvedName.takeIf { it.isNotEmpty() },
                     artworkUrl = artist?.images?.firstOrNull()?.url,
                 )
@@ -7285,7 +7388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     relatedArtists = emptyList(),
                     followers = followers,
                     genres = emptyList(),
-                    monthlyListeners = formatMonthlyListeners(followers.toLong()) ?: webArtist?.monthlyListeners,
+                    monthlyListeners = webArtist?.monthlyListeners,
                     name = searchName,
                     artworkUrl = artwork,
                     biography = webArtist?.biography,
@@ -7313,23 +7416,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             relatedArtists = emptyList(),
             followers = meta?.followers ?: 0,
             genres = emptyList(),
-            monthlyListeners = meta?.followers?.let { formatMonthlyListeners(it.toLong()) },
+            monthlyListeners = null,
             name = searchName.takeIf { it.isNotEmpty() },
             artworkUrl = meta?.artworkUrl,
         )
-    }
-
-    private fun formatMonthlyListeners(count: Long): String? {
-        if (count <= 0) return null
-        val res = getApplication<SquareApplication>().resources
-        val locale = java.util.Locale.getDefault()
-        val formattedCount = when {
-            count >= 1_000_000 -> String.format(locale, "%.1f M", count / 1_000_000.0)
-            count >= 1_000 -> String.format(locale, "%.1f K", count / 1_000.0)
-            else -> String.format(locale, "%,d", count)
-        }
-        val quantity = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return res.getQuantityString(R.plurals.monthly_listeners, quantity, formattedCount)
     }
 
     /**
@@ -7360,7 +7450,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.api.search(
                 query = "\"This Is $name\"",
                 type = "playlist",
-                limit = 20,
             ).playlists?.items.orEmpty()
                 .filterNotNull()
                 .filter { it.owner?.id == "spotify" && it.name.lowercase().contains(needle) }
@@ -7754,6 +7843,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.ARTIST_PREFIX) ->
             DetailKind.ARTIST
         uri.startsWith("spotify:album:") -> DetailKind.ALBUM
+        // And a record a record: named as one, and read by its numbers.
+        dev.lelonio.square.backend.youtube.YouTubeBackend.isAlbum(uri) -> DetailKind.ALBUM
         dev.lelonio.square.data.SpotifyPodcasts.isShow(uri) -> DetailKind.SHOW
         else -> DetailKind.PLAYLIST
     }
