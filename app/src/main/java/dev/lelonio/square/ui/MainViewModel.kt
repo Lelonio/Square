@@ -6124,6 +6124,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { container.activeBackend.deletePlaylist(uri) }
             .onSuccess {
                 dev.lelonio.square.data.PlaylistCovers.forget(uri)
+                container.widgetPlaylists.forget(uri, container.activeBackend.id)
+                dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
                 // Its songs with it: there is no page left to let go of them from.
                 container.downloads.ensureLoaded()
                 if (container.downloads.owners.value.containsKey(uri)) letGoOf(uri)

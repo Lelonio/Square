@@ -52,6 +52,9 @@ class WidgetPlaylists(context: Context) {
 
     fun recent(backend: BackendId): List<Entry> = all().filter { it.backend == backend.name }
 
+    /** Takes out a playlist that has been deleted: its cover led to a page with nothing on it. */
+    fun forget(uri: String, backend: BackendId) = save(backend, recent(backend).filterNot { it.uri == uri })
+
     /** Forgets one source's, whose account has been signed out. */
     fun clear(backend: BackendId) = save(backend, emptyList())
 
