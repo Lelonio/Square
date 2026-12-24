@@ -158,7 +158,9 @@ object SoloistAudio {
     /**
      * Soloist let go of for another player (a download on librespot): the
      * music it still sends until its own pause, a few seconds later, is
-     * dropped until the next flush. Written to the stopped output, it waited
+     * dropped until the next flush or the next stream, or until its music is
+     * asked for again after a file ([hush]): handed back once it has paused,
+     * there may be no flush. Written to the stopped output, it waited
      * there, and the queue handed back to Soloist began with a moment of the
      * song left behind.
      */
@@ -185,6 +187,9 @@ object SoloistAudio {
             pauseNow(keeping = false)
         } else {
             hushed = false
+            // Handed back at a song played from its file, there was no flush
+            // since: the next song was dropped too, and played in silence.
+            letGo = false
             awaitingSound = true
             stamps.broken()
             // Shut by the fade a file came in over; see SoloistPlayer.overlap.
@@ -389,6 +394,10 @@ object SoloistAudio {
                     // 2 is float, Soloist's own; 1 (or a header without it) 16-bit.
                     float = length >= 12 && b.int == 2
                     Log.i(TAG, "stream: $rate Hz, $channels ch, ${if (float) "float" else "16-bit"}")
+                    // Only music asked for since opens one, and it may come
+                    // without a flush: a song after a download, handed back
+                    // from librespot, played in silence.
+                    letGo = false
                     // A new stream: a new context, with the song left behind
                     // dissolving into it only when Square said this was a skip.
                     val at = if (length >= 20) b.long / 1000.0 else System.currentTimeMillis().toDouble()

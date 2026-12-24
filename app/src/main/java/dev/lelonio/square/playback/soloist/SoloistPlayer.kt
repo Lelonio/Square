@@ -156,8 +156,77 @@ class SoloistPlayer(
     /** Looks again once a song waited for may be shown playing regardless. */
     private val recheck = Runnable { invalidateState() }
 
+    /**
+     * Whether Soloist says it plays and no music has come of it for a while:
+     * the rest of the song did not load. It goes on saying "playing", not
+     * "buffering", and the time, which stands with the music, was run on by
+     * whatever shows it and jumped back every few seconds.
+     */
+    private var ranDry = false
+
+    /** The music clock at the last look, and since when it has stood there. */
+    private var musicAt = 0.0
+    private var musicSince = 0L
+    private var watchingMusic = false
+
+    private val musicWatch = object : Runnable {
+        override fun run() {
+            val due = wantPlay && state.playing && local == null && !inFile && !early &&
+                mirrored() == null && !awaitingSong()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val at = SoloistAudio.audiblePlayedMs()
+            if (!due || kotlin.math.abs(at - musicAt) >= 1) {
+                musicAt = at
+                musicSince = now
+            }
+            val dry = due && now - musicSince >= DRY_MS
+            if (dry != ranDry) {
+                ranDry = dry
+                resync = true
+                invalidateState()
+            }
+            watchingMusic = wantPlay && state.playing
+            if (watchingMusic) main.postDelayed(this, MUSIC_WATCH_MS)
+        }
+    }
+
+    private fun watchMusic() {
+        if (watchingMusic || !wantPlay || !state.playing) return
+        watchingMusic = true
+        musicSince = android.os.SystemClock.elapsedRealtime()
+        main.postDelayed(musicWatch, MUSIC_WATCH_MS)
+    }
+
     /** Stopped for another player: Soloist's own play meanwhile is not the listener's. */
     private var stoppedForOther = false
+
+    private fun lower(factor: Float) {
+        output.lower(factor)
+        fileOutput?.lower(factor)
+    }
+
+    /**
+     * Down to silence over [durationMs], then paused: the end of a sleep timer.
+     * By lowering the output, since Soloist has no volume of its own to turn
+     * down.
+     */
+    suspend fun fadeOutAndPause(durationMs: Long) {
+        if (!isPlaying || isRemotePlayback) return pause()
+        val steps = (durationMs / SLEEP_STEP_MS).coerceAtLeast(1).toInt()
+        try {
+            for (step in 1..steps) {
+                lower(1f - step.toFloat() / steps)
+                kotlinx.coroutines.delay(durationMs / steps)
+            }
+            pause()
+            // The pause has a fade of its own: back up before it is over, the
+            // music would be heard once more.
+            kotlinx.coroutines.delay(SLEEP_SETTLE_MS)
+        } finally {
+            // Also when the timer is turned off on the way down.
+            lower(1f)
+        }
+    }
 
     /**
      * Audio focus, as the Spotify engine's player keeps it.
@@ -181,6 +250,7 @@ class SoloistPlayer(
             (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
         },
+        isPlaying = { wantPlay },
     )
 
     /** Another app has the sound for a moment: stopped, without letting go of the focus. */
@@ -466,15 +536,19 @@ class SoloistPlayer(
     /** What plays now is a song's file, which needs no network. */
     val playsFile: Boolean get() = inFile || early
 
+    /** The whole queue and where in it the song shown is; null for an empty one. */
+    fun wholeList(): Pair<List<MediaItem>, Int>? {
+        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
+        return handOverList(uri) ?: (showing() to currentIndex())
+    }
+
     /**
-     * The songs of the queue that are on this phone, around the one shown or
+     * The songs of [whole] that are on this phone, around the one at [at] or
      * the next of them, for librespot to go on with offline; null for none.
      */
-    fun offlineList(here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
-        val uri = showing().getOrNull(currentIndex())?.mediaId ?: return null
-        val (all, at) = handOverList(uri) ?: (showing() to currentIndex())
-        val before = all.take(at).filter { here(it.mediaId) }
-        val after = all.drop(at).filter { here(it.mediaId) }
+    fun offlineList(whole: List<MediaItem>, at: Int, here: (String) -> Boolean): Pair<List<MediaItem>, Int>? {
+        val before = whole.take(at).filter { here(it.mediaId) }
+        val after = whole.drop(at).filter { here(it.mediaId) }
         return if (after.isEmpty()) null else (before + after) to before.size
     }
 
@@ -946,6 +1020,11 @@ class SoloistPlayer(
             // Soloist plays it now: its queue is the one to show.
             local = null
             sentUri = null
+            // Asked for while it had nothing to play, it may not have heard.
+            askedRepeat?.takeIf { it != next.repeat }?.let {
+                askedRepeatAt = System.currentTimeMillis()
+                SoloistEngine.setRepeat(it)
+            }
             fadeBackIn()
         }
         if (local == null && was.active && !next.active && was.song != null) {
@@ -986,6 +1065,7 @@ class SoloistPlayer(
         }
         main.removeCallbacks(recheck)
         if (awaitingSong()) main.postDelayed(recheck, AWAIT_RECHECK_MS)
+        watchMusic()
         turned()
         describeUnknown()
         scheduleCrossfade()
@@ -1046,7 +1126,7 @@ class SoloistPlayer(
         val at = if (inFile) voice?.position() ?: 0 else from.anchor?.now() ?: 0
         behind = null
         val items = from.previous.reversed().map { item(it.song, it.source, from.contextUri) } +
-            item(song, "context", from.contextUri) +
+            playingItem(song, from) +
             from.upcoming.map { item(it.song, it.source, from.contextUri) }
         local = items
         localIndex = from.previous.size
@@ -1150,7 +1230,7 @@ class SoloistPlayer(
         val state = shown()
         val song = state.song ?: return emptyList()
         return state.previous.reversed().map { item(it.song, it.source, state.contextUri) } +
-            item(song, "context", state.contextUri) +
+            playingItem(song, state) +
             state.upcoming.take(MAX_UPCOMING).map { item(it.song, it.source, state.contextUri) }
     }
 
@@ -1208,6 +1288,12 @@ class SoloistPlayer(
 
     /** The other device, while it is the one playing and Soloist is not. */
     private fun mirrored(): dev.lelonio.square.data.RemotePlayback? = remote?.takeIf { !state.active && !chosenHere }
+
+    /** Whether what this shows is playing on another device; see LibrespotPlayer.isRemotePlayback. */
+    val isRemotePlayback: Boolean get() = mirrored() != null
+
+    /** Where this phone's own song is, also while another device's is shown. */
+    val ownPosition: Long get() = currentPosition()
 
     /**
      * A list was chosen to play on this phone while another device is the
@@ -1355,7 +1441,7 @@ class SoloistPlayer(
             inFile -> turns.want && voice?.playing != true
             // Of the song shown: while the next one loads, the last is still
             // going, and its lyrics stood still for as long as that took.
-            else -> shown().status == "buffering" || (wantPlay && waiting)
+            else -> shown().status == "buffering" || (wantPlay && (waiting || ranDry))
         }
         val position = currentPosition()
         val builder = State.Builder().setAvailableCommands(COMMANDS)
@@ -1405,15 +1491,13 @@ class SoloistPlayer(
             resync = false
         }
         builder.setShuffleModeEnabled(shuffleShown())
-        if (local == null) {
-            builder.setRepeatMode(
-                    when (state.repeat) {
-                        "track" -> Player.REPEAT_MODE_ONE
-                        "context" -> Player.REPEAT_MODE_ALL
-                        else -> Player.REPEAT_MODE_OFF
-                    },
-                )
-        }
+        builder.setRepeatMode(
+            when (repeatShown()) {
+                "track" -> Player.REPEAT_MODE_ONE
+                "context" -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_OFF
+            },
+        )
         return builder.build()
     }
 
@@ -2361,14 +2445,33 @@ class SoloistPlayer(
     }
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
-        SoloistEngine.setRepeat(
-            when (repeatMode) {
-                Player.REPEAT_MODE_ONE -> "track"
-                Player.REPEAT_MODE_ALL -> "context"
-                else -> "off"
-            },
-        )
+        val mode = when (repeatMode) {
+            Player.REPEAT_MODE_ONE -> "track"
+            Player.REPEAT_MODE_ALL -> "context"
+            else -> "off"
+        }
+        askedRepeat = mode
+        askedRepeatAt = System.currentTimeMillis()
+        SoloistEngine.setRepeat(mode)
         return done()
+    }
+
+    /**
+     * The repeat last asked for: what the button shows until Soloist says it
+     * too. A queue still waiting to be sent (one put back as the app starts)
+     * has no word of Soloist's to go by, and showed the button off whatever
+     * it was, and whatever was pressed.
+     */
+    private var askedRepeat: String? = null
+    private var askedRepeatAt = 0L
+
+    private fun repeatShown(): String {
+        val asked = askedRepeat ?: return state.repeat
+        if (local == null && (asked == state.repeat || System.currentTimeMillis() - askedRepeatAt > ASKED_SHOWN_MS)) {
+            askedRepeat = null
+            return state.repeat
+        }
+        return asked
     }
 
     /**
@@ -2709,14 +2812,46 @@ class SoloistPlayer(
 
     // ----------------------------------------------------------------- items
 
-    /** A song of Soloist's as a queue item, with what the app reads from one. */
-    private fun item(song: SoloistEngine.Song, source: String, contextUri: String?): MediaItem {
+    /** The songs seen coming after the end of [carriedOnFrom]'s own, by address. */
+    private val carriedOn = mutableSetOf<String>()
+    private var carriedOnFrom: String? = null
+
+    /**
+     * The song playing. Soloist gives the context for it whatever it came
+     * from, so one that goes on after the list is known by having been seen
+     * coming as such, and is not named after the list.
+     */
+    private fun playingItem(song: SoloistEngine.Song, from: SoloistEngine.State): MediaItem {
+        if (carriedOnFrom != from.contextUri) {
+            carriedOnFrom = from.contextUri
+            carriedOn.clear()
+        }
+        from.upcoming.forEach { if (it.source == "autoplay") carriedOn += it.song.uri }
+        return item(song, "context", from.contextUri, after = song.uri in carriedOn)
+    }
+
+    /**
+     * A song of Soloist's as a queue item, with what the app reads from one;
+     * [after] for one that goes on where the list was over.
+     */
+    private fun item(
+        song: SoloistEngine.Song,
+        source: String,
+        contextUri: String?,
+        after: Boolean = source == "autoplay",
+    ): MediaItem {
         val fromContext = source == "context" && contextUri != null && contextUri != SoloistEngine.LIST_CONTEXT &&
             !contextUri.startsWith("spotify:track:")
         // A song queued by hand is from nowhere: it was named after the
         // playlist playing around it, which read as the song being in it.
         val byHand = source == "queue" || song.uri in SoloistEngine.queuedByHand
-        val label = if (byHand) null else labelFor(song.uri, contextUri)
+        val label = when {
+            // What goes on after a list is not in it, and is not named after
+            // it. Square's own additions may come with a name (the DJ's).
+            after -> labels[song.uri]
+            byHand -> null
+            else -> labelFor(song.uri, contextUri)
+        }
         if (song.name.isEmpty()) {
             known[song.uri]?.let { described ->
                 val extras = Bundle(described.extras ?: Bundle()).apply {
@@ -2848,6 +2983,10 @@ class SoloistPlayer(
             ).build()
         }
 
+        /** How often a sleep timer's fade lowers the music, and how long the pause after it takes. */
+        private const val SLEEP_STEP_MS = 100L
+        private const val SLEEP_SETTLE_MS = 800L
+
         /** How much of a list of Square's own is queued after its song; see send. */
         private const val QUEUE_AFTER = 80
         private const val HOLD_MS = 4000L
@@ -2897,6 +3036,10 @@ class SoloistPlayer(
         /** More than this is no song's start Square has the music for; see holdUntilHeard. */
         private const val HELD_MAX_MS = 15_000.0
         private const val AWAIT_RECHECK_MS = 1_000L
+
+        /** How often the music is looked at, and how long it may stand before the song counts as loading. */
+        private const val MUSIC_WATCH_MS = 500L
+        private const val DRY_MS = 1_500L
 
         /** Below this a song not heard yet is shown at its start; see [startOf]. */
         private const val SONG_START_MS = 2_000L

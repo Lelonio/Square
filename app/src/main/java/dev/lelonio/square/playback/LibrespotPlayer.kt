@@ -145,6 +145,16 @@ class LibrespotPlayer(
                 if (generation != queueLoadGeneration) return@engine
                 NativeBridge.djSetActive(djActive)
                 NativeBridge.loadQueue(tracks.map { it.uri }, index, wanted, positionMs, contextUri)
+                // A load leaves the engine with nothing repeated, whatever was
+                // on before it, while the button went on saying it was.
+                if (repeatMode != Player.REPEAT_MODE_OFF) {
+                    runCatching {
+                        NativeBridge.setRepeat(
+                            repeatContext = repeatMode == Player.REPEAT_MODE_ALL,
+                            repeatTrack = repeatMode == Player.REPEAT_MODE_ONE,
+                        )
+                    }.onFailure { android.util.Log.w("SquarePlayer", "repeat not set again", it) }
+                }
                 handler.post {
                     if (!released && generation == queueLoadGeneration) engineQueueStale = false
                 }
@@ -166,6 +176,7 @@ class LibrespotPlayer(
             !parked && (context.applicationContext as? dev.lelonio.square.SquareApplication)
                 ?.preferences?.pauseForOtherApps?.value != false
         },
+        isPlaying = { playWhenReady },
     )
 
     /**
@@ -215,7 +226,7 @@ class LibrespotPlayer(
         if (positionAdvancing) ((now - positionAnchorRealtimeMs) * positionAnchorSpeed).toLong() else 0L
 
     private fun positionSupplier(): PositionSupplier {
-        val advancing = queue.items.isNotEmpty() && playbackState == Player.STATE_READY && playWhenReady &&
+        val advancing = queue.items.isNotEmpty() && playbackState == Player.STATE_READY && playWhenReady && !ranDry &&
             !ownQueuePending && !skipPending && !skipInFlight && !seekInFlight
         val speed = playbackParameters.speed
         if (advancing != positionAdvancing || speed != positionAnchorSpeed) {
@@ -292,8 +303,18 @@ class LibrespotPlayer(
         // during a load, so a slow one looks exactly like a buffer that ran dry
         // and was being counted twice — once as a slow load, once as a stall.
         if (loadInFlight) return@Runnable
-        if (playWhenReady && playbackState == Player.STATE_READY) bandwidth.stalled()
+        if (playWhenReady && playbackState == Player.STATE_READY) {
+            bandwidth.stalled()
+            // The clock would go on by itself, over a song nobody hears any
+            // more, and jump back once it was loaded again.
+            ranDry = true
+            positionMs = positionAnchorMs
+            invalidateState()
+        }
     }
+
+    /** True from the music having run out of data until it is heard again. */
+    private var ranDry = false
 
     /** True between a track being asked for and that same track playing. */
     private var loadInFlight = false
@@ -427,7 +448,11 @@ class LibrespotPlayer(
         // what taking playback back from another device does. Idle is the
         // honest answer while the queue is empty, and the next event, once the
         // queue has arrived, corrects it.
-        val reportedState = if (items.isEmpty()) Player.STATE_IDLE else playbackState
+        val reportedState = when {
+            items.isEmpty() -> Player.STATE_IDLE
+            ranDry && playbackState == Player.STATE_READY -> Player.STATE_BUFFERING
+            else -> playbackState
+        }
 
         val builder = State.Builder()
             .setAvailableCommands(COMMANDS)
@@ -1031,10 +1056,55 @@ class LibrespotPlayer(
             engine("interlude") { NativeBridge.setOfflineOnly(value || OfflineMode.active.value) }
         }
 
-    /** The next queue given comes from Soloist: whether it is shuffled, and the list's own order. */
-    class HandedOver(val shuffled: Boolean, val original: List<String>)
+    /**
+     * The next queue given comes from Soloist: whether it is shuffled, and the
+     * list's own order. [whole] is all of it, when only the songs on this
+     * phone were given; see [fillUp].
+     */
+    class HandedOver(val shuffled: Boolean, val original: List<String>, val whole: List<MediaItem>? = null)
 
     var handedOver: HandedOver? = null
+
+    /** What the queue playing was cut from, and which of it was given. */
+    private var cutFrom: Pair<HandedOver, Set<String>>? = null
+
+    /**
+     * The songs left out of the queue for want of a network, back in their
+     * places around the one playing, which goes on.
+     */
+    fun fillUp() {
+        val (from, given) = cutFrom ?: return
+        cutFrom = null
+        if (released || !queue.fillFromMediaItems(from.whole.orEmpty(), given, from.original)) return
+        android.util.Log.i("SquarePlayer", "the whole queue again: ${queue.items.size} tracks at ${queue.currentIndex}")
+        pushOrder()
+        onQueueChanged()
+        invalidateState()
+    }
+
+    /**
+     * Another player's queue taken on as it stands, paused: shown, and loaded
+     * when play is pressed, as [restore] does with the one on disk.
+     */
+    fun takeOn(items: List<MediaItem>, index: Int, positionMs: Long, from: HandedOver) {
+        resetTrackRequests()
+        queue.replaceFromMediaItems(items, index)
+        if (queue.items.isEmpty()) return
+        cutFrom = null
+        Mixes.follow(queue.contextUri)
+        engineIndex = -1
+        sounding = false
+        shuffleEnabled = from.shuffled
+        if (from.shuffled) queue.markShuffled(from.original)
+        this.positionMs = positionMs
+        playWhenReady = false
+        wantPlay = false
+        awaitingEngine = false
+        playbackState = Player.STATE_READY
+        engineQueueStale = true
+        onQueueChanged()
+        invalidateState()
+    }
 
     /** The queue in the order shuffle was turned on in, by uri. */
     val ownOrder: List<String> get() = queue.originalTracks.map { it.uri }
@@ -1187,7 +1257,17 @@ class LibrespotPlayer(
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 -> onRemote("previous", dev.lelonio.square.data.RemoteConnect::previous)
 
-                else -> onRemote("seek") { id -> dev.lelonio.square.data.RemoteConnect.seek(id, newPositionMs) }
+                else -> if (mediaItemIndex == 0) {
+                    onRemote("seek") { id -> dev.lelonio.square.data.RemoteConnect.seek(id, newPositionMs.coerceAtLeast(0)) }
+                } else {
+                    // A song further down that device's queue, as on Soloist:
+                    // played there from it, the rest of the queue after it.
+                    val playing = remote
+                    val from = (listOfNotNull(playing?.uri) + playing?.next.orEmpty().map { it.uri }).drop(mediaItemIndex)
+                    if (from.isNotEmpty()) onRemote("jump") { id ->
+                        dev.lelonio.square.playback.soloist.SoloistEngine.playListOn(id, from, 0, 0, playing?.realContext)
+                    }
+                }
             }
             return Futures.immediateVoidFuture()
         }
@@ -1271,6 +1351,7 @@ class LibrespotPlayer(
         // queue from Soloist is in the order it was playing already.
         val from = handedOver
         handedOver = null
+        cutFrom = from?.takeIf { it.whole != null }?.let { it to mediaItems.mapTo(HashSet()) { item -> item.mediaId } }
         if (from != null) {
             shuffleEnabled = from.shuffled
             if (from.shuffled) queue.markShuffled(from.original)
@@ -1764,6 +1845,17 @@ class LibrespotPlayer(
             handler.post { onKeyRefused(positionMs) }
             return
         }
+        // An episode from the home page, or a song of the Wrapped, came without
+        // its length, and there was no time beside the bar and no seeking in it.
+        if (type == "duration") {
+            handler.post {
+                if (!released && queue.learnDuration(uri, positionMs)) {
+                    cachedPlaylist = null
+                    invalidateState()
+                }
+            }
+            return
+        }
         // Set on this device from another of the account's; the timer is the
         // app's own, so the screen and the countdown are the ones it always has.
         if (type == "sleep_timer") {
@@ -1940,6 +2032,7 @@ class LibrespotPlayer(
             (type == "stopped" || type == "end_of_track" || type == "unavailable")
         ) return
         if (uri.isNotEmpty() && trackEvent) lastReportedUri = uri
+        if (positionEvent || trackEvent || type == "stopped") ranDry = false
         if (type == "loading" && targetMatches) awaitingLoadStart = false
 
         // One line per track change, and nothing for the events that arrive

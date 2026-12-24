@@ -81,6 +81,20 @@ class AudioOutput {
     @Volatile
     private var duckFactor = 1f
 
+    /** How far a sleep timer has this output down on its way to silence: 1 for not at all. */
+    @Volatile
+    private var lowered = 1f
+
+    /** Turns the output down on top of a [duck], the reverb's room with it. */
+    fun lower(factor: Float) = synchronized(this) {
+        lowered = factor.coerceIn(0f, 1f)
+        track?.runCatching {
+            setVolume(currentGain * duckFactor * lowered)
+            if (auxAttached) setAuxEffectSendLevel(ReverbTuning.sendLevel(reverbAmount) * duckFactor * lowered)
+        }
+        Unit
+    }
+
     /**
      * Decibels put on what is written as float (Soloist's music, normalised by
      * Soloist to Spotify's target): the listener's normalisation amount, as
@@ -135,8 +149,8 @@ class AudioOutput {
                 synchronized(this) {
                     duckFactor = factor
                     track?.runCatching {
-                        setVolume(currentGain * factor)
-                        if (auxAttached) setAuxEffectSendLevel(ReverbTuning.sendLevel(reverbAmount) * factor)
+                        setVolume(currentGain * factor * lowered)
+                        if (auxAttached) setAuxEffectSendLevel(ReverbTuning.sendLevel(reverbAmount) * factor * lowered)
                     }
                 }
                 if (factor == target) return@execute
@@ -299,7 +313,7 @@ class AudioOutput {
             // has to be sent to.
             if (!reverbOnSession) {
                 if (!auxAttached) auxAttached = output.attachAuxEffect(effect.id) == AudioTrack.SUCCESS
-                output.setAuxEffectSendLevel(ReverbTuning.sendLevel(amount) * duckFactor)
+                output.setAuxEffectSendLevel(ReverbTuning.sendLevel(amount) * duckFactor * lowered)
             }
             if (fresh) android.util.Log.i(TAG, "reverb on at $amount, id ${effect.id}")
         }.onFailure { android.util.Log.w(TAG, "reverb not applied: ${it.message}") }
@@ -773,7 +787,7 @@ class AudioOutput {
             }
             val gain = start + (target - start) * gone
             currentGain = gain
-            if (runCatching { output.setVolume(gain * duckFactor) }.isFailure) return
+            if (runCatching { output.setVolume(gain * duckFactor * lowered) }.isFailure) return
             try {
                 Thread.sleep(durationMs * step / steps - durationMs * (step - 1) / steps)
             } catch (e: InterruptedException) {

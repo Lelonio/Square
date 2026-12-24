@@ -95,6 +95,9 @@ struct SpircTask {
     /// LOCAL PATCH: when the queue last moved on, whatever moved it. See
     /// [`SpircTask::advanced_recently`].
     last_advance: Option<Instant>,
+    /// LOCAL PATCH: whether that was the queue's own doing (a song ended, or
+    /// would not play) rather than a skip.
+    advanced_itself: bool,
 
     connection_id_update: BoxedStreamResult<String>,
     connect_state_update: BoxedStreamResult<ClusterUpdate>,
@@ -394,6 +397,7 @@ impl Spirc {
             play_request_id: None,
             play_status: SpircPlayStatus::Stopped,
             last_advance: None,
+            advanced_itself: false,
 
             connection_id_update,
             connect_state_update,
@@ -1044,7 +1048,7 @@ impl SpircTask {
                 // never heard. Only an advance the queue made by itself is
                 // swallowed this way; two presses in a row are two skips, which
                 // is what pressing twice means.
-                if self.advanced_recently() {
+                if self.advanced_itself && self.advanced_recently() {
                     debug!("the queue has just advanced by itself, taking this skip as that one");
                     return Ok(());
                 }
@@ -1159,7 +1163,8 @@ impl SpircTask {
                     .repeat_track()
                     .then(|| self.connect_state.current_track(|t| t.uri.clone()));
 
-                self.handle_next(next_track)?
+                self.handle_next(next_track)?;
+                self.advanced_itself = true;
             }
             PlayerEvent::Loading { .. } => match self.play_status {
                 SpircPlayStatus::LoadingPlay { position_ms } => {
@@ -1249,7 +1254,8 @@ impl SpircTask {
             PlayerEvent::Unavailable { track_id, .. } => {
                 self.handle_unavailable(&track_id)?;
                 if self.connect_state.current_track(|t| &t.uri) == &track_id.to_uri()? {
-                    self.handle_next(None)?
+                    self.handle_next(None)?;
+                    self.advanced_itself = true;
                 }
             }
             _ => return Ok(()),
@@ -2176,6 +2182,7 @@ impl SpircTask {
 
     fn handle_next(&mut self, track_uri: Option<String>) -> Result<(), Error> {
         self.last_advance = Some(Instant::now());
+        self.advanced_itself = false;
         let continue_playing = self.connect_state.is_playing();
         // LOCAL PATCH: every advance, so a burst of them is visible as a burst,
         // and what the queue believed about itself when it made this one — a

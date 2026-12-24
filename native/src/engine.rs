@@ -1598,9 +1598,21 @@ fn spawn_event_pump(
                     PlayerEvent::EndOfTrack { track_id, .. } => {
                         ("end_of_track", uri_string(&track_id), 0)
                     }
-                    PlayerEvent::Loading { track_id, .. } => ("loading", uri_string(&track_id), 0),
+                    // With where it is loaded from: a song that lost its
+                    // connection is loaded again from where it stopped, and
+                    // told of the beginning, the app went on from there.
+                    PlayerEvent::Loading {
+                        track_id,
+                        position_ms,
+                        ..
+                    } => ("loading", uri_string(&track_id), position_ms as i64),
                     PlayerEvent::Unavailable { track_id, .. } => {
                         ("unavailable", uri_string(&track_id), 0)
+                    }
+                    // How long the song is, for one queued without its length:
+                    // a row of the home page does not say.
+                    PlayerEvent::TrackChanged { audio_item } if audio_item.duration_ms > 0 => {
+                        ("duration", audio_item.uri.clone(), audio_item.duration_ms as i64)
                     }
                     // Where a seek actually landed, and where the player says
                     // it really is when that differs from the clock: the app

@@ -88,11 +88,23 @@ object ListeningHistory {
 /** Measures elapsed audible time, never the seek position or the nominal song length. */
 class ListeningSampler {
     private var event: ListeningEvent? = null
+
+    /** The play being measured; [sample] hands back the one before it as it ends. */
+    val current: ListeningEvent? get() = event
     private var lastTick: Long? = null
     private var wasPlaying = false
-    fun sample(track: CatalogTrack?, playing: Boolean, now: Long, tick: Long): ListeningEvent? {
+    private var lastPosition = 0L
+
+    /**
+     * [positionMs] is only looked at for a song starting over: played on
+     * repeat, it is the same song all along, and ten plays counted as one.
+     */
+    fun sample(track: CatalogTrack?, playing: Boolean, now: Long, tick: Long, positionMs: Long = 0): ListeningEvent? {
         val previous = event
-        if (track == null || previous?.track?.uri != track.uri) {
+        val again = playing && track != null && track.durationMs > 2 * NEAR_AN_END_MS &&
+            lastPosition >= track.durationMs - NEAR_AN_END_MS && positionMs < NEAR_AN_END_MS
+        lastPosition = positionMs
+        if (track == null || previous?.track?.uri != track.uri || again) {
             event = track?.takeIf { playing }?.let { ListeningEvent("local:$now:${it.uri}", it, now) }
             lastTick = tick
             wasPlaying = playing
@@ -119,5 +131,10 @@ class ListeningSampler {
         wasPlaying = playing
         return event
     }
-    fun reset() { event = null; lastTick = null; wasPlaying = false }
+    fun reset() { event = null; lastTick = null; wasPlaying = false; lastPosition = 0 }
+
+    private companion object {
+        /** As long as the longest crossfade, which starts the next play that much early. */
+        const val NEAR_AN_END_MS = 15_000L
+    }
 }

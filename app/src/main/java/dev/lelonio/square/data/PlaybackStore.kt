@@ -48,21 +48,8 @@ class PlaybackStore(context: Context) {
             clear()
             return
         }
-        // Trimmed: a queue can be hundreds of tracks, and writing all of them a
-        // few times a minute is a lot of I/O for something only the first screen
-        // of which is ever seen again.
-        // Trimming a shuffled queue would invalidate the permutation, so the
-        // cap only applies when there is no order to keep consistent.
-        val trimmed = if (state.shuffleOrder != null || state.tracks.size <= MAX_TRACKS) {
-            state
-        } else {
-            state.copy(
-                tracks = state.tracks.take(MAX_TRACKS),
-                index = state.index.coerceIn(0, MAX_TRACKS - 1),
-            )
-        }
         prefs.edit()
-            .putString(KEY_STATE, json.encodeToString(SavedPlayback.serializer(), trimmed))
+            .putString(KEY_STATE, json.encodeToString(SavedPlayback.serializer(), state.trimmed()))
             .apply()
     }
 
@@ -78,6 +65,30 @@ class PlaybackStore(context: Context) {
     private companion object {
         const val FILE_NAME = "square_playback"
         const val KEY_STATE = "state"
-        const val MAX_TRACKS = 200
     }
+}
+
+/** As much of the queue as is written down. */
+private const val MAX_TRACKS = 200
+
+/** How many of those may be ones already heard. */
+private const val MAX_HEARD = 50
+
+/**
+ * Trimmed: a queue can be hundreds of tracks, and writing all of them a few
+ * times a minute is a lot of I/O for something only the first screen of which
+ * is ever seen again.
+ *
+ * What is kept is the part around the track playing. The first two hundred
+ * left out the track itself in a list played further down than that, and the
+ * app came back on a song that had not been playing.
+ *
+ * Trimming a shuffled queue would invalidate the permutation, so the cap only
+ * applies when there is no order to keep consistent.
+ */
+internal fun SavedPlayback.trimmed(): SavedPlayback {
+    if (shuffleOrder != null || tracks.size <= MAX_TRACKS) return this
+    val current = index.coerceIn(tracks.indices)
+    val start = (current - MAX_HEARD).coerceIn(0, tracks.size - MAX_TRACKS)
+    return copy(tracks = tracks.subList(start, start + MAX_TRACKS), index = current - start)
 }

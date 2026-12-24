@@ -25,6 +25,8 @@ class AudioFocusController(
     private val onDuck: (ducked: Boolean) -> Unit,
     /** Whether to stop for another app taking the sound for good; see PreferencesStore. */
     private val pauseOnLoss: () -> Boolean = { true },
+    /** Whether the music is on, or on its way: only then is there something to resume. */
+    private val isPlaying: () -> Boolean,
 ) {
 
     private val appContext = context.applicationContext
@@ -58,10 +60,20 @@ class AudioFocusController(
     /** The focus still elsewhere after the grace: stopped, to resume on its return. */
     private val pauseAfterGrace = Runnable {
         android.util.Log.i("SquareFocus", "focus still away: paused")
-        pausedByFocusLoss = true
-        onPause()
+        pauseUntilBack()
         // After the pause, so the music does not come back up before it stops.
         onDuck(false)
+    }
+
+    /**
+     * Stops until the focus comes back, unless the music had stopped already.
+     * The focus is kept through headphones taken off and a pause from another
+     * device, and a call after either of those started the music on the phone's
+     * speaker once it was over.
+     */
+    private fun pauseUntilBack() {
+        pausedByFocusLoss = pausedByFocusLoss || isPlaying()
+        onPause()
     }
 
     private fun inCall(): Boolean = when (audioManager.mode) {
@@ -183,8 +195,7 @@ class AudioFocusController(
                 main.removeCallbacks(pauseAfterGrace)
                 if (inCall()) {
                     android.util.Log.i("SquareFocus", "focus lost to a call: paused")
-                    pausedByFocusLoss = true
-                    onPause()
+                    pauseUntilBack()
                 } else {
                     android.util.Log.i("SquareFocus", "focus lost for a while: lowered")
                     onDuck(true)
