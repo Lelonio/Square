@@ -118,6 +118,35 @@ pub fn speaking() -> bool {
     SPEAKING.load(Ordering::SeqCst)
 }
 
+/// LOCAL PATCH: where in its song the packet the sink is being given begins.
+/// The sink says it on to the app when it is not simply on from the packet
+/// before, and the app's clock of what is heard runs from there: exact to the
+/// sample, where a position said by an event was as far off as the decoder was
+/// ahead of the ear.
+#[derive(Clone)]
+pub struct Place {
+    pub uri: Arc<str>,
+    /// The load it comes from: the same song played again is another one.
+    pub request: u64,
+    pub position_ms: u32,
+}
+
+static PLACE: Mutex<Option<Place>> = Mutex::new(None);
+
+/// Where the packet being written begins, when it is a song's.
+pub fn place() -> Option<Place> {
+    PLACE.lock().ok().and_then(|place| place.clone())
+}
+
+/// LOCAL PATCH: true while the sink is being stopped for a pause: what it has
+/// not played yet is to be gone on with, not dropped.
+static PAUSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the stop the sink is given now is a pause.
+pub fn pausing() -> bool {
+    PAUSING.load(Ordering::SeqCst)
+}
+
 fn narration_for(track_id: &SpotifyUri, moment: NarrationMoment) -> Option<Arc<Vec<f64>>> {
     if !narrating() {
         return None;
@@ -2816,6 +2845,23 @@ impl PlayerInternal {
         }
     }
 
+    /// LOCAL PATCH: the sink stopped for a pause; see [`PAUSING`].
+    fn hold_sink(&mut self) {
+        PAUSING.store(true, Ordering::SeqCst);
+        self.ensure_sink_stopped(false);
+        PAUSING.store(false, Ordering::SeqCst);
+    }
+
+    /// LOCAL PATCH: what a pause left in the sink dropped, the song it was of
+    /// being let go of.
+    fn drop_held(&mut self) {
+        if self.sink_status != SinkStatus::Running {
+            if let Err(e) = self.sink.stop() {
+                warn!("could not empty the sink: {e}");
+            }
+        }
+    }
+
     /// LOCAL PATCH: writes the next piece of the line being spoken, at the
     /// player's volume, dissolving out of a track still fading as music does.
     fn pump_narration(&mut self) {
@@ -3207,7 +3253,7 @@ impl PlayerInternal {
 
     fn handle_pause(&mut self) {
         match self.state {
-            PlayerState::Paused { .. } => self.ensure_sink_stopped(false),
+            PlayerState::Paused { .. } => self.hold_sink(),
             PlayerState::Playing {
                 ref track_id,
                 play_request_id,
@@ -3218,7 +3264,7 @@ impl PlayerInternal {
 
                 self.state.playing_to_paused();
 
-                self.ensure_sink_stopped(false);
+                self.hold_sink();
                 self.send_event(PlayerEvent::Paused {
                     track_id,
                     play_request_id,
@@ -3235,14 +3281,40 @@ impl PlayerInternal {
         }
     }
 
+    /// LOCAL PATCH: says where the packet about to be written begins; see
+    /// [`Place`].
+    fn note_place(&self, position_ms: u32) {
+        let (track_id, request) = match self.state {
+            PlayerState::Playing {
+                ref track_id,
+                play_request_id,
+                ..
+            } => (track_id, play_request_id),
+            _ => return,
+        };
+        let Ok(mut place) = PLACE.lock() else { return };
+        match place.as_mut() {
+            Some(known) if known.request == request => known.position_ms = position_ms,
+            _ => {
+                *place = track_id.to_uri().ok().map(|uri| Place {
+                    uri: uri.into(),
+                    request,
+                    position_ms,
+                })
+            }
+        }
+    }
+
     fn handle_packet(
         &mut self,
         packet: Option<(AudioPacketPosition, AudioPacket)>,
         normalisation_factor: f64,
     ) {
         match packet {
-            Some((_, mut packet)) => {
+            Some((packet_position, mut packet)) => {
                 if !packet.is_empty() {
+                    // LOCAL PATCH: see [`Place`].
+                    self.note_place(packet_position.position_ms);
                     if let AudioPacket::Samples(ref mut data) = packet {
                         // LOCAL PATCH: a mix's incoming song, at the tempo
                         // the transition asked for; see TempoRamp.
@@ -3598,6 +3670,8 @@ impl PlayerInternal {
 
         // LOCAL PATCH: a line about the track being left goes with it.
         self.narration = None;
+        // LOCAL PATCH: and what a pause kept of it.
+        self.drop_held();
 
         // LOCAL PATCH: whatever was playing is being replaced, so nothing more
         // is going to be said about it.

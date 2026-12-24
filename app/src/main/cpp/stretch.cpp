@@ -34,6 +34,7 @@ struct Context
 	std::vector<float> output;
 	std::vector<const float *> inputPointers;
 	std::vector<float *> outputPointers;
+	bool started = false; // the stream has no position before its first output
 
 	Context(int sampleRate, int channelCount, int maxInput, int maxOutput) :
 		stretcher({sampleRate, sampleRate}, channelCount),
@@ -75,6 +76,17 @@ JNIEXPORT void JNICALL
 Java_dev_lelonio_square_playback_Stretcher_nativeDestroy(JNIEnv *, jclass, jlong handle)
 {
 	delete reinterpret_cast<Context *>(handle);
+}
+
+/// Input frames taken and not heard in the output yet.
+JNIEXPORT jdouble JNICALL
+Java_dev_lelonio_square_playback_Stretcher_nativeLatency(JNIEnv *, jclass, jlong handle)
+{
+	auto *context = reinterpret_cast<Context *>(handle);
+	if (!context || !context->started)
+		return 0.;
+	const double latency = context->stream.latency();
+	return std::isfinite(latency) && latency > 0. && latency < 96000. ? latency : 0.;
 }
 
 /**
@@ -124,6 +136,8 @@ Java_dev_lelonio_square_playback_Stretcher_nativeProcess(
 		pitch);
 
 	const int frames = std::min(produced, context->maxOutputFrames);
+	if (frames > 0)
+		context->started = true;
 
 	// Planar float back to interleaved 16-bit. Clamped rather than wrapped:
 	// a phase vocoder can overshoot the input's peak, and letting that wrap

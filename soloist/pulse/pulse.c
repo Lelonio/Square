@@ -86,6 +86,13 @@ static uint64_t now_us(void) {
     return (uint64_t)t.tv_sec * 1000000ul + (uint64_t)t.tv_nsec / 1000ul;
 }
 
+/* The clock Soloist's own times are on; see 'T'. */
+static uint64_t wall_us(void) {
+    struct timeval t;
+    gettimeofday(&t, NULL);
+    return (uint64_t)t.tv_sec * 1000000ul + (uint64_t)t.tv_usec;
+}
+
 static void sleep_us(uint64_t us) {
     struct timespec t = { (long)(us / 1000000ul), (long)(us % 1000000ul) * 1000l };
     nanosleep(&t, NULL);
@@ -96,12 +103,19 @@ static void sleep_us(uint64_t us) {
 /* One FIFO for the life of the process, shared by every stream Soloist opens:
  * Square reads it from start to end. Each packet is "SQPC", a type, three
  * bytes of padding and a little-endian length, then the payload:
- *   'H' format: u32 rate, u32 channels, u32 encoding (a stream begins)
+ *   'H' format: u32 rate, u32 channels, u32 encoding, u64 when (a stream
+ *       begins); every when is the wall clock's, in microseconds
  *   'A' audio:  interleaved PCM in that encoding: 1 signed 16-bit,
  *               2 32-bit float (Soloist's own, lossless FLAC kept whole)
- *   'P' pause   'R' resume   'F' flush   (no payload)
+ *   'P' pause   'R' resume   (no payload)
+ *   'F' flush: u64 when
  *   'N' the new song is heard: the first of it after a song was kept to
- *       dissolve, so the player can show it then and not at the skip */
+ *       dissolve, so the player can show it then and not at the skip
+ *   'T' u64 when: the moment Soloist was told all the music before this
+ *       point had gone out. Its word on the song is a place
+ *       and a time, and this says which piece of music that time was. Square
+ *       reads the FIFO up to a third of a second later, by as much as happens
+ *       to be in it, and timed as it is read the lyrics were off by that */
 static int fifo_fd = -2;
 static mutex_t fifo_lock;
 static int fifo_lock_ready;
@@ -285,6 +299,8 @@ struct pa_stream {
     uint64_t held_since;
     int64_t written, played;
     uint64_t ahead_told;
+    /* When [played] last moved (wall clock), and when Square was last told. */
+    uint64_t played_at, played_told;
     /* When what is kept ahead started growing again; see target_bytes. */
     uint64_t grow_since;
     pa_timing_info timing;
@@ -751,7 +767,7 @@ static void *drain_main(void *arg) {
     uint64_t next = now_us();
     pthread_mutex_lock(&m->lock);
     while (s->draining) {
-        size_t n = 0;
+        size_t n = 0, fresh = 0;
         int heard_new = 0;
         /* Held for a change of song that never came (five seconds: a Connect play can take a couple): it was a pause. */
         if (s->held && now_us() - s->held_since > 5000000) {
@@ -768,6 +784,7 @@ static void *drain_main(void *arg) {
             for (size_t i = 0; i < n; i++) buf[i] = s->ring[(s->head + i) % s->cap];
             s->head = (s->head + n) % s->cap;
             s->used -= n;
+            fresh = n;
             if (n && g_wait_new) {
                 g_wait_new = 0;
                 heard_new = 1;
@@ -821,6 +838,10 @@ static void *drain_main(void *arg) {
                     uint32_t ms = (uint32_t)((uint64_t)s->used * 1000u / ((uint64_t)s->spec.rate * s->frame));
                     send('L', &ms, sizeof ms);
                 }
+                if (s->played_at != s->played_told) {
+                    s->played_told = s->played_at;
+                    send('T', &s->played_at, sizeof s->played_at);
+                }
                 if (s->spec.format == PA_SAMPLE_FLOAT32LE) {
                     /* As Soloist made it: a 24-bit FLAC loses nothing in float. */
                     send('A', buf, (uint32_t)n);
@@ -843,8 +864,12 @@ static void *drain_main(void *arg) {
             }
         }
         pthread_mutex_lock(&m->lock);
-        if (n) {
-            s->played += (int64_t)n;
+        /* Only the stream's own: the end of the song before, going on alone
+         * while this one loads, was counted too, and Soloist took that long
+         * for music of the new song's. */
+        if (fresh) {
+            s->played += (int64_t)fresh;
+            s->played_at = wall_us();
             if (!s->started) {
                 s->started = 1;
                 post(m, stream_started, s, NULL, NULL);
@@ -877,7 +902,9 @@ EXPORT int pa_stream_connect_playback(pa_stream *s, const char *dev, const void 
     if (fifo() >= 0) {
         s->to_square = 1;
         s->clocked = 0;
-        uint32_t h[3] = { s->spec.rate, s->spec.channels, wire_encoding(s) };
+        uint32_t h[5] = { s->spec.rate, s->spec.channels, wire_encoding(s), 0, 0 };
+        uint64_t at = wall_us();
+        memcpy(h + 3, &at, sizeof at);
         send('H', h, sizeof h);
         if (!s->corked) send('R', NULL, 0);
     } else if (fd && *fd) {
@@ -1066,7 +1093,11 @@ EXPORT pa_operation *pa_stream_flush(pa_stream *s, pa_stream_success_cb_t cb, vo
     s->played += (int64_t)s->used;
     s->head = 0;
     s->used = 0;
-    if (s->to_square) send('F', NULL, 0);
+    if (s->to_square) {
+        /* With when: what Soloist says of a later moment is of what comes next. */
+        uint64_t at = wall_us();
+        send('F', &at, sizeof at);
+    }
     post(s->ctx->loop, stream_success, s, (void *)cb, ud);
     return op_new();
 }

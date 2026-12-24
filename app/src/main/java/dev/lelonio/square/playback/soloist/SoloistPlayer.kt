@@ -234,7 +234,8 @@ class SoloistPlayer(
         // Still at the start of a song not heard yet: the music going out is
         // not its own, and the place held does not run on it.
         val playing = (heldPlay ?: wantPlay) && !awaitingSong()
-        heldPosition = SoloistEngine.Anchor(position, now, if (playing) 1.0 else 0.0)
+        heldPosition = if (positionMs != null) SoloistEngine.Anchor(position, now, if (playing) 1.0 else 0.0, asked = true)
+        else SoloistEngine.Anchor.heardAt(position, if (playing) 1.0 else 0.0)
         heldAt = now
         heldElapsed = android.os.SystemClock.elapsedRealtime()
     }
@@ -328,6 +329,12 @@ class SoloistPlayer(
                 invalidateState()
             },
             rate = { AudioEffects.speed.value },
+            ear = fileOutput?.let { out ->
+                object : FileVoice.Ear {
+                    override fun place(uri: String, since: Long) = out.placeIn(uri, since)
+                    override fun last() = out.lastPlace()
+                }
+            },
         ).also { made -> FileVoice.current = made }
     }
 
@@ -802,7 +809,8 @@ class SoloistPlayer(
      * [SoloistAudio.audiblePlayedMs] counts it).
      */
     private var heldSong: String? = null
-    private var heardAtAudio = 0.0
+    private var heldAnchor: SoloistEngine.Anchor? = null
+    private val heardAtAudio: Double get() = heldAnchor?.let { it.audioAtMs - it.positionMs } ?: 0.0
     private var heldSince = 0L
 
     /** Where on the music the song a dissolve leads into begins; see [dissolveHeard]. */
@@ -871,7 +879,7 @@ class SoloistPlayer(
         if (heldSong != null && next.uri == heldSong) {
             // A later word on the song held: its start where that puts it.
             next.anchor?.takeIf { it.speed != 0.0 && next.anchorUri == heldSong }?.let {
-                heardAtAudio = it.audioAtMs - it.positionMs
+                heldAnchor = it
             }
             return
         }
@@ -897,7 +905,7 @@ class SoloistPlayer(
         if (wait < HELD_MIN_MS || wait > HELD_MAX_MS) return
         heldSong = next.uri
         heldSince = android.os.SystemClock.elapsedRealtime()
-        heardAtAudio = start
+        heldAnchor = anchor
         frozen = was
         main.removeCallbacks(thaw)
         main.postDelayed(thaw, (wait / AudioEffects.speed.value.coerceAtLeast(0.1f)).toLong() + 2_000)
@@ -1345,7 +1353,9 @@ class SoloistPlayer(
             local != null -> sentUri != null
             skipping != null -> wantPlay
             inFile -> turns.want && voice?.playing != true
-            else -> state.status == "buffering" || (wantPlay && waiting)
+            // Of the song shown: while the next one loads, the last is still
+            // going, and its lyrics stood still for as long as that took.
+            else -> shown().status == "buffering" || (wantPlay && waiting)
         }
         val position = currentPosition()
         val builder = State.Builder().setAvailableCommands(COMMANDS)
@@ -1649,21 +1659,17 @@ class SoloistPlayer(
     private var pausedHeard: PausedAt? = null
 
     /**
-     * Takes Soloist back to where the music was last heard, before a play.
-     *
-     * Soloist goes on for a moment after the button: its own pause comes
-     * about a second later, and the music made meanwhile, with what the
-     * output still held, is thrown away so the pause does not hold Soloist up
-     * (see SoloistAudio.pauseNow). Played on from its own place, the song came
-     * back a second or so further on than where it had stopped. Only after a
-     * pause long enough for that to have happened: before it the output still
-     * holds the music and carries on from the very sample.
+     * Takes Soloist back to where the music was last heard, before a play,
+     * when the output no longer has what followed: emptied during the pause, it
+     * would go on from where Soloist had got to, a second or so further.
+     * Usually it has it all, and goes on from the very sample.
      */
     private fun backToHeard(): Long? {
         val paused = pausedHeard ?: return null
         pausedHeard = null
         val engine = SoloistEngine.state.value
         if (engine.trackSerial != paused.serial || engine.playing) return null
+        if (output.whole) return null
         if (android.os.SystemClock.elapsedRealtime() - paused.atMs < BACK_TO_HEARD_AFTER_MS) return null
         val soloistAt = engine.anchor?.positionMs ?: return null
         android.util.Log.i("SoloistPlayer", "back to heard: Soloist at $soloistAt ms, heard ${paused.positionMs} ms")

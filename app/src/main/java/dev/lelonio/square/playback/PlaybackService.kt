@@ -481,6 +481,7 @@ class PlaybackService : MediaLibraryService() {
         crossfade = container.crossfade
 
         player = buildPlayer(container.preferences.backend.value)
+        HeardPosition.player = { if (::player.isInitialized) player else null }
         startListeningRecorder()
         startWidgetUpdates()
         // The line being sung, under the title in the notification.
@@ -2821,6 +2822,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.cancel()
+        HeardPosition.player = null
         session?.run {
             player.release()
             release()

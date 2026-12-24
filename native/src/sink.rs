@@ -13,7 +13,7 @@ use librespot_playback::config::AudioFormat;
 use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
 use librespot_playback::{NUM_CHANNELS, SAMPLE_RATE};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::engine::JAVA_VM;
 
@@ -92,13 +92,25 @@ pub struct AndroidSink {
     pcm: Vec<u8>,
     /// The bundle this sink belongs to; see [`stale`].
     generation: u64,
+    /// The song last written, the load it was from, and how far into it the
+    /// output has been given.
+    placed: Option<(Arc<str>, u64, f64)>,
 }
+
+/// Further than this from where the packet before ended, in ms, the place is
+/// said again: a position is in whole milliseconds, and a mix's song coming
+/// back to its tempo drifts from its own count.
+const PLACE_SLACK_MS: f64 = 25.0;
+
+/// Further than this it is a seek, and what is still to be heard is not wanted.
+const SEEK_MS: f64 = 200.0;
 
 impl AndroidSink {
     pub fn new(_format: AudioFormat, generation: u64) -> Self {
         Self {
             pcm: Vec::new(),
             generation,
+            placed: None,
         }
     }
 
@@ -160,11 +172,13 @@ impl Sink for AndroidSink {
         if OUTPUT.lock().map(|guard| guard.is_none()).unwrap_or(false) {
             return Ok(());
         }
-        self.invoke("stop")
+        // Paused, the output keeps what it has not played yet.
+        self.invoke(if librespot_playback::player::pausing() { "hold" } else { "stop" })
     }
 
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
         if self.stale() {
+            self.placed = None;
             // LOCAL PATCH: dropped, but at the speed it would have played.
             //
             // Throwing the packet away and returning is what a muted output
@@ -218,6 +232,43 @@ impl Sink for AndroidSink {
             .attach_current_thread_permanently()
             .map_err(|e| SinkError::ConnectionRefused(e.to_string()))?;
 
+        let speaking = librespot_playback::player::speaking();
+        if speaking {
+            self.placed = None;
+        } else if let Some(place) = librespot_playback::player::place() {
+            let at = place.position_ms as f64;
+            let off = match &self.placed {
+                Some((uri, request, next)) if *request == place.request && *uri == place.uri => {
+                    Some((at - next).abs())
+                }
+                _ => None,
+            };
+            if off.map_or(true, |off| off > PLACE_SLACK_MS) {
+                let uri = env
+                    .new_string(&*place.uri)
+                    .map_err(|e| SinkError::OnWrite(e.to_string()))?;
+                env.call_method(
+                    &output,
+                    "place",
+                    "(Ljava/lang/String;DZ)V",
+                    &[
+                        JValue::Object(&uri),
+                        JValue::Double(at),
+                        JValue::Bool(off.is_some_and(|off| off > SEEK_MS) as u8),
+                    ],
+                )
+                .map_err(|e| SinkError::OnWrite(format!("place failed: {e}")))?;
+                // This thread stays attached, so its local references are its
+                // own to let go of.
+                let _ = env.delete_local_ref(uri);
+                self.placed = Some((place.uri, place.request, at));
+            }
+            if let Some((_, _, next)) = self.placed.as_mut() {
+                let frames = self.pcm.len() / (2 * NUM_CHANNELS as usize);
+                *next += frames as f64 * 1000.0 / SAMPLE_RATE as f64;
+            }
+        }
+
         // A direct buffer over the Rust allocation: AudioTrack can consume it as
         // is, so the PCM is never copied into the Java heap. Built fresh each
         // time because `pcm` may have reallocated since the last packet, and it
@@ -229,7 +280,7 @@ impl Sink for AndroidSink {
 
         // The DJ's voice goes to its own method, which keeps the music's
         // effects off it; see `speaking` in the vendored player.
-        let method = if librespot_playback::player::speaking() { "writeVoice" } else { "write" };
+        let method = if speaking { "writeVoice" } else { "write" };
         env.call_method(
             &output,
             method,

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -53,11 +54,16 @@ import kotlin.math.abs
 @Composable
 fun ClassicLyricsView(
     lyrics: Lyrics,
-    positionMs: State<Long>,
+    position: State<Long>,
+    isPlaying: Boolean,
     modifier: Modifier = Modifier,
     showTranslation: Boolean = false,
+    /** Where the song is heard to be at this very moment, when that is known. */
+    live: () -> Long? = { null },
     onSeek: (Long) -> Unit,
 ) {
+    val speed by dev.lelonio.square.playback.AudioEffects.speed.collectAsState()
+    val positionMs = rememberSmoothPosition(position, isPlaying, lyrics, speed, live)
     val listState = remember(lyrics) { LazyListState() }
     // Read as a derived value, so only a change of line recomposes the list.
     val activeLine by remember(lyrics, positionMs) {

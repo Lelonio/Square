@@ -53,59 +53,90 @@ object SoloistEngine {
      * The position Soloist reported, and the moment it was true. A [speed] of
      * nothing is a place held still (paused): [now] stays on it.
      */
-    data class Anchor(val positionMs: Long, val atMs: Long, val speed: Double) {
-        /**
-         * The music gone out when this was taken (later, for a song still
-         * behind the one heard); not part of what makes two the same.
-         *
-         * Soloist's moment is read on this phone's clock, as its own is, but
-         * kept to the last few seconds: a moment ahead of the clock (a clock
-         * set meanwhile) or older than what the history holds read the music
-         * at the wrong place, and the time jumped by as much.
-         */
+    data class Anchor(
+        val positionMs: Long,
+        val atMs: Long,
+        val speed: Double,
+        /** Said by Soloist, and not worked out here. */
+        val word: Boolean = false,
+        /** A place asked for: it is where the next music starts, and waited at until that is heard. */
+        val asked: Boolean = false,
+    ) {
+        /** Soloist's moment on this phone's clock, which it is read from: never one to come, nor older than is remembered. */
+        private val moment = atMs.coerceIn(System.currentTimeMillis() - ANCHOR_PAST_MS, System.currentTimeMillis())
+
+        /** What [audioAtMs] was found to be, and by which reckoning of where the song began. */
         @Volatile
-        var audioAtMs: Double = SoloistAudio.playedAt(
-            atMs.coerceIn(System.currentTimeMillis() - ANCHOR_PAST_MS, System.currentTimeMillis()),
-        )
+        private var settled: Pair<Double, Int>? = null
+
+        init {
+            if (word) SoloistAudio.stamps.word(positionMs, moment.toDouble())
+        }
 
         /**
-         * Where the song is now: as far on from [positionMs] as the music that
-         * has gone out since. Not the clock times a speed: the tempo the
-         * listener sets is done on the way out of Soloist, and the music moves
-         * at what the stretcher makes of it, which is close to the slider and
-         * not quite it. Reckoned by the clock, the lyrics drifted from the
-         * song between two reports of Soloist's, more the longer it played.
-         * Paused (or waiting for data) the music stops, and so does this.
+         * The piece of music the position is of, by [SoloistAudio.playedMs];
+         * not part of what makes two the same. Soloist's word is here before
+         * the music it is about, so it is reckoned until that has come and
+         * then known; see SoloistAudio.placed.
+         */
+        var audioAtMs: Double
+            get() {
+                val moves = SoloistAudio.stamps.moves
+                settled?.let { (at, by) ->
+                    if (!word || by == moves || System.currentTimeMillis() - atMs > ANCHOR_PAST_MS) return at
+                }
+                if (asked) {
+                    val at = SoloistAudio.stamps.begunSince(moment.toDouble()) ?: return SoloistAudio.playedMs()
+                    settled = at to moves
+                    return at
+                }
+                val (at, known) = if (word) SoloistAudio.placed(positionMs, moment) else SoloistAudio.musicAt(moment)
+                if (known) {
+                    settled = at to moves
+                    if (word) Log.i(TAG, "at $positionMs ms by Soloist, on the music at ${SoloistAudio.musicAt(moment).first.toLong()}; taken as ${at.toLong()}")
+                }
+                return at
+            }
+            set(value) { settled = value to Int.MAX_VALUE }
+
+        /**
+         * Where the song is now, as heard: as far from [positionMs] as the
+         * music heard is from the piece it is of. Not the clock times a speed:
+         * the tempo the listener sets is done on the way out of Soloist, and
+         * the music moves at what the stretcher makes of it.
+         *
+         * Soloist's place is of music it has handed on, not heard yet: the song
+         * is behind it by all that is on the way. But never back of where this
+         * part of it began (its start, or where a seek took it), which is where
+         * it waits while the music before is still going out. Paused, what is
+         * on the way stays there, and so does the song.
          */
         fun now(): Long {
-            if (speed == 0.0) return positionMs
-            val gone = SoloistAudio.audiblePlayedMs() - audioAtMs
-            return positionMs + gone.coerceAtLeast(0.0).toLong()
+            val at = audioAtMs
+            if (asked && settled == null) return positionMs
+            var gone = maxOf(SoloistAudio.audiblePlayedMs(), SoloistAudio.partStart(at)) - at
+            if (speed == 0.0) gone = gone.coerceAtMost(0.0)
+            return (positionMs + gone).toLong().coerceAtLeast(0)
         }
 
         /** Held where the music is now: a pause, the music clock kept to go on from. */
-        internal fun held(): Anchor =
-            if (speed == 0.0) this
-            else Anchor(now(), System.currentTimeMillis(), 0.0).also { it.audioAtMs = SoloistAudio.audiblePlayedMs() }
+        internal fun held(): Anchor = if (speed == 0.0) this else heardAt(now(), 0.0)
 
-        /**
-         * Let go on from where it was held, on the music gone out since it was:
-         * whatever the track took in while paused is heard first after it, and
-         * counted.
-         */
+        /** Let go on from where it was held, on the music heard since. */
         internal fun running(): Anchor =
             if (speed != 0.0) this
+            else if (asked) Anchor(positionMs, atMs, 1.0, asked = true)
             else Anchor(positionMs, System.currentTimeMillis(), 1.0).also { it.audioAtMs = audioAtMs }
+
+        companion object {
+            /** The song at [positionMs] in the music heard now. */
+            internal fun heardAt(positionMs: Long, speed: Double) =
+                Anchor(positionMs, System.currentTimeMillis(), speed).also { it.audioAtMs = SoloistAudio.audiblePlayedMs() }
+        }
     }
 
     /** How far back a moment of Soloist's is read on the music; see [Anchor.audioAtMs]. */
     private const val ANCHOR_PAST_MS = 8_000L
-
-    /**
-     * Below this, a new song's place as Soloist first gives it is its start:
-     * Soloist counts the old song's dissolve played meanwhile as the new one's.
-     */
-    private const val SONG_START_MS = 2_000L
 
     /** How long after its start a dissolve's 'N' may still say where a song began. */
     private const val DISSOLVE_WINDOW_MS = 15_000L
@@ -185,111 +216,52 @@ object SoloistEngine {
 
     private val songLock = Any()
 
-    /** Where the music of the song playing began, by [SoloistAudio.playedMs], once known. */
-    private var songMark: Double? = null
-    private var songMarkAt = 0L
-    private var songMarkDissolved = false
+    /** When the first sound of the song playing was heard of, once it was (wall clock); and whether by a dissolve's 'N'. */
+    private var songBeganAt = 0L
+    private var songBeganDissolved = false
 
-    /** Whether the song playing has been placed for good: no later sound is its beginning. */
+    /** Whether the song playing has begun for good: no later sound is its beginning. */
     private var songSettled = true
-
-    /** Until when Soloist's word on the song is put on [songMark]; see [fit]. */
-    private var songFitUntil = 0L
 
     /** When the song playing was named (wall clock). */
     private var songSince = 0L
 
-    /**
-     * Where the song playing was started from, when that is known: the place
-     * a play sent it to, or its beginning when the one before it ran into it
-     * here. Null for a song whose start Square did not see (taken over from
-     * another device), whose place only Soloist can say.
-     */
-    private var songStartMs: Long? = null
-
-    /** The place the last play sent its song to, until that song is named. */
-    @Volatile
-    private var playStart: Pair<String, Long>? = null
-
-    /** A new song named: where it begins is looked for from its next sound. */
-    private fun songChanged(now: Long, uri: String?) = synchronized(songLock) {
-        val sent = playStart
-        val before = _state.value
-        songStartMs = when {
-            sent != null && sent.first == uri -> sent.second
-            // Run into from the song before, heard here: from its beginning.
-            sent == null && before.heard && before.playing -> 0L
-            else -> null
-        }
-        if (sent?.first == uri) playStart = null
-        songMark = null
-        songMarkAt = 0L
-        songMarkDissolved = false
+    /** A new song named: it begins with its next sound. */
+    private fun songChanged(now: Long) = synchronized(songLock) {
+        songBeganAt = 0L
+        songBeganDissolved = false
         songSettled = false
-        songFitUntil = 0L
         songSince = now
     }
 
-    /** The song placed for good, by a seek or a pause: its next sound after a gap is no beginning. */
-    private fun songPlaced() = synchronized(songLock) {
-        songSettled = true
-        songFitUntil = 0L
-    }
+    /** The song begun for good, by a pause: its next sound after a gap is no beginning. */
+    private fun songPlaced() = synchronized(songLock) { songSettled = true }
 
     /**
-     * [anchor], a place in a song still being placed, put on the music where
-     * the song began: Soloist reckons its place from when it started the song,
-     * and the old song's tail, a dissolve, or the music thrown away while it
-     * loaded all went out after that, and were counted as the new song's.
+     * Soloist's music began after a gap ([dissolved]: libpulse's 'N', the
+     * first of a song a dissolve led into). Called by [SoloistAudio] as it
+     * happens. The first such sound of a song just named is its beginning; a
+     * dissolve's 'N' corrects a sound that was still the old song's tail.
+     * Where in the song that is, is [SoloistAudio.stamps]' business.
      */
-    private fun fit(anchor: Anchor?): Anchor? {
-        anchor ?: return null
-        val (mark, start) = synchronized(songLock) {
-            (songMark.takeIf { System.currentTimeMillis() < songFitUntil } ?: return anchor) to songStartMs
-        }
-        if (anchor.speed == 0.0) return anchor
-        anchor.audioAtMs = when {
-            // Started from a place Square knows: the song is that place plus
-            // the music heard since its first sound, whatever Soloist's clock
-            // says. A song slow to start (a stream still loading) had Soloist
-            // count the wait as music, and the lyrics ran that far ahead of
-            // the singing for the whole song.
-            start != null && anchor.positionMs >= start -> mark + (anchor.positionMs - start)
-            anchor.positionMs < SONG_START_MS -> mark + anchor.positionMs
-            else -> maxOf(anchor.audioAtMs, mark)
-        }
-        return anchor
-    }
-
-    /**
-     * Soloist's music began after a gap, at [playedMs] of the music clock
-     * ([dissolved]: libpulse's 'N', the first of a song a dissolve led into).
-     * Called by [SoloistAudio] as it happens. The first such sound of a song
-     * just named is where it begins; a dissolve's 'N' corrects a sound that
-     * was still the old song's tail.
-     */
-    internal fun audioBegan(playedMs: Double, dissolved: Boolean) {
+    internal fun audioBegan(dissolved: Boolean) {
         val now = System.currentTimeMillis()
-        val placed = synchronized(songLock) {
+        val begins = synchronized(songLock) {
             val take = when {
                 songSettled -> false
-                songMark == null -> now - songSince < SONG_WINDOW_MS || !_state.value.heard
-                else -> dissolved && !songMarkDissolved && now - songMarkAt < DISSOLVE_WINDOW_MS
+                songBeganAt == 0L -> now - songSince < SONG_WINDOW_MS || !_state.value.heard
+                else -> dissolved && !songBeganDissolved && now - songBeganAt < DISSOLVE_WINDOW_MS
             }
             if (take) {
-                songMark = playedMs
-                songMarkAt = now
-                songMarkDissolved = dissolved
-                songFitUntil = now + DISSOLVE_WINDOW_MS
+                songBeganAt = now
+                songBeganDissolved = dissolved
                 if (dissolved) songSettled = true
             }
             take
         }
         _state.update {
-            if (!placed) return@update it.copy(beganAt = now)
-            // The song's own anchor, or the one it was given as it was named.
-            fit(it.anchor?.takeIf { _ -> it.anchorUri == null || it.anchorUri == it.uri })
-            it.copy(heard = true, beganAt = now, beganSerial = it.beganSerial + 1)
+            if (!begins) it.copy(beganAt = now)
+            else it.copy(heard = true, beganAt = now, beganSerial = it.beganSerial + 1)
         }
     }
 
@@ -938,7 +910,7 @@ object SoloistEngine {
             // position on screen is worked out from.
             "position_sync" -> {
                 anchor(event.optJSONObject("position"))?.let { told ->
-                    _state.update { it.copy(anchor = held(fit(told), it.status), anchorUri = it.uri) }
+                    _state.update { it.copy(anchor = held(told, it.status), anchorUri = it.uri) }
                 }
             }
             "playback_state", "state", "get_state" -> {
@@ -954,7 +926,7 @@ object SoloistEngine {
                 // clock is right, and this one only ever set the lyrics off.
                 val changed = uri != _state.value.uri
                 val now = System.currentTimeMillis()
-                if (changed) songChanged(now, uri)
+                if (changed) songChanged(now)
                 if (uri != null && uri in ownList) ownPlayed.add(uri)
                 val told = anchor(event.optJSONObject("position"))
                 val options = event.optJSONObject("options")
@@ -965,7 +937,7 @@ object SoloistEngine {
                     // yet, and the old song's, kept, ran on into the new one.
                     val trusted = told != null && (changed || it.anchor == null || it.anchorUri != uri)
                     val anchor = when {
-                        trusted -> fit(told)
+                        trusted -> told
                         changed -> null
                         else -> it.anchor
                     }
@@ -994,7 +966,7 @@ object SoloistEngine {
                 val uri = item?.optString("uri")?.takeIf(String::isNotEmpty)
                 val changed = uri != _state.value.uri
                 val now = System.currentTimeMillis()
-                if (changed) songChanged(now, uri)
+                if (changed) songChanged(now)
                 _state.update {
                     it.copy(
                         uri = uri,
@@ -1005,8 +977,7 @@ object SoloistEngine {
                         // it. Kept, the new song began where the old one was,
                         // and Soloist's first word on it, which comes next and
                         // looked like the same song's, was not taken. It
-                        // starts from its beginning, as its first sound puts it
-                        // (see fit), until Soloist's word on it, which is
+                        // starts from its beginning, until Soloist's word on it, which is
                         // taken whatever it says. The same song again
                         // (repeated, or played anew) keeps its place until
                         // Soloist says where it starts.
@@ -1196,7 +1167,7 @@ object SoloistEngine {
 
     private fun anchor(position: JSONObject?): Anchor? = position?.let {
         if (!it.has("position_ms")) return null
-        Anchor(it.optLong("position_ms"), it.optLong("timestamp_ms", System.currentTimeMillis()), it.optDouble("speed", 1.0))
+        Anchor(it.optLong("position_ms"), it.optLong("timestamp_ms", System.currentTimeMillis()), it.optDouble("speed", 1.0), word = true)
     }
 
     private fun command(name: String, vararg fields: Pair<String, Any>) {
@@ -1726,7 +1697,7 @@ object SoloistEngine {
      */
     fun expectPosition(positionMs: Long) {
         _state.update {
-            if (it.playing) it else it.copy(anchor = Anchor(positionMs, System.currentTimeMillis(), 0.0), anchorUri = it.uri)
+            if (it.playing) it else it.copy(anchor = Anchor(positionMs, System.currentTimeMillis(), 0.0, asked = true), anchorUri = it.uri)
         }
     }
 
@@ -1763,7 +1734,6 @@ object SoloistEngine {
         if (uris.isEmpty()) return false
         val at = index.coerceIn(uris.indices)
         Log.i(TAG, "play on $device: ${uris.size} songs at ${uris[at]}, $positionMs ms")
-        if (device == deviceId) playStart = uris[at] to positionMs
         val shuffled = ::app.isInitialized && shuffleWanted(app)
         if (source == null) {
             // A list of Square's own: refused under a name of Square's by
@@ -1997,7 +1967,6 @@ object SoloistEngine {
         // Whatever this plays, the list queued for the last one is not it.
         ownList = emptyList()
         Log.i(TAG, "play $trackUri of ${context.optString("uri")} at $positionMs ms${if (shuffleWanted(app)) ", shuffled" else ""}${if (paused) ", paused" else ""}")
-        playStart = trackUri.takeIf { it.isNotEmpty() }?.let { it to positionMs }
         // The DJ has an order of its own.
         val shuffled = feature != "dj" && shuffleWanted(app)
         shuffleSetAt = android.os.SystemClock.elapsedRealtime()

@@ -66,63 +66,35 @@ object SoloistAudio {
      */
     val sounding = kotlinx.coroutines.flow.MutableStateFlow(0)
 
-    /** Microseconds of Soloist's music written to the output, ever: a clock that runs as the music does. */
-    private val playedUs = java.util.concurrent.atomic.AtomicLong(0)
+    /**
+     * How much music has gone to the output, in milliseconds of the song: it
+     * moves at the tempo the output plays it at (whatever the listener set, as
+     * the stretcher makes it) and stops when the music does.
+     */
+    fun playedMs(): Double = output.musicMs()
+
+    /** How much of it has come out of the speaker; see AudioOutput.heardMs. */
+    fun audiblePlayedMs(): Double = output.heardMs()
+
+    /** Which moment of Soloist's is which piece of music, and where its song began in it. */
+    internal val stamps = dev.lelonio.square.playback.core.Stamps()
 
     /**
-     * How much music has gone out, in milliseconds of the song: it moves at
-     * the tempo the output plays it at (whatever the listener set, as the
-     * stretcher makes it) and stops when the music does.
+     * The piece of music ([playedMs]) Soloist's word is of, the song at
+     * [positionMs] at [wallMs], and whether that is known yet: a word is often
+     * here before the music it is about, which is up to a third of a second in
+     * the FIFO. Until then it is reckoned.
      */
-    fun playedMs(): Double = playedUs.get() / 1000.0
+    fun placed(positionMs: Long, wallMs: Long): Pair<Double, Boolean> =
+        stamps.place(positionMs, wallMs.toDouble(), playedMs(), speed())
 
-    /** How much music had gone out at a few moments of the last seconds, oldest first. */
-    private val historyAt = LongArray(HISTORY)
-    private val historyPlayed = DoubleArray(HISTORY)
-    private var historyNext = 0
-    private var historyCount = 0
+    /** The same of a moment nobody said anything about. */
+    fun musicAt(wallMs: Long): Pair<Double, Boolean> = stamps.musicAt(wallMs.toDouble(), playedMs(), speed())
 
-    private fun noteHistory() {
-        val now = System.currentTimeMillis()
-        synchronized(historyAt) {
-            val last = (historyNext - 1 + HISTORY) % HISTORY
-            if (historyCount > 0 && now - historyAt[last] < 40) return
-            historyAt[historyNext] = now
-            historyPlayed[historyNext] = playedMs()
-            historyNext = (historyNext + 1) % HISTORY
-            if (historyCount < HISTORY) historyCount++
-        }
-    }
+    private fun speed() = dev.lelonio.square.playback.AudioEffects.speed.value.toDouble()
 
-    /**
-     * How much music had gone out at [wallMs] (System.currentTimeMillis): what
-     * Soloist's word on the position, taken at that moment, is to be reckoned
-     * from. Reckoned from when the word arrived instead, a song whose state
-     * came late (a slow load) ran behind its music for as long as it was late.
-     */
-    fun playedAt(wallMs: Long): Double {
-        synchronized(historyAt) {
-            if (historyCount == 0) return playedMs()
-            var best = -1
-            for (k in 0 until historyCount) {
-                val i = (historyNext - 1 - k + HISTORY * 2) % HISTORY
-                if (historyAt[i] <= wallMs) {
-                    best = i
-                    break
-                }
-            }
-            if (best < 0) return historyPlayed[(historyNext - historyCount + HISTORY) % HISTORY]
-            // From the moment just before, on as far as the music went in the
-            // little time between, when there is a moment after it.
-            val after = (best + 1) % HISTORY
-            if (after != historyNext && historyAt[after] > historyAt[best]) {
-                val share = (wallMs - historyAt[best]).toDouble() / (historyAt[after] - historyAt[best])
-                return historyPlayed[best] + (historyPlayed[after] - historyPlayed[best]) * share.coerceIn(0.0, 1.0)
-            }
-            val since = System.currentTimeMillis() - historyAt[best]
-            return if (wallMs >= historyAt[best] && since < 100) playedMs() else historyPlayed[best]
-        }
-    }
+    /** Where on the music the song, or the run of it, that is at [atMusic] began; see Stamps.partStart. */
+    fun partStart(atMusic: Double): Double = stamps.partStart(atMusic)
 
     /**
      * How much music Soloist has handed libpulse that is not heard yet, as
@@ -161,13 +133,11 @@ object SoloistAudio {
     @Volatile
     private var awaitingSound = true
 
-    /** How much music has been heard at the speaker, accounting for AudioTrack's queue. */
-    fun audiblePlayedMs(): Double = (playedMs() - output.bufferedMediaLatencyMs()).coerceAtLeast(0.0)
-
     /** Soloist's output, for the player to start and stop with the music. */
     val output = dev.lelonio.square.playback.AudioOutput()
 
     /** Whether the output is stopped: by Soloist's pause, or by a button ahead of it. */
+    @Volatile
     private var stopped = true
 
     /**
@@ -186,18 +156,6 @@ object SoloistAudio {
     private val stopper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
 
     /**
-     * Stops the sound now, ahead of Soloist's own pause, which comes a moment
-     * later with a second or so of music still on its way.
-     *
-     * Held at once (the track paused where it is, nothing faded or thrown
-     * away), so the button is answered on the spot and a play straight after
-     * carries on from the very same sample. A moment later, if it is still a
-     * pause, the output is stopped for good: its buffer emptied, so the music
-     * still on its way from libpulse has room and Soloist's own cork is not
-     * held up behind a full track. Stopped at once instead, as before, the
-     * fade took a fifth of a second and a play pressed meanwhile waited for it.
-     */
-    /**
      * Soloist let go of for another player (a download on librespot): the
      * music it still sends until its own pause, a few seconds later, is
      * dropped until the next flush. Written to the stopped output, it waited
@@ -209,7 +167,7 @@ object SoloistAudio {
 
     fun letGoNow() {
         letGo = true
-        pauseNow()
+        pauseNow(keeping = false)
     }
 
     /**
@@ -224,23 +182,33 @@ object SoloistAudio {
         if (hushed == on) return
         if (on) {
             hushed = true
-            pauseNow()
+            pauseNow(keeping = false)
         } else {
             hushed = false
             awaitingSound = true
+            stamps.broken()
             // Shut by the fade a file came in over; see SoloistPlayer.overlap.
             if (output.isDiscarding()) output.finishTrackChange()
             if (SoloistEngine.state.value.playing) resumeNow()
         }
     }
 
-    fun pauseNow() {
+    /**
+     * Stops the sound now, ahead of Soloist's own pause, which comes a second
+     * or so later: the track is stopped where it is and nothing thrown away.
+     * What Soloist goes on sending until then is kept behind it, and a play
+     * carries on from the very sample, however long after.
+     *
+     * Not [keeping], for a song let go of, the output is emptied a moment later.
+     */
+    fun pauseNow(keeping: Boolean = true) {
         val generation = synchronized(gate) {
-            if (stopped) return
+            if (stopped && keeping) return
             stopped = true
             ++pauseGeneration
         }
         output.setPlaybackActive(false)
+        if (keeping) return
         stopper.schedule({
             synchronized(gate) {
                 if (!stopped || pauseGeneration != generation) return@schedule
@@ -319,7 +287,8 @@ object SoloistAudio {
         if (!gapOpen) return
         if (!awaitingNew) {
             gapOpen = false
-            SoloistEngine.audioBegan(before, dissolved = false)
+            stamps.sound(before)
+            SoloistEngine.audioBegan(dissolved = false)
             return
         }
         if (firstAfterGap < 0) {
@@ -332,7 +301,8 @@ object SoloistAudio {
         if (before - firstAfterGap > dissolveLimitMs) {
             gapOpen = false
             awaitingNew = false
-            SoloistEngine.audioBegan(firstAfterGap, dissolved = false)
+            stamps.sound(firstAfterGap)
+            SoloistEngine.audioBegan(dissolved = false)
         }
     }
 
@@ -353,7 +323,10 @@ object SoloistAudio {
         val output = this.output
         reader = thread(name = "soloist-audio") {
             try {
-                DataInputStream(BufferedInputStream(FileInputStream(fifo), 1 shl 16)).use { input ->
+                // A piece at a time. Read in gulps, the FIFO filled in gulps
+                // too, a fifth of a second each, and Soloist, who takes what
+                // is in it for played, was as far off in its word on the song.
+                DataInputStream(BufferedInputStream(FileInputStream(fifo), 1 shl 12)).use { input ->
                     pump(input, output)
                 }
             } catch (_: EOFException) {
@@ -369,9 +342,7 @@ object SoloistAudio {
         }
     }
 
-    private const val HISTORY = 256
-
-    /** How long a pause holds the track before it is stopped for good; see [pauseNow]. */
+    /** How long a song let go of is held before its output is emptied; see [pauseNow]. */
     private const val FLUSH_AFTER_PAUSE_MS = 350L
 
     /** Past the dissolve's own length, how long the old song's tail may still be heard. */
@@ -420,6 +391,8 @@ object SoloistAudio {
                     Log.i(TAG, "stream: $rate Hz, $channels ch, ${if (float) "float" else "16-bit"}")
                     // A new stream: a new context, with the song left behind
                     // dissolving into it only when Square said this was a skip.
+                    val at = if (length >= 20) b.long / 1000.0 else System.currentTimeMillis().toDouble()
+                    stamps.gap(at, playedMs())
                     openGap(float && SoloistEngine.skipFlagUp())
                 }
                 'A' -> {
@@ -446,7 +419,7 @@ object SoloistAudio {
                     // listener uploaded is a song, with the karaoke and the
                     // rest to go through (see ImportedFiles).
                     val narrated = speaking && SoloistEngine.state.value.uri?.startsWith("spotify:episode:") != true
-                    val beforeTaken = output.takenMs()
+                    val beforeTaken = output.musicMs()
                     when {
                         // The DJ's voice as it was recorded: no tempo, pitch or
                         // room on it, as on the Spotify engine.
@@ -454,7 +427,6 @@ object SoloistAudio {
                             val shorts = if (float) toShorts(direct, length) else direct
                             val bytes = if (float) length / 2 else length
                             output.writeVoice(shorts, bytes, rate, channels)
-                            playedUs.addAndGet(bytes * 1_000_000L / (rate.toLong() * channels * 2))
                         }
                         float -> output.writeFloat(direct, length, rate, channels)
                         else -> output.write(direct, length, rate, channels)
@@ -462,7 +434,8 @@ object SoloistAudio {
                     // When AudioOutput's PCM gate is closed (e.g. during a
                     // short skip fade), discarded packets must never advance
                     // the playback clock or mark a replacement track as heard.
-                    val accepted = narrated || output.takenMs() > beforeTaken
+                    val accepted = narrated || output.musicMs() > beforeTaken
+                    if (!accepted) stamps.broken()
                     if (accepted) {
                         if (awaitingSound) {
                             awaitingSound = false
@@ -470,9 +443,11 @@ object SoloistAudio {
                         }
                         audioBytes += length
                         val perSecond = rate * channels * (if (float) 4L else 2L)
-                        if (!narrated) playedUs.addAndGet(length * 1_000_000L / perSecond)
-                        noteHistory()
                         soundAfterGap(now)
+                        // Paused, nothing holds the music back but this: read
+                        // as fast as it comes, libpulse's whole ring would be
+                        // here by the time Soloist pauses.
+                        if (stopped) Thread.sleep(length * 1000L / perSecond)
                         if (audioBytes / (perSecond * 10) != (audioBytes - length) / (perSecond * 10)) {
                             Log.i(TAG, "${audioBytes / perSecond} s of audio played")
                         }
@@ -491,6 +466,7 @@ object SoloistAudio {
                 // Only a cork while Soloist is not playing, or not just after a
                 // change of song, stops the output.
                 'P' -> {
+                    stamps.still(System.currentTimeMillis().toDouble(), playedMs())
                     val now = android.os.SystemClock.elapsedRealtime()
                     val changing = now - flushedAt < CHANGE_CORK_MS
                     // A pause asked for here is one, whenever it comes: told
@@ -509,23 +485,35 @@ object SoloistAudio {
                     awaitingSound = true
                 }
                 'F' -> {
-                    Log.i(TAG, "flush")
+                    val told = ByteArray(length).also { input.readFully(it) }
+                    val at = if (length >= 8) ByteBuffer.wrap(told).order(ByteOrder.LITTLE_ENDIAN).long / 1000.0
+                    else System.currentTimeMillis().toDouble()
+                    Log.i(TAG, "flush, ${(System.currentTimeMillis() - at).toLong()} ms ago")
                     // Whatever comes after a flush is the music asked for next.
                     if (letGo) Log.i(TAG, "music taken again after being let go of")
                     letGo = false
                     // What was ahead is gone, and the points in it with it;
                     // and nothing is ahead any more until libpulse says so.
                     synchronized(speechAt) { speechAt.clear() }
+                    // Moved in the song, or to another, while paused: what the
+                    // pause kept is not what plays next.
+                    if (synchronized(gate) { stopped }) output.flushForSeek()
+                    stamps.gap(at, playedMs())
                     aheadMs = 0
                     flushedAt = android.os.SystemClock.elapsedRealtime()
                     // libpulse keeps what was ahead to dissolve into what comes
                     // next when it has a dissolve to make and was playing.
                     openGap(float && !synchronized(gate) { stopped } && SoloistEngine.dissolveMs() > 0)
                 }
+                'T' -> {
+                    val told = ByteArray(length).also { input.readFully(it) }
+                    if (length >= 8) stamps.stamp(ByteBuffer.wrap(told).order(ByteOrder.LITTLE_ENDIAN).long / 1000.0, playedMs())
+                }
                 'N' -> {
                     gapOpen = false
                     awaitingNew = false
-                    SoloistEngine.audioBegan(playedMs(), dissolved = true)
+                    stamps.sound(playedMs(), surely = true)
+                    SoloistEngine.audioBegan(dissolved = true)
                     newSongHeard.value++
                 }
                 'L' -> {

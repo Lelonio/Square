@@ -20,6 +20,7 @@ class FileVoice(
     /** How fast the song goes: its place between two words of the engine's. */
     private val rate: () -> Float = { 1f },
     private val engine: Engine = Native,
+    private val ear: Ear? = null,
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val line: Executor =
         Executors.newSingleThreadExecutor { Thread(it, "file-voice").apply { isDaemon = true } },
@@ -31,6 +32,12 @@ class FileVoice(
         fun pause()
         fun stop()
         fun seek(positionMs: Long)
+    }
+
+    /** What has been heard of it; see AudioOutput.placeIn. */
+    interface Ear {
+        fun place(uri: String, since: Long): Long?
+        fun last(): Long
     }
 
     object Native : Engine {
@@ -55,17 +62,21 @@ class FileVoice(
      * Whether anything of it is to be heard. Its output is kept open by this
      * and not by [playing]: closed at the word that the song had ended, which
      * comes a crossfade early, it cut the song there and there was nothing
-     * left to dissolve out of.
+     * left to dissolve out of. A pause shuts it as it is asked for, not when
+     * the engine gets to it.
      */
-    val sounding: Boolean get() = playing || ending
+    val sounding: Boolean get() = wanted && (playing || ending)
 
     /** Whether it was last told to play, and where Soloist has the song from. */
     private var wanted = false
     private var contextUri: String? = null
 
-    /** Where the song is, true at [positionAt]. */
+    /** Where the song is, true at [positionAt]: until any of it is heard, and [ear] says. */
     private var positionMs = 0L
     private var positionAt = 0L
+
+    /** The last place said before the song was loaded, or moved in: what is heard of it from before is not its place now. */
+    private var since = 0L
 
     /** Counts the loads, so that a failure of one long gone is not this one's. */
     private var loads = 0
@@ -76,6 +87,7 @@ class FileVoice(
         wanted = play
         playing = false
         ending = false
+        since = ear?.last() ?: 0
         place(positionMs)
         val load = ++loads
         send("load", { if (load == loads) failed(uri) }) { engine.load(uri, play, positionMs, contextUri.orEmpty()) }
@@ -89,16 +101,19 @@ class FileVoice(
         playing = true
         ending = false
         loads++
+        since = 0
         place(positionMs)
     }
 
     fun play() {
         wanted = true
+        changed()
         send("play") { engine.play() }
     }
 
     fun pause() {
         wanted = false
+        changed()
         send("pause") { engine.pause() }
     }
 
@@ -116,6 +131,7 @@ class FileVoice(
     }
 
     fun seek(positionMs: Long) {
+        since = ear?.last() ?: 0
         place(positionMs)
         send("seek") { engine.seek(positionMs) }
     }
@@ -129,8 +145,17 @@ class FileVoice(
         load(uri, wanted, position(), contextUri)
     }
 
-    /** Where the song is now. */
-    fun position(): Long =
+    /**
+     * Where the song is now, as heard. The engine's own word is of what it has
+     * decoded, half a second or more before the ear.
+     */
+    fun position(): Long {
+        val ear = ear ?: return reckoned()
+        val uri = uri ?: return positionMs
+        return ear.place(uri, since) ?: positionMs
+    }
+
+    private fun reckoned(): Long =
         if (playing) positionMs + ((now() - positionAt).coerceAtLeast(0) * rate()).toLong() else positionMs
 
     /** The engine's word, from its own thread. */
@@ -152,7 +177,7 @@ class FileVoice(
                 place(position())
                 playing = false
             }
-            "position", "seeked", "position_correction" -> place(positionMs)
+            "position", "seeked", "position_correction" -> if (ear == null) place(positionMs)
             "end_of_track" -> {
                 ending = playing
                 playing = false

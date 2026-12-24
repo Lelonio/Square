@@ -62,6 +62,13 @@ class SquareApplication : Application(), ImageLoaderFactory {
                             getSharedPreferences("soloist", MODE_PRIVATE).edit()
                                 .putBoolean("one_queue", intent.getBooleanExtra("onequeue", true)).apply()
                         }
+                        // A place in the song, in ms; under nothing, from its end.
+                        if (intent.hasExtra("seek")) {
+                            dev.lelonio.square.playback.HeardPosition.player?.invoke()?.let {
+                                val to = intent.getIntExtra("seek", 0).toLong()
+                                it.seekTo(if (to < 0) (it.duration + to).coerceAtLeast(0) else to)
+                            }
+                        }
                         // Something of Spotify's read as it is, into the log.
                         intent.getStringExtra("read")?.let { asked ->
                             kotlin.concurrent.thread {

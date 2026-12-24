@@ -387,7 +387,8 @@ fun rememberPositionMs(player: Player?, isPlaying: Boolean): State<Long> {
             position.longValue = 0
             return@LaunchedEffect
         }
-        position.longValue = player.currentPosition.coerceAtLeast(0)
+        val read = { (dev.lelonio.square.playback.HeardPosition.now() ?: player.currentPosition).coerceAtLeast(0) }
+        position.longValue = read()
         if (!isPlaying) return@LaunchedEffect
 
         while (true) {
@@ -395,7 +396,7 @@ fun rememberPositionMs(player: Player?, isPlaying: Boolean): State<Long> {
             // Nothing advances while buffering; the listener above reads the
             // position as that begins and ends.
             if (player.playbackState != Player.STATE_BUFFERING) {
-                position.longValue = player.currentPosition.coerceAtLeast(0)
+                position.longValue = read()
             }
         }
     }

@@ -108,4 +108,39 @@ class FileVoiceTest {
         voice.onEngine("end_of_track", "a", 0)
         assertEquals(listOf<Turns.Event>(Turns.Event.FileEnded("a")), said)
     }
+
+    /** With an output to ask, its place is what is heard, and a seek is held until its music is. */
+    @Test fun itsPlaceIsWhatIsHeard() {
+        var last = 3L
+        var heard: Pair<Long, Long>? = null
+        val voice = FileVoice(
+            post = { it() }, heard = {}, changed = {},
+            engine = object : FileVoice.Engine {
+                override fun load(uri: String, play: Boolean, positionMs: Long, contextUri: String) = Unit
+                override fun play() = Unit
+                override fun pause() = Unit
+                override fun stop() = Unit
+                override fun seek(positionMs: Long) = Unit
+            },
+            ear = object : FileVoice.Ear {
+                override fun place(uri: String, since: Long) = heard?.takeIf { it.first > since }?.second
+                override fun last() = last
+            },
+            now = { clock },
+            line = { it.run() },
+        )
+        voice.load("a", true, 0, null)
+        voice.onEngine("playing", "a", 0)
+        clock += 400
+        assertEquals(0, voice.position())
+        last = 4
+        heard = 4L to 120L
+        assertEquals(120, voice.position())
+        voice.onEngine("position", "a", 900)
+        assertEquals(120, voice.position())
+        voice.seek(60_000)
+        assertEquals(60_000, voice.position())
+        heard = 5L to 60_010L
+        assertEquals(60_010, voice.position())
+    }
 }

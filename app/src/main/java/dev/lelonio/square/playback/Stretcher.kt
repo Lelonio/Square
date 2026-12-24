@@ -63,6 +63,9 @@ class Stretcher private constructor(
         return output
     }
 
+    /** How much of what was put in is not out yet, in frames of it. */
+    fun latencyFrames(): Double = if (handle == 0L) 0.0 else nativeLatency(handle)
+
     fun release() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -101,6 +104,9 @@ class Stretcher private constructor(
 
         @JvmStatic
         private external fun nativeDestroy(handle: Long)
+
+        @JvmStatic
+        private external fun nativeLatency(handle: Long): Double
 
         @JvmStatic
         private external fun nativeProcess(
