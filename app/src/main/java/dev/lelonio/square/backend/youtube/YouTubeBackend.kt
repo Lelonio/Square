@@ -1038,6 +1038,15 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         const val PLAYLIST_PREFIX = "ytmusic:playlist:"
         const val ARTIST_PREFIX = "ytmusic:artist:"
         const val ALBUM_PREFIX = "ytmusic:album:"
+        /** What the id of a record's list of songs starts with. */
+        private const val ALBUM_LIST = "OLAK5uy_"
+
+        /**
+         * Whether [uri] is a record: by its own page, as a song names it, or by
+         * the list of its songs, as the search and the shelves hand it out.
+         */
+        fun isAlbum(uri: String): Boolean =
+            uri.startsWith(ALBUM_PREFIX) || uri.startsWith(PLAYLIST_PREFIX + ALBUM_LIST)
         /** A video played as one, picture and all, whatever the video button says. */
         const val VIDEO_PREFIX = "ytmusic:video:"
         /** A list of videos, opened from an artist's video shelf. */

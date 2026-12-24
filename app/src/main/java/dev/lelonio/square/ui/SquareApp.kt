@@ -239,7 +239,8 @@ private fun toast(context: android.content.Context, text: Int) {
 /** What the page at [uri] is, in a word. */
 @androidx.annotation.StringRes
 private fun pageKind(uri: String): Int = when {
-    uri.startsWith("spotify:album:") || uri.startsWith("ytmusic:album:") -> R.string.album
+    uri.startsWith("spotify:album:") ||
+        dev.lelonio.square.backend.youtube.YouTubeBackend.isAlbum(uri) -> R.string.album
     uri.startsWith("spotify:artist:") || uri.startsWith("ytmusic:artist:") -> R.string.artist
     uri.startsWith("spotify:show:") || uri.startsWith("ytmusic:playlist:MPSP") -> R.string.podcast
     else -> R.string.playlist

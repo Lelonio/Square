@@ -7843,6 +7843,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.ARTIST_PREFIX) ->
             DetailKind.ARTIST
         uri.startsWith("spotify:album:") -> DetailKind.ALBUM
+        // And a record a record: named as one, and read by its numbers.
+        dev.lelonio.square.backend.youtube.YouTubeBackend.isAlbum(uri) -> DetailKind.ALBUM
         dev.lelonio.square.data.SpotifyPodcasts.isShow(uri) -> DetailKind.SHOW
         else -> DetailKind.PLAYLIST
     }
