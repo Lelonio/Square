@@ -4333,6 +4333,13 @@ fun SquareApp(
                     onConfirm = { target ->
                         viewModel.deletePlaylist(target.uri)
                         deleting = null
+                        // Its page with it, if that is what is open: it went on
+                        // offering to play and to add to a list that is gone.
+                        if (playlist.uri == target.uri &&
+                            navController.currentDestination?.route == Routes.PLAYLIST
+                        ) {
+                            if (!viewModel.popPage()) navController.popBackStack()
+                        }
                     },
                     onDismiss = { deleting = null },
                 )
