@@ -109,6 +109,12 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             if (offset > 0) return@withContext SearchResults()
             val trimmed = query.trim()
 
+            // Set where one of them does not come back: what the others found
+            // is shown, but not kept for the next time the same is asked.
+            val unanswered = java.util.concurrent.atomic.AtomicBoolean()
+            suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =
+                searchOf(query, filter) { unanswered.set(true) }
+
             coroutineScope {
                 val songs = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_SONG) }
                 val albums = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ALBUM) }
@@ -160,14 +166,21 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                         )
                     },
                     episodes = episodes.await().filterIsInstance<EpisodeItem>().map(::toCatalogTrack),
+                    // Read last, when all of them are through.
+                    complete = !unanswered.get(),
                 )
             }
         }
 
     /** One filtered search, with a failure treated as "nothing of this kind". */
-    private suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =
+    private suspend fun searchOf(
+        query: String,
+        filter: YouTube.SearchFilter,
+        failed: () -> Unit,
+    ): List<YTItem> =
         YouTube.search(query, filter)
             .map { it.items }
+            .onFailure { failed() }
             .getOrDefault(emptyList())
 
     /**
@@ -329,10 +342,11 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * language: renaming them would be this app pretending it chose them.
      */
     override suspend fun newRows(): List<HomeRow> = withContext(Dispatchers.IO) {
-        wherever({ it.isEmpty() }) {
+        wherever({ it.isEmpty() }) { failed ->
         coroutineScope {
             val releases = async {
                 runCatching { YouTube.browse(NEW_RELEASES_BROWSE_ID, null).getOrThrow() }
+                    .onFailure(failed)
                     .onFailure { android.util.Log.w(LOG_TAG, "new releases unavailable: $it") }
                     .getOrNull()
                     ?.items.orEmpty()
@@ -340,6 +354,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             }
             val charts = async {
                 runCatching { YouTube.getChartsPage().getOrThrow() }
+                    .onFailure(failed)
                     .onFailure { android.util.Log.w(LOG_TAG, "charts unavailable: $it") }
                     .getOrNull()
                     ?.sections.orEmpty()
@@ -362,8 +377,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * tab should arrive in one breath rather than trickle in over twenty.
      */
     override suspend fun radioRows(): List<HomeRow> = withContext(Dispatchers.IO) {
-        wherever({ it.isEmpty() }) {
+        wherever({ it.isEmpty() }) { failed ->
         val groups = runCatching { YouTube.moodAndGenres().getOrThrow() }
+            .onFailure(failed)
             .onFailure { android.util.Log.w(LOG_TAG, "moods unavailable: $it") }
             .getOrNull()
             .orEmpty()
@@ -376,6 +392,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     runCatching {
                         YouTube.browse(mood.endpoint.browseId, mood.endpoint.params).getOrThrow()
                     }
+                        .onFailure(failed)
                         .getOrNull()
                         ?.items
                         ?.firstOrNull { it.items.isNotEmpty() }
@@ -404,17 +421,22 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      *
      * Remembered for the session once it has worked, so a country that answers
      * with nothing is asked once rather than before every page.
+     *
+     * [ask] says what went wrong on the way: a request that never got through
+     * is no answer, and one dropout had the home page and the charts be
+     * another country's until the app was started again.
      */
-    private suspend fun <T> wherever(empty: (T) -> Boolean, ask: suspend () -> T): T {
+    private suspend fun <T> wherever(empty: (T) -> Boolean, ask: suspend (failed: (Throwable) -> Unit) -> T): T {
         if (!openRegion) {
-            val here = ask()
-            if (!empty(here)) return here
+            val unheard = java.util.concurrent.atomic.AtomicBoolean()
+            val here = ask { if (it is java.io.IOException) unheard.set(true) }
+            if (!empty(here) || unheard.get()) return here
         }
         val answer = regionLock.withLock {
             val kept = YouTube.locale
             YouTube.locale = kept.copy(gl = OPEN_REGION)
             try {
-                ask()
+                ask {}
             } finally {
                 YouTube.locale = kept
             }
@@ -532,7 +554,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
             // Videos stay videos: no swapping them for their songs here, which
             // is the whole reason somebody opened this list.
-            uri.startsWith(VIDEOS_PREFIX) -> wholePlaylist(id).map(::toVideoTrack)
+            uri.startsWith(VIDEOS_PREFIX) -> wholePlaylist(id).songs.map(::toVideoTrack)
 
             // A record opened from the player, by the album's own id.
             // YouTube Music dates a record by its year alone, which every
@@ -559,9 +581,9 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     .map(::toCatalogTrack)
             }
 
-            isPodcast(uri) -> podcastEpisodes(id)
+            isPodcast(uri) -> podcastEpisodes(id).tracks.orEmpty()
 
-            else -> playlistTracks(id, wholePlaylist(id))
+            else -> playlistTracks(id, wholePlaylist(id).songs)
         }
     }
 
@@ -573,18 +595,21 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * in full as any playlist is; the show's own page, which gives only its
      * latest twenty, where that list has none.
      */
-    private suspend fun podcastEpisodes(id: String): List<CatalogTrack> {
+    private suspend fun podcastEpisodes(id: String): Read {
         // The latest few hundred, newest first, rather than all of them: a
         // show with thousands of episodes was read a hundred at a time, and
         // its page stood empty for half a minute before any appeared.
         val listed = runCatching { wholePlaylist(id.removePrefix(PODCAST_PAGE), cap = PODCAST_CAP) }
-            .getOrDefault(emptyList())
-        if (listed.isNotEmpty()) return listed.map(::toCatalogTrack)
-        return YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack)
+            .getOrDefault(Listed(emptyList(), whole = false))
+        if (listed.songs.isNotEmpty()) return Read(listed.songs.map(::toCatalogTrack), whole = listed.whole)
+        return Read(YouTube.podcast(id).getOrThrow().episodes.map(::toCatalogTrack), whole = false)
     }
 
     private fun isPodcast(uri: String) =
         uri.startsWith(PLAYLIST_PREFIX) && uri.substringAfterLast(':').startsWith(PODCAST_PAGE)
+
+    /** A list as [tracksIfChanged] read it; not [whole] when a page of it failed and it ends there. */
+    class Read(val tracks: List<CatalogTrack>?, val stamp: String? = null, val whole: Boolean = true)
 
     /**
      * A playlist's songs, unless they are what [stamp] says they were; and the
@@ -593,24 +618,47 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * many. The way Spotify's snapshot id is used for its lists, for a service
      * that has none, and the reason a long list opens at once the second time.
      *
-     * Null stamp for anything that is not a playlist, read in full as before.
+     * Null stamp for anything that is not a playlist, read in full as before,
+     * and for one that broke off part way: kept under its stamp, the half of
+     * it that arrived was taken for all of it from then on.
      */
-    suspend fun tracksIfChanged(uri: String, stamp: String?): Pair<String?, List<CatalogTrack>?> =
+    suspend fun tracksIfChanged(uri: String, stamp: String?): Read =
         withContext(Dispatchers.IO) {
-            val listed = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
-            if (!listed || isStation(uri) || isPodcast(uri)) return@withContext null to tracksOf(uri)
             val id = uri.substringAfterLast(':')
-            val first = YouTube.playlist(id).getOrThrow()
+            if (isPodcast(uri)) return@withContext podcastEpisodes(id)
+            val playlist = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
+            if (!playlist || isStation(uri)) return@withContext Read(tracksOf(uri))
+            val first = firstPage(id)
             val now = stampOf(first)
-            if (stamp != null && now == stamp) return@withContext now to null
-            val songs = wholePlaylist(id, first)
-            now to if (uri.startsWith(VIDEOS_PREFIX)) songs.map(::toVideoTrack) else playlistTracks(id, songs)
+            if (stamp != null && now == stamp) return@withContext Read(null, now)
+            val listed = wholePlaylist(id, first)
+            Read(
+                if (uri.startsWith(VIDEOS_PREFIX)) listed.songs.map(::toVideoTrack) else playlistTracks(id, listed.songs),
+                now.takeIf { listed.whole },
+                listed.whole,
+            )
         }
+
+    /** As [Read], before its songs are Square's. */
+    private class Listed(val songs: List<SongItem>, val whole: Boolean)
+
+    /**
+     * A playlist's first page, which says whether the list is the account's own.
+     *
+     * Heard here as well as from the library, which is read only while this
+     * source is the one in use: with Spotify in use, an own list was taken for
+     * somebody else's and its videos were left as videos, so a downloaded one
+     * lost its songs and had the videos downloaded instead.
+     */
+    private suspend fun firstPage(id: String): com.metrolist.innertube.pages.PlaylistPage =
+        YouTube.playlist(id).getOrThrow().also { if (it.playlist.isEditable) editable.add(id) }
 
     /** What a list's first page says about all of it; see [tracksIfChanged]. */
     private fun stampOf(first: com.metrolist.innertube.pages.PlaylistPage): String {
         val entries = first.songs.joinToString(",") { it.setVideoId ?: it.id }
-        return "${first.playlist.songCountText.orEmpty()}|${entries.hashCode()}|${first.songs.size}"
+        // The "whole" is for the lists cut short that were kept before: under a
+        // stamp no list has any more, they are read again once.
+        return "whole|${first.playlist.songCountText.orEmpty()}|${entries.hashCode()}|${first.songs.size}"
     }
 
     /** A playlist's entries as the songs to show; see the note on own lists. */
@@ -621,15 +669,15 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         // already its songs.
         val own = id == LIKED_MUSIC_ID || id in editable
         val songs = if (own) asSongs(listed) else listed
-        listed.zip(songs).forEach { (entry, song) ->
-            // What taking a song out of this list will need: YouTube removes an
-            // entry, not a song, and names the entry here — under the song it
-            // now plays as, too, if it was a video.
-            entry.setVideoId?.let {
-                entries["$id/${entry.id}"] = it
-                entries["$id/${song.id}"] = it
-            }
-        }
+        // What taking a song out of this list will need: YouTube removes an
+        // entry, not a song, and names the entry here — under the song it
+        // now plays as, too, if it was a video.
+        entries.read(
+            id,
+            listed.zip(songs).mapNotNull { (entry, song) ->
+                entry.setVideoId?.let { PlaylistEntries.Entry(entry.id, it) to song.id }
+            },
+        )
         return songs.map(::toCatalogTrack)
     }
 
@@ -646,18 +694,20 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         id: String,
         given: com.metrolist.innertube.pages.PlaylistPage? = null,
         cap: Int = PLAYLIST_CAP,
-    ): List<SongItem> {
-        val first = given ?: YouTube.playlist(id).getOrThrow()
+    ): Listed {
+        val first = given ?: firstPage(id)
         val songs = first.songs.toMutableList()
         var token = first.songsContinuation ?: first.continuation
         var pages = 0
         while (token != null && songs.size < cap && pages++ < PLAYLIST_MAX_PAGES) {
-            val page = YouTube.playlistContinuation(token).getOrNull() ?: break
+            val page = YouTube.playlistContinuation(token)
+                .onFailure { android.util.Log.w(TAG, "playlist $id ends at ${songs.size} songs", it) }
+                .getOrNull() ?: return Listed(songs, whole = false)
             if (page.songs.isEmpty()) break
             songs += page.songs
             token = page.continuation
         }
-        return songs
+        return Listed(songs, whole = true)
     }
 
     /**
@@ -694,6 +744,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     private suspend fun asSongs(items: List<SongItem>): List<SongItem> {
         SongCounterparts.remember(items)
+        SongCounterparts.learn(items)
         // Never a video whose own audio was downloaded. That was asked for as
         // it is, often for a beat or a cut the album version does not have,
         // and the list put the album version in its place, which played in
@@ -818,8 +869,25 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override fun canReorder(playlistUri: String): Boolean =
         canWriteTo(playlistUri) && playlistUri.removePrefix(PLAYLIST_PREFIX) != LIKED_MUSIC_ID
 
-    /** Playlist entry ids, by "playlist/video"; see [removeFromPlaylist]. */
-    private val entries = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** What YouTube removes from and moves in a playlist by; see [entriesOf]. */
+    private val entries = PlaylistEntries()
+
+    /**
+     * The entries of [uri] in a playlist, in its order; the list is read again
+     * when it was not read here.
+     */
+    private suspend fun entriesOf(playlistUri: String, uri: String): List<PlaylistEntries.Entry> {
+        val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+        val videoId = videoIdOfUri(uri)
+        // Shown as a song since: the list holds the video it is shown in place of.
+        fun known() = entries.of(playlistId, videoId).ifEmpty {
+            SongCounterparts.videoOf(videoId)?.let { entries.of(playlistId, it) }.orEmpty()
+        }
+        return known().ifEmpty {
+            tracksOf(playlistUri)
+            known().ifEmpty { error("no entry for $videoId in $playlistId") }
+        }
+    }
 
     /**
      * The id an artist's public page answers to.
@@ -967,36 +1035,43 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
             val videoId = videoIdOfUri(trackUri)
             if (playlistId == LIKED_MUSIC_ID) {
-                YouTube.likeVideo(videoId, like = false).getOrThrow()
+                // Liked as a video and shown as its song: the like is on the
+                // video, and taken off the song alone the row came back.
+                (SongCounterparts.videosOf(videoId) + videoId).forEach {
+                    YouTube.likeVideo(it, like = false).getOrThrow()
+                }
                 return@withContext
             }
-            // The list holds the video a song was shown in place of.
-            val listedId = SongCounterparts.videoOf(videoId) ?: videoId
-            val key = "$playlistId/$listedId"
-            // Read again when the list was not read here: the entry id is the
-            // only thing YouTube removes by.
-            if (entries[key] == null) tracksOf(playlistUri)
-            val entry = entries[key] ?: error("no entry for $videoId in $playlistId")
-            YouTube.removeFromPlaylist(playlistId, listedId, entry).getOrThrow()
-            entries.remove(key)
+            // Every time it is in there, as its rows go from the screen.
+            entriesOf(playlistUri, trackUri).forEach {
+                YouTube.removeFromPlaylist(playlistId, it.videoId, it.id).getOrThrow()
+                entries.remove(playlistId, listOf(it))
+            }
         }
     }
 
-    override suspend fun moveInPlaylist(playlistUri: String, trackUri: String, beforeUri: String?) {
+    override suspend fun moveInPlaylist(playlistUri: String, order: List<String>, from: Int, to: Int) {
         withContext(Dispatchers.IO) {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+            var twice = false
+            // The row at [index], told from the same song in another row by how
+            // many of it come before.
+            suspend fun entryAt(index: Int): String {
+                val of = entriesOf(playlistUri, order[index])
+                if (of.size > 1) twice = true
+                val nth = order.take(index).count { videoIdOfUri(it) == videoIdOfUri(order[index]) }
+                return (of.getOrNull(nth) ?: of.last()).id
+            }
             // Entries, not videos, are what YouTube moves: the one moved and
             // the one it goes before.
-            fun keyOf(uri: String): String {
-                val videoId = videoIdOfUri(uri)
-                return "$playlistId/${SongCounterparts.videoOf(videoId) ?: videoId}"
+            val moved = entryAt(from)
+            val successor = (if (to >= from) to + 1 else to).takeIf { it in order.indices }?.let { entryAt(it) }
+            try {
+                YouTube.moveSongPlaylist(playlistId, moved, successor).getOrThrow()
+            } finally {
+                // Which of the two comes first may be the other way round now.
+                if (twice) entries.forget(playlistId)
             }
-            val moved = keyOf(trackUri)
-            val successor = beforeUri?.let(::keyOf)
-            if (entries[moved] == null || (successor != null && entries[successor] == null)) tracksOf(playlistUri)
-            val entry = entries[moved] ?: error("no entry for $trackUri in $playlistId")
-            val before = successor?.let { entries[it] ?: error("no entry for $beforeUri in $playlistId") }
-            YouTube.moveSongPlaylist(playlistId, entry, before).getOrThrow()
         }
     }
 

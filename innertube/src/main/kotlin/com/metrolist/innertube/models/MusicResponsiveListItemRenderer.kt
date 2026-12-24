@@ -104,6 +104,14 @@ data class MusicResponsiveListItemRenderer(
                 ?.content?.musicPlayButtonRenderer
                 ?.playNavigationEndpoint?.watchEndpoint?.videoId
 
+    /**
+     * What the row's like is on. For a video that was liked and is listed as
+     * its song this is the video, while [videoId] is the song's.
+     */
+    val likeTargetId: String?
+        get() = menu?.menuRenderer?.topLevelButtons
+            ?.firstNotNullOfOrNull { it.likeButtonRenderer?.target?.videoId }
+
     val playlistSetVideoId: String?
         get() = playlistItemData?.playlistSetVideoId
             ?: overlay?.musicItemThumbnailOverlayRenderer

@@ -2,6 +2,7 @@ package dev.lelonio.square.backend.youtube
 
 import android.content.Context
 import androidx.javascriptengine.IsolateStartupParameters
+import androidx.javascriptengine.IsolateTerminatedException
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
 import java.io.File
@@ -76,7 +77,19 @@ object PlayerChallenges {
      * challenge. Runs on the player's loading thread, never the main one.
      */
     @Synchronized
-    fun solve(context: Context, script: Script, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
+    fun solve(context: Context, script: Script, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> =
+        try {
+            answers(context, script, n, sig)
+        } catch (failure: java.util.concurrent.ExecutionException) {
+            // Not an answer but an engine that has died, as Android ends its
+            // process when memory is short: asked again of a new one.
+            if (failure.cause !is IsolateTerminatedException) throw failure
+            android.util.Log.i(TAG, "the engine is gone, starting another: ${failure.cause}")
+            reset()
+            answers(context, script, n, sig)
+        }
+
+    private fun answers(context: Context, script: Script, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
         val engine = isolate(context)
         prepare(engine, script)
         val requests = JSONArray().apply {
@@ -141,12 +154,18 @@ object PlayerChallenges {
         return engine.also { isolate = it }
     }
 
-    /** Throws the engine away, so the next solve starts a fresh one; after a failure. */
+    /**
+     * Throws the engine away, so the next solve starts a fresh one; after a
+     * failure. The process it ran in with it: that may be what died, and a
+     * dead one kept made no engine ever again.
+     */
     @Synchronized
     fun reset() {
         runCatching { isolate?.close() }
         isolate = null
         prepared = null
+        runCatching { sandbox?.close() }
+        sandbox = null
     }
 
     private fun currentPlayerId(): String {

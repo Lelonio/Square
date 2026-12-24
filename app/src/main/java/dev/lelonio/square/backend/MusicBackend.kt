@@ -240,15 +240,16 @@ interface MusicBackend {
     suspend fun addToPlaylist(playlistUri: String, trackUri: String): Unit =
         throw UnsupportedOperationException()
 
-    /** Takes a track back out of one of them. */
+    /** Takes a track back out of one of them, every time it is in it. */
     suspend fun removeFromPlaylist(playlistUri: String, trackUri: String): Unit =
         throw UnsupportedOperationException()
 
     /**
-     * Moves a track within one of them, to just before [beforeUri], or to the
-     * end when that is null.
+     * Moves the track at [from] to [to] within one of them. [order] is the
+     * list's tracks as they were: a track can be in it twice, and which of the
+     * two is meant is only to be told from there.
      */
-    suspend fun moveInPlaylist(playlistUri: String, trackUri: String, beforeUri: String?): Unit =
+    suspend fun moveInPlaylist(playlistUri: String, order: List<String>, from: Int, to: Int): Unit =
         throw UnsupportedOperationException()
 
     /** Whether the account follows an artist; null when the source cannot say. */

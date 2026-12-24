@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -52,6 +53,11 @@ class SponsorBlock(
         load(player.currentMediaItem)
     }
 
+    fun release() {
+        player.removeListener(this)
+        scope.cancel()
+    }
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = load(mediaItem)
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -70,7 +76,9 @@ class SponsorBlock(
             return
         }
         fetch = scope.launch {
-            val found = withContext(Dispatchers.IO) { runCatching { ask(id) }.getOrDefault(emptyList()) }
+            // Null where the question did not get through, which is not kept:
+            // the next play of the song asks again.
+            val found = withContext(Dispatchers.IO) { runCatching { ask(id) }.getOrNull() } ?: return@launch
             known[id] = found
             if (videoIdOf(player.currentMediaItem?.mediaId.orEmpty()) == id) {
                 segments = found
@@ -96,7 +104,22 @@ class SponsorBlock(
                     // being over: move on rather than seek to its last frame.
                     if (length > 0 && inside.endMs >= length - END_SLACK_MS) {
                         android.util.Log.i(TAG, "skipping the rest of the track at ${at}ms")
-                        if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                        when {
+                            // The sleep timer waits for this end, and took the
+                            // jump to the next song for the listener's own.
+                            dev.lelonio.square.playback.SleepTimer.atTrackEnd.value -> {
+                                dev.lelonio.square.playback.SleepTimer.cancel()
+                                player.pause()
+                                player.seekTo((length - 1).coerceAtLeast(0))
+                            }
+                            player.repeatMode == Player.REPEAT_MODE_ONE -> {
+                                // Another play of it, with its segments to skip again.
+                                skipped.clear()
+                                player.seekTo(0)
+                            }
+                            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+                            else -> player.pause()
+                        }
                     } else {
                         android.util.Log.i(TAG, "skipping ${inside.startMs}..${inside.endMs}ms")
                         player.seekTo(inside.endMs)
@@ -107,7 +130,8 @@ class SponsorBlock(
         }
     }
 
-    private fun ask(videoId: String): List<Segment> {
+    /** Null when the answer is no answer: only a 404 says there is nothing. */
+    private fun ask(videoId: String): List<Segment>? {
         val categories = URLEncoder.encode("[\"music_offtopic\"]", "UTF-8")
         val url = URL("$API?videoID=${URLEncoder.encode(videoId, "UTF-8")}&categories=$categories")
         val connection = (url.openConnection() as HttpURLConnection).apply {
@@ -117,7 +141,11 @@ class SponsorBlock(
         }
         return try {
             // 404 is SponsorBlock saying it has nothing for this video.
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
+            when (connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> Unit
+                HttpURLConnection.HTTP_NOT_FOUND -> return emptyList()
+                else -> return null
+            }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val array = JSONArray(body)
             (0 until array.length()).mapNotNull { index ->
@@ -134,9 +162,10 @@ class SponsorBlock(
         }
     }
 
+    /** Of a song and of a video opened as one, which is what there is most to skip in. */
     private fun videoIdOf(mediaId: String): String? =
-        mediaId.takeIf { it.startsWith(YouTubeBackend.TRACK_PREFIX) }
-            ?.removePrefix(YouTubeBackend.TRACK_PREFIX)
+        mediaId.takeIf(YouTubeBackend::isSong)
+            ?.let(YouTubeBackend::videoIdOfUri)
             ?.takeIf { it.isNotBlank() }
 
     private companion object {

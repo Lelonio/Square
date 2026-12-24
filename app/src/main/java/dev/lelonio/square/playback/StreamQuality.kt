@@ -30,12 +30,19 @@ object StreamQuality {
     /** Whether the quality on show, and the menu under it, are Soloist's or librespot's. */
     val soloistInFront: StateFlow<Boolean> = _soloistInFront.asStateFlow()
 
-    /** Which engine the music comes from; see PlaybackService. */
-    fun setFront(soloist: Boolean) {
+    /**
+     * Which engine the music comes from; see PlaybackService. Neither of the
+     * two is one with no quality to say, YouTube's songs or the phone's files.
+     */
+    fun setFront(soloist: Boolean, librespot: Boolean) {
         _soloistInFront.value = soloist
+        ours = soloist || librespot
         file = false
         publish()
     }
+
+    @Volatile
+    private var ours = true
 
     /**
      * A song of Soloist's queue is played from its file, by librespot, with
@@ -52,8 +59,8 @@ object StreamQuality {
 
     private fun publish() {
         val soloist = _soloistInFront.value && !file
-        _shown.value = if (soloist) _soloist.value else _librespot.value
-        _downloaded.value = !soloist && _librespotDownloaded.value && _librespot.value != null
+        _shown.value = if (!ours) null else if (soloist) _soloist.value else _librespot.value
+        _downloaded.value = ours && !soloist && _librespotDownloaded.value && _librespot.value != null
     }
 
     /** From Soloist: a codec as it logs it ("flac", "vorbis", ...) and its bitrate in bit/s. */

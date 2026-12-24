@@ -53,7 +53,8 @@ data class PlaylistPage(
                 setVideoId = renderer.playlistSetVideoId ?: return null,
                 libraryAddToken = libraryTokens.addToken,
                 libraryRemoveToken = libraryTokens.removeToken,
-                isEpisode = renderer.isEpisode
+                isEpisode = renderer.isEpisode,
+                likeTargetId = renderer.likeTargetId,
             )
         }
     }

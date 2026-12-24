@@ -53,7 +53,24 @@ class LikedStore(context: Context) {
         }
     }
 
+    /** When each heart was last given or taken here, in this run. */
+    private val turnedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Whether this heart was turned here so lately that the account may not say so yet. */
+    fun turnedLately(uri: String): Boolean =
+        turnedAt[uri]?.let { System.currentTimeMillis() - it < SETTLE_MS } == true
+
+    /** Takes back hearts the account no longer has, except one turned here a moment ago. */
+    fun drop(uris: Collection<String>) {
+        val updated = _liked.value - uris.filterNot(::turnedLately).toSet()
+        if (updated.size != _liked.value.size) {
+            _liked.value = updated
+            save(updated)
+        }
+    }
+
     fun add(uri: String) {
+        turnedAt[uri] = System.currentTimeMillis()
         if (uri in _liked.value) return
         val updated = _liked.value + uri
         _liked.value = updated
@@ -61,6 +78,7 @@ class LikedStore(context: Context) {
     }
 
     fun remove(uri: String) {
+        turnedAt[uri] = System.currentTimeMillis()
         if (uri !in _liked.value) return
         val updated = _liked.value - uri
         _liked.value = updated
@@ -88,5 +106,8 @@ class LikedStore(context: Context) {
     private companion object {
         const val FILE_NAME = "square_liked_tracks"
         const val KEY_LIKED = "liked_tracks"
+
+        /** How long a heart turned here is believed over the account's own answer. */
+        const val SETTLE_MS = 5L * 60 * 1000
     }
 }

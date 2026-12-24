@@ -1972,7 +1972,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
-                    if (!results.isEmpty) searchCache[key] = asked to results
+                    if (!results.isEmpty && results.complete) searchCache[key] = asked to results
                     _search.value = _search.value.copy(
                         loading = false,
                         results = results,
@@ -2401,8 +2401,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // itself is a request. Leaving the answer null is what takes the button
         // off the player — the button is drawn from having one.
         if (dev.lelonio.square.playback.OfflineMode.active.value) return
-        videoLookup = viewModelScope.launch(Dispatchers.IO) {
-            val answer = NativeBridge.trackVideo(trackUri) ?: return@launch
+        videoLookup = viewModelScope.launch {
+            // The lookup itself cannot be stopped. Back here an answer for a
+            // song that has been skipped since goes no further.
+            val answer = withContext(Dispatchers.IO) { NativeBridge.trackVideo(trackUri) } ?: return@launch
             val fileId = runCatching {
                 org.json.JSONObject(answer).optString("fileId").takeIf { it.isNotEmpty() }
             }.getOrNull()
@@ -2528,13 +2530,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // And which songs already have a heart: the account's liked
                 // list, so the heart in the notification starts right.
                 runCatching {
-                    val liked = container.youtubeBackend.tracksOf(
+                    val liked = container.youtubeBackend.tracksIfChanged(
                         dev.lelonio.square.backend.youtube.YouTubeBackend.LIKED_MUSIC_URI,
+                        null,
                     )
-                    container.likedStore.replaceSource(
-                        dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX,
-                        liked.map { it.uri },
-                    )
+                    val hearts = liked.tracks.orEmpty().map { it.uri }
+                    // Broken off part way, it says nothing about the songs
+                    // after that, whose hearts would all have gone.
+                    if (liked.whole) {
+                        container.likedStore.replaceSource(
+                            dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX,
+                            hearts,
+                        )
+                    } else {
+                        container.likedStore.seed(hearts)
+                    }
                 }.onFailure { android.util.Log.w(TAG, "youtube likes unavailable: ${describe(it)}") }
                 store.keepYoutubeReading(sections.flatMap { it.second }.map { it.uri }, now)
                 android.util.Log.i(TAG, "youtube history: ${sections.map { it.first }}, ${plays.size} plays filed")
@@ -4479,7 +4489,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * since it is the order the page shows offline.
      *
      * Only from a whole list read from the service: offline, or from a list
-     * that came back empty, there is nothing to say the playlist changed.
+     * that came back empty or broke off part way, there is nothing to say the
+     * playlist changed. Followed from half of one, the downloads of the other
+     * half were deleted.
      */
     private fun followKept(uri: String, tracks: List<CatalogTrack>) {
         val kept = container.downloads.owners.value[uri] ?: return
@@ -4515,8 +4527,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val kept = container.downloads.owners.value.keys
         kept.filter { it.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.PLAYLIST_PREFIX) }
             .forEach { uri ->
-                runCatching { youtube.tracksOf(uri) }
-                    .onSuccess { followKept(uri, it) }
+                runCatching { youtube.tracksIfChanged(uri, null) }
+                    .onSuccess { if (it.whole) followKept(uri, it.tracks.orEmpty()) }
                     .onFailure { android.util.Log.w(TAG, "kept $uri not read: ${describe(it)}") }
             }
         val spotify = kept.filter { it.startsWith("spotify:playlist:") || it.endsWith(":collection") }
@@ -5123,11 +5135,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // full only when its first page says it has changed. Long
                     // lists are a page a hundred songs, asked one after another.
                     val youtubeLists = container.activeBackend as? dev.lelonio.square.backend.youtube.YouTubeBackend
+                    var whole = true
                     val tracks = if (youtubeLists != null) {
-                        val (stamp, fresh) = youtubeLists.tracksIfChanged(
+                        val read = youtubeLists.tracksIfChanged(
                             playlist.uri,
                             entry?.snapshotId.takeIf { cached.isNotEmpty() },
                         )
+                        // Broken off part way, less than what is here already:
+                        // that stays, until the list can be read to its end.
+                        val fresh = read.tracks?.takeIf { read.whole || it.size > cached.size }
+                        val stamp = read.stamp
+                        whole = read.whole
                         val now = System.currentTimeMillis()
                         if (stamp != null) {
                             val kept = fresh ?: cached
@@ -5138,7 +5156,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         container.activeBackend.tracksOf(playlist.uri)
                     }
-                    followKept(playlist.uri, tracks)
+                    if (whole) followKept(playlist.uri, tracks)
                     if (isActive && _playlist.value.uri == playlist.uri) {
                         publishPlaylist(base.copy(tracks = tracks, loading = false))
                     }
@@ -5679,7 +5697,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (uri.startsWith("spotify:")) {
                     moveOnSpotify(uri, track.uri, from, to)
                 } else {
-                    container.activeBackend.moveInPlaylist(uri, track.uri, moved.getOrNull(to + 1)?.uri)
+                    container.activeBackend.moveInPlaylist(uri, before.map { it.uri }, from, to)
                 }
             }.onFailure {
                 android.util.Log.e(TAG, "move in playlist failed: ${chain(it)}", it)
@@ -6127,8 +6145,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (uri.startsWith("spotify:")) {
                     followKeptSpotify(uri)
                 } else {
-                    runCatching { container.activeBackend.tracksOf(uri) }
-                        .onSuccess { followKept(uri, it) }
+                    runCatching { container.youtubeBackend.tracksIfChanged(uri, null) }
+                        .onSuccess { if (it.whole) followKept(uri, it.tracks.orEmpty()) }
                 }
             }
         }
@@ -6184,6 +6202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (tracks.isEmpty() && priorCached != null) {
                 tracks = priorCached
             }
+            if (!paged.isNullOrEmpty()) dropStaleHearts(paged)
             val localLikedUris = container.likedStore.likedTracks.value
             val existingUris = tracks.map { it.uri }.toSet()
             val priorPool = (priorCached.orEmpty() + contextCache.values.flatMap { it.tracks })
@@ -6215,6 +6234,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         rememberMembership(uri, tracks)
         container.contextCache.write(uri, tracks, snapshotId)
     }
+
+    /**
+     * Takes back the hearts of songs that are no longer in the account's list,
+     * [listed] being all of it: taken out on a computer, a song kept its heart
+     * here and was put back on top of the list every time it was read.
+     *
+     * Each one missing is asked about rather than taken for gone. The list
+     * leaves out what cannot be played here, and that is still liked.
+     */
+    private suspend fun dropStaleHearts(listed: List<CatalogTrack>) {
+        val held = listed.mapTo(HashSet()) { it.uri }
+        val store = container.likedStore
+        val missing = store.likedTracks.value.filter {
+            it.startsWith("spotify:track:") && it !in held && !store.turnedLately(it)
+        }
+        for (batch in missing.chunked(LIKED_ASK_BATCH).take(LIKED_ASK_BATCHES)) {
+            val answers = container.spotifyLibrary.contains(batch) ?: return
+            store.drop(batch.filterIndexed { index, _ -> answers.getOrNull(index) == false })
+        }
+    }
+
+    /** How many hearts are asked about in one request, and how many requests a reading may cost. */
+    private val LIKED_ASK_BATCH = 50
+    private val LIKED_ASK_BATCHES = 6
 
     /**
      * How long a stored copy nobody could vouch for is used anyway, and how a

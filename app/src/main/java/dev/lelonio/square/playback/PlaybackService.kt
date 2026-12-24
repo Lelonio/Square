@@ -907,7 +907,7 @@ class PlaybackService : MediaLibraryService() {
             field = value
             // The FLAC badge belongs to Soloist playing, not to Soloist being
             // up: it stays up behind librespot for the sign-in and Connect.
-            StreamQuality.setFront(value == PlayerKind.SOLOIST)
+            StreamQuality.setFront(value == PlayerKind.SOLOIST, value == PlayerKind.SPOTIFY)
         }
 
     /**
