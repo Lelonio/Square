@@ -1241,8 +1241,13 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun leaveSoloist(play: Boolean) {
         val soloist = player as? dev.lelonio.square.playback.soloist.SoloistPlayer
         val (items, index) = soloist?.wholeList() ?: return swapPlayer(PlayerKind.SPOTIFY, restore = true)
-        val position = soloist.currentPosition.coerceAtLeast(0)
-        val playing = play && soloist.playWhenReady && !dev.lelonio.square.playback.OfflineMode.active.value
+        // While another device plays, what the player shows is that device's:
+        // taken for this phone's, the music there was stopped for the song
+        // left here, begun at the other one's place.
+        val elsewhere = soloist.isRemotePlayback
+        val position = (if (elsewhere) soloist.ownPosition else soloist.currentPosition).coerceAtLeast(0)
+        val playing = play && !elsewhere && soloist.playWhenReady &&
+            !dev.lelonio.square.playback.OfflineMode.active.value
         val from = LibrespotPlayer.HandedOver(soloist.shuffled, soloist.ownOrder)
         val repeat = soloist.repeatMode
         swapPlayer(PlayerKind.SPOTIFY, restore = false)
@@ -1664,7 +1669,10 @@ class PlaybackService : MediaLibraryService() {
         if (frontOnly) {
             // Kept playing through a handover to Soloist, until Soloist is
             // heard: see [handOver].
-            if (!(keepSounding && librespot != null)) runCatching { player.playWhenReady = false }
+            // Nor told to pause for Soloist while another device plays: the
+            // pause would be that device's.
+            val elsewhere = kind == PlayerKind.SOLOIST && librespot?.isRemotePlayback == true
+            if (!(keepSounding && librespot != null) && !elsewhere) runCatching { player.playWhenReady = false }
             if (librespot != null) {
                 // Playing on under Soloist until it is heard: Soloist taking
                 // the audio focus is no reason to stop it there and then.
@@ -2463,8 +2471,7 @@ class PlaybackService : MediaLibraryService() {
                         sampledPlayer = player
                         player.addListener(listener)
                     }
-                    val remote = (player as? LibrespotPlayer)?.isRemotePlayback == true ||
-                        (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.isRemotePlayback == true
+                    val remote = playingElsewhere()
                     val item = player.currentMediaItem
                     val metadata = item?.mediaMetadata
                     val track = if (!remote && account != null && item != null &&
@@ -2583,6 +2590,9 @@ class PlaybackService : MediaLibraryService() {
         // queue, the one to go back to; the parked engine's would overwrite it
         // with the queue from before Soloist played.
         if (playerKind == PlayerKind.VIDEO && soloistWanted()) return null
+        // Another device's music is shown in the player's place, with its queue
+        // and its time: saved, they came back as this phone's own.
+        if (playingElsewhere()) return null
         val queue = queue.takeIf { playerKind != PlayerKind.SOLOIST && playerKind != PlayerKind.SPOTIFY_WEB }
             ?: return timelineSnapshot()
         if (queue.items.isEmpty()) return emptySnapshot()
@@ -2600,6 +2610,10 @@ class PlaybackService : MediaLibraryService() {
             contextLabel = queue.contextLabel,
         )
     }
+
+    /** Whether the player shows what another device plays, not music of its own. */
+    private fun playingElsewhere(): Boolean = (player as? LibrespotPlayer)?.isRemotePlayback == true ||
+        (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.isRemotePlayback == true
 
     private fun emptySnapshot() = SavedPlayback(tracks = emptyList(), index = 0, positionMs = 0)
 

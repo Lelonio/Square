@@ -1250,6 +1250,9 @@ class SoloistPlayer(
     /** Whether what this shows is playing on another device; see LibrespotPlayer.isRemotePlayback. */
     val isRemotePlayback: Boolean get() = mirrored() != null
 
+    /** Where this phone's own song is, also while another device's is shown. */
+    val ownPosition: Long get() = currentPosition()
+
     /**
      * A list was chosen to play on this phone while another device is the
      * account's player: from the play that follows it, this phone's. Taken for
