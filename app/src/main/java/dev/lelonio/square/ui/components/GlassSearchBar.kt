@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -114,6 +115,7 @@ fun GlassSearchBar(
 
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
     if (autoFocus) {
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -193,7 +195,12 @@ fun GlassSearchBar(
                     cursorBrush = SolidColor(textColor),
                     keyboardOptions = KeyboardOptions(imeAction = imeAction),
                     keyboardActions = KeyboardActions(
-                        onSearch = { onSubmit?.invoke(field.value.text) },
+                        // What was found is there already, under the keyboard: it is
+                        // what the search key puts away.
+                        onSearch = {
+                            keyboard?.hide()
+                            onSubmit?.invoke(field.value.text)
+                        },
                         onDone = { onSubmit?.invoke(field.value.text) },
                     ),
                     modifier = Modifier
