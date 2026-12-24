@@ -3007,11 +3007,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * it only runs while there is audio owed, so a library that is complete
      * would never have started it. This is that missing nudge, once per launch
      * and only when there is really something to fetch.
+     *
+     * Songs still to be downloaded count as well. A list cut off halfway, by
+     * the app being updated or the phone restarted, stayed at the half it had
+     * until something else was downloaded.
      */
     private fun catchUpDownloads() = viewModelScope.launch {
         if (dev.lelonio.square.playback.OfflineMode.active.value) return@launch
         val wanting = withContext(Dispatchers.IO) {
-            runCatching { container.downloadQueue.anythingMissing() }.getOrDefault(false)
+            runCatching {
+                container.downloads.ensureLoaded()
+                container.downloads.pending().isNotEmpty() || container.downloadQueue.anythingMissing()
+            }.getOrDefault(false)
         }
         if (wanting) DownloadService.start(getApplication())
     }
@@ -4356,6 +4363,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 size > CONTEXT_CACHE_SIZE
         }
 
+    /** The copies on disk were cleared, and with them goes what was read since the start. */
+    fun forgetReadLists() {
+        // The imported files are no list that opening reads again.
+        contextCache.keys.retainAll { it == SpotifyUploads.LIST }
+    }
+
     private val artistPageCache =
         object : LinkedHashMap<String, ArtistPage>(0, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<String, ArtistPage>) =
@@ -4575,7 +4588,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val tracks = container.downloads.files.value.keys
             dev.lelonio.square.download.DownloadExtras.sweep(
                 trackUris = tracks,
-                coverUrls = tracks.mapNotNull { container.downloads.trackOf(it)?.artworkUrl },
+                // And the pictures that are no song's: of the pages kept, and
+                // of the account.
+                coverUrls = tracks.mapNotNull { container.downloads.trackOf(it)?.artworkUrl } +
+                    container.downloads.owners.value.keys.mapNotNull { container.downloads.labelOf(it)?.artworkUrl } +
+                    listOfNotNull(container.preferences.profile().second),
             )
         }
     }
@@ -6200,6 +6217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             container.likedStore.seed(tracks.map { it.uri })
+            container.downloads.describe(tracks)
         }
 
         publishPlaylist(base.copy(tracks = tracks, loadingMore = false))

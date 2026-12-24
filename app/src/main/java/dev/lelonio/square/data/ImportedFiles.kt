@@ -26,12 +26,36 @@ object ImportedFiles {
     private var prefs: android.content.SharedPreferences? = null
     private var app: Context? = null
 
+    /** Entries made for a file that never got there whole; see [sending]. */
+    private val empty = ConcurrentHashMap.newKeySet<String>()
+    private var emptyPrefs: android.content.SharedPreferences? = null
+
     fun attach(context: Context) {
         val store = context.applicationContext.getSharedPreferences("imported_files", Context.MODE_PRIVATE)
         prefs = store
         app = context.applicationContext
         store.all.forEach { (uri, was) -> if (SpotifyPodcasts.isEpisode(uri)) known[uri] = was as? String ?: "" }
+        val unsent = context.applicationContext.getSharedPreferences("imported_files_unsent", Context.MODE_PRIVATE)
+        emptyPrefs = unsent
+        empty.addAll(unsent.all.keys)
     }
+
+    /**
+     * The entry [uri] is there, and its file only on the way. Spotify makes
+     * the entry first, and no way to take one back is known: kept in mind
+     * until [sent], so that one left behind by a lost connection, or by the
+     * app being closed, is not taken for the file.
+     */
+    fun sending(uri: String) {
+        if (empty.add(uri)) emptyPrefs?.edit()?.putBoolean(uri, true)?.apply()
+    }
+
+    fun sent(uri: String) {
+        if (empty.remove(uri)) emptyPrefs?.edit()?.remove(uri)?.apply()
+    }
+
+    /** Whether [uri] is an entry whose file did not get there. */
+    fun isEmpty(uri: String): Boolean = uri in empty
 
     fun has(uri: String?): Boolean = uri != null && known.containsKey(uri)
 

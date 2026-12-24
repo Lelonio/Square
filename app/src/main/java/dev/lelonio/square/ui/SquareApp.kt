@@ -2504,6 +2504,7 @@ fun SquareApp(
                                 onConnectWebApi = viewModel::connectWebApi,
                                 onDisconnectWebApi = viewModel::disconnectWebApi,
                                 onLogOut = viewModel::logOut,
+                                onListsCleared = viewModel::forgetReadLists,
                                 onShowTutorial = { showTutorial = true },
                                 language = language,
                                 onLanguage = setLanguage,
@@ -2694,9 +2695,20 @@ fun SquareApp(
                                         // The whole page is the context, for
                                         // Spotify to shuffle; only a part of it
                                         // (a search in it) is a selection.
+                                        // Any of those that will play: one that
+                                        // is left out for being offline starts
+                                        // the first song that is not, so it was
+                                        // the same one nearly every time.
+                                        val local = dev.lelonio.square.data.LocalLibrary
+                                        val first = tracks.indices.filter {
+                                            val track = tracks[it]
+                                            track.localFile != null || local.isLocal(track.uri) ||
+                                                !local.isSpotifyLocal(track.uri) &&
+                                                (!offlineNow || track.uri in downloadedFiles)
+                                        }.randomOrNull() ?: 0
                                         onPlay(
                                             tracks,
-                                            if (tracks.isEmpty()) 0 else tracks.indices.random(),
+                                            first,
                                             page.uri,
                                             tracks.size == page.tracks.size,
                                             source,

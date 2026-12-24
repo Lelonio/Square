@@ -292,6 +292,7 @@ class DownloadQueue(
      */
     fun refetchExtras() {
         extrasTried.clear()
+        coversTried.clear()
         extrasStalled = 0
         DownloadExtras.forgetAll()
     }

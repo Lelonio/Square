@@ -74,8 +74,19 @@ pub fn set_app_files(files: HashMap<SpotifyUri, PathBuf>, store: PathBuf) {
         let _ = std::thread::Builder::new()
             .name("local-loudness".into())
             .spawn(move || {
+                // One after another: a second playlist opened while the files
+                // of the first were still being measured had the same ones
+                // measured again beside it.
+                static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _turn = TURN.lock();
                 for path in pending {
+                    if measured(&path).is_some() || unreadable(&path) {
+                        continue;
+                    }
                     if loudness(&path).is_none() {
+                        if let Ok(mut failed) = UNREADABLE.write() {
+                            failed.get_or_insert_with(Default::default).insert(path.clone());
+                        }
                         // Kept too: tried again at every start, a file that
                         // cannot be measured is decoded for nothing each time.
                         append_store(&path, None);

@@ -172,6 +172,8 @@ fun SettingsScreen(
     onYouTubeSignIn: () -> Unit = {},
     /** After switching channel: the library and the home belong to the new one. */
     onYouTubeChannelChange: () -> Unit = {},
+    /** The kept copies of the playlists are gone from the disk. */
+    onListsCleared: () -> Unit = {},
 ) {
     val ready = state as? MainViewModel.UiState.Ready
     val context = LocalContext.current
@@ -245,6 +247,8 @@ fun SettingsScreen(
     // is what froze that page when it was scrolled down and back up.
     val scope = rememberCoroutineScope()
     var pendingReport by remember { mutableStateOf<java.io.File?>(null) }
+    // How often something was cleared, for the chart to measure again.
+    var timesCleared by remember { mutableStateOf(0) }
     val saveReport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
@@ -509,7 +513,7 @@ fun SettingsScreen(
         // First on the page: where the space went, before anything that can be
         // done about it.
         if (shown == SettingsPage.Downloads) item("storage-chart") {
-            StorageChart()
+            StorageChart(timesCleared)
         }
 
         if (shown == SettingsPage.Downloads && !sdkPlayback) groupHeading(Group.DOWNLOADS, open = "downloads" in openGroups) { toggleGroup("downloads") }
@@ -695,6 +699,8 @@ fun SettingsScreen(
                 ) {
                     scope.launch {
                         dev.lelonio.square.data.ContextCacheStore(context).clear()
+                        onListsCleared()
+                        timesCleared++
                         clearedLists = true
                         android.widget.Toast.makeText(
                             context,
@@ -718,6 +724,9 @@ fun SettingsScreen(
                                 context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
                             }
                         }
+                        // The lists are kept in there as well.
+                        onListsCleared()
+                        timesCleared++
                         clearedCache = true
                         android.widget.Toast.makeText(
                             context,
@@ -1404,14 +1413,14 @@ private fun SettingsIndex(
  * would make them look alike; a bar says which one is the space.
  */
 @Composable
-private fun StorageChart() {
+private fun StorageChart(timesCleared: Int) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as dev.lelonio.square.SquareApplication }
     val files by app.downloads.files.collectAsStateWithLifecycle()
 
     // Measured off the disk rather than from the index: a Canvas is video, and
     // the caches have nothing to be counted from but their own directories.
-    val sizes by androidx.compose.runtime.produceState(Triple(0L, 0L, 0L), files.size) {
+    val sizes by androidx.compose.runtime.produceState(Triple(0L, 0L, 0L), files.size, timesCleared) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val audio = files.values.sumOf { it.bytes }
             val extras = runCatching { dev.lelonio.square.download.DownloadExtras.bytes() }.getOrDefault(0L)
@@ -2499,30 +2508,7 @@ private fun DownloadsSection(
             backdrop = backdrop,
             onChange = { enable ->
                 settings.setDownloadLikedSongs(enable)
-                if (enable) {
-                    scope.launch {
-                        val tracks = app.likedStore.likedTracks.value
-                        if (tracks.isNotEmpty()) {
-                            val likedTracksList = tracks.map { uri ->
-                                store.trackOf(uri) ?: dev.lelonio.square.data.CatalogTrack(
-                                    uri = uri,
-                                    name = "",
-                                    artist = "",
-                                )
-                            }
-                            store.setOwner(dev.lelonio.square.data.DownloadStore.LIKED, likedTracksList, label = null)
-                            dev.lelonio.square.download.DownloadService.start(app)
-                        }
-                    }
-                } else {
-                    scope.launch {
-                        store.removeOwner(dev.lelonio.square.data.DownloadStore.LIKED)
-                        store.pruneOrphans().forEach { orphanUri ->
-                            runCatching { dev.lelonio.square.download.YouTubeDownloads.forget(context, orphanUri) }
-                            dev.lelonio.square.download.DownloadExtras.forget(orphanUri)
-                        }
-                    }
-                }
+                dev.lelonio.square.download.LikedDownloads.turn(app, enable)
             },
         )
 

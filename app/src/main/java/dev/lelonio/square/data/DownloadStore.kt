@@ -421,13 +421,17 @@ class DownloadStore(context: Context) {
         save()
     }
 
+    // The ones below read the list they change once the index is there. Read
+    // before it, a song liked from the notification as the app came up found an
+    // empty one, and was written back as the only song the phone was to keep.
+
     /** Adds one track to the loose collection of singles. */
     suspend fun addSingle(track: CatalogTrack) {
-        val existing = _owners.value[SINGLES].orEmpty()
-        if (existing.contains(track.uri)) return
         writeLock.withLock {
             ensureLoaded()
             val current = _index.value
+            val existing = current.owners[SINGLES].orEmpty()
+            if (existing.contains(track.uri)) return
             publish(
                 current.copy(
                     owners = current.owners + (SINGLES to existing + track.uri),
@@ -440,11 +444,11 @@ class DownloadStore(context: Context) {
     }
 
     suspend fun removeSingle(trackUri: String) {
-        val existing = _owners.value[SINGLES].orEmpty()
-        if (!existing.contains(trackUri)) return
         writeLock.withLock {
             ensureLoaded()
             val current = _index.value
+            val existing = current.owners[SINGLES].orEmpty()
+            if (!existing.contains(trackUri)) return
             publish(current.copy(owners = current.owners + (SINGLES to existing - trackUri)))
             save()
         }
@@ -452,11 +456,11 @@ class DownloadStore(context: Context) {
 
     /** Adds one track to the automatic download of liked songs. */
     suspend fun addLiked(track: CatalogTrack) {
-        val existing = _owners.value[LIKED].orEmpty()
-        if (existing.contains(track.uri)) return
         writeLock.withLock {
             ensureLoaded()
             val current = _index.value
+            val existing = current.owners[LIKED].orEmpty()
+            if (existing.contains(track.uri)) return
             publish(
                 current.copy(
                     owners = current.owners + (LIKED to existing + track.uri),
@@ -468,13 +472,28 @@ class DownloadStore(context: Context) {
         }
     }
 
-    /** Removes one track from the automatic download of liked songs. */
-    suspend fun removeLiked(trackUri: String) {
-        val existing = _owners.value[LIKED].orEmpty()
-        if (!existing.contains(trackUri)) return
+    /**
+     * Names the songs kept without one, out of [tracks]: a liked song whose
+     * title could not be read at the time it was asked for.
+     */
+    suspend fun describe(tracks: List<CatalogTrack>) {
         writeLock.withLock {
             ensureLoaded()
             val current = _index.value
+            val named = tracks.filter { it.name.isNotBlank() && current.tracks[it.uri]?.name?.isBlank() == true }
+            if (named.isEmpty()) return
+            publish(current.copy(tracks = current.tracks + named.associateBy { it.uri }))
+            save()
+        }
+    }
+
+    /** Removes one track from the automatic download of liked songs. */
+    suspend fun removeLiked(trackUri: String) {
+        writeLock.withLock {
+            ensureLoaded()
+            val current = _index.value
+            val existing = current.owners[LIKED].orEmpty()
+            if (!existing.contains(trackUri)) return
             publish(current.copy(owners = current.owners + (LIKED to existing - trackUri)))
             save()
         }

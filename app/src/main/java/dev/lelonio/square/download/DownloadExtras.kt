@@ -561,15 +561,13 @@ object DownloadExtras {
         // Read before the Canvas answers are pruned: a video is named after the
         // URL inside the answer that points at it, so the answers are the only
         // way to know which videos are still wanted.
+        // The moving covers are named the same way, in the answer beside it.
         val keepVideo = trackUris.flatMapTo(mutableSetOf()) { uri ->
-            val url = recall("canvas", uri)
+            val clip = recall("canvas", uri)
                 ?.let { raw -> runCatching { JSONObject(raw).optString("url") }.getOrNull() }
-                ?.takeIf { it.isNotBlank() }
-            if (url != null) {
+            listOfNotNull(clip, motion(uri)).filter { it.isNotBlank() }.flatMap { url ->
                 look("video", url)
                 listOfNotNull(fileFor("video", url)?.name, oldFileFor("video", url)?.name)
-            } else {
-                emptyList()
             }
         }
 
