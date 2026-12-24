@@ -25,6 +25,7 @@ class TurnsTest {
         var audible = true
         var fileUri: String? = null
         var filePlaying = false
+        var fileAgain = false
 
         fun queue(uri: String) { hand.addLast(uri) }
 
@@ -68,7 +69,7 @@ class TurnsTest {
                 Command.SoloistNext -> { move(1); say() }
                 Command.SoloistPrevious -> { move(-1); say() }
                 is Command.SoloistHeard -> audible = command.heard
-                is Command.FileLoad -> { fileUri = command.uri; filePlaying = command.play }
+                is Command.FileLoad -> { fileUri = command.uri; filePlaying = command.play; fileAgain = command.again }
                 Command.FilePlay -> filePlaying = true
                 Command.FilePause -> filePlaying = false
                 Command.FileStop -> { fileUri = null; filePlaying = false }
@@ -163,8 +164,11 @@ class TurnsTest {
         val phone = Phone(songs, setOf(song(1)))
         phone.start()
         phone.send(Event.RepeatOne(true))
+        assertFalse(phone.fileAgain)
         phone.songEnds()
         assertEquals(listOf(song(1), song(1)), phone.heard)
+        // From its beginning, wherever it was taken up.
+        assertTrue(phone.fileAgain)
     }
 
     @Test fun previousWellIntoAFileIsItsStart() {

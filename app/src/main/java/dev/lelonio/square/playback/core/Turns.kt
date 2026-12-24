@@ -51,7 +51,8 @@ object Turns {
         data class SoloistSeek(val positionMs: Long) : Command
         /** Whatever Soloist sends is thrown away, or heard again. */
         data class SoloistHeard(val heard: Boolean) : Command
-        data class FileLoad(val uri: String, val play: Boolean) : Command
+        /** [again]: it has just ended, and starts over whatever is known of where it began. */
+        data class FileLoad(val uri: String, val play: Boolean, val again: Boolean = false) : Command
         data object FilePlay : Command
         data object FilePause : Command
         data object FileStop : Command
@@ -68,7 +69,7 @@ object Turns {
         is Event.Soloist -> soloist(state, event, onPhone)
         is Event.FileEnded -> when {
             !state.file || state.moving || event.uri != state.uri -> Step(state)
-            state.repeatOne -> Step(state, listOf(Command.FileLoad(event.uri, state.want)))
+            state.repeatOne -> Step(state, listOf(Command.FileLoad(event.uri, state.want, again = true)))
             else -> Step(state.copy(moving = true), listOf(Command.SoloistNext))
         }
         is Event.FileFailed -> when {

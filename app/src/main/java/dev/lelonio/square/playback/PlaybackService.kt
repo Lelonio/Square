@@ -87,13 +87,19 @@ class PlaybackService : MediaLibraryService() {
             player.pause()
             return
         }
-        val was = player.volume
-        repeat(SLEEP_FADE_STEPS) { step ->
-            player.volume = was * (1f - (step + 1f) / SLEEP_FADE_STEPS)
-            kotlinx.coroutines.delay(SLEEP_FADE_MS / SLEEP_FADE_STEPS)
+        val fading = player
+        val was = fading.volume
+        try {
+            repeat(SLEEP_FADE_STEPS) { step ->
+                fading.volume = was * (1f - (step + 1f) / SLEEP_FADE_STEPS)
+                kotlinx.coroutines.delay(SLEEP_FADE_MS / SLEEP_FADE_STEPS)
+            }
+            player.pause()
+        } finally {
+            // Also when the timer is turned off on the way down, which ends
+            // this here: the music went on as quiet as it had got.
+            fading.volume = was
         }
-        player.pause()
-        player.volume = was
     }
 
     /**
@@ -132,9 +138,17 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Tells Spotify's engine whether to hold the end of the track; see SleepTimer. */
+    /**
+     * Tells Spotify's engine whether to hold the end of the track; see SleepTimer.
+     *
+     * Told even when the timer is turned off, which cancels what was watching
+     * it: the engine was never told to let go, and faded no song into the next
+     * until the app was started again.
+     */
     private suspend fun holdEngineEnd(hold: Boolean) {
-        withContext(Dispatchers.IO) { runCatching { NativeBridge.setHoldEnd(hold) } }
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            runCatching { NativeBridge.setHoldEnd(hold) }
+        }
     }
 
     private var autoplayInFlight = false
@@ -227,6 +241,8 @@ class PlaybackService : MediaLibraryService() {
         engineChange = scope.launch {
             kotlinx.coroutines.delay(wait.coerceAtLeast(0))
             if (player.currentMediaItem?.mediaId != current || !player.isPlaying || handingOver) return@launch
+            // The music stops with this song: nothing to hand over for.
+            if (SleepTimer.atTrackEnd.value) return@launch
             val at = player.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return@launch
             if (player.getMediaItemAt(at).mediaId != next) return@launch
             val whole = (player as? dev.lelonio.square.playback.soloist.SoloistPlayer)?.handOverList(next)
@@ -352,7 +368,8 @@ class PlaybackService : MediaLibraryService() {
         if (!container.preferences.autoplayInfinite.value) return
         // A queue being handed between engines is not one running out.
         if (handingOver || System.currentTimeMillis() - handedOverAt < HANDOVER_SETTLE_MS) return
-        if (player.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) return
+        // The player in front has it, the video's too.
+        if (this.player.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) return
 
         val current = (if (video) null else mediaItem) ?: player.currentMediaItem ?: return
         val currentUri = current.mediaId
@@ -966,7 +983,10 @@ class PlaybackService : MediaLibraryService() {
                 // end, and the time shown stopped short of it.
                 val metadata = playing?.mediaMetadata?.buildUpon()?.setDurationMs(null)?.build()
 
+                val repeat = player.repeatMode
                 swapPlayer(PlayerKind.VIDEO, restore = false)
+                // The queue's, not the video player's own: see onVideoEnd.
+                player.repeatMode = repeat
                 val item = androidx.media3.common.MediaItem.Builder()
                     .setUri(android.net.Uri.fromFile(file))
                     .setMediaId(identity ?: request.fileId)
@@ -989,19 +1009,45 @@ class PlaybackService : MediaLibraryService() {
             }
 
             is dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Skip -> {
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
-                swapPlayer(audioKind(), restore = true)
+                leaveVideo()
                 if (request.forward) player.seekToNext() else player.seekToPrevious()
                 player.play()
             }
 
             is dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Listen -> {
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
-                dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
-                swapPlayer(audioKind(), restore = true)
+                leaveVideo()
                 player.seekTo(request.positionMs)
                 player.play()
+            }
+        }
+    }
+
+    /** From the video back to the song, with the repeat as it was left on the video. */
+    private suspend fun leaveVideo() {
+        dev.lelonio.square.backend.spotify.SpotifyVideoMode.setEnabled(false)
+        dev.lelonio.square.backend.spotify.SpotifyVideoMode.setManifest(null)
+        val repeat = player.repeatMode.takeIf { playerKind == PlayerKind.VIDEO }
+        swapPlayer(audioKind(), restore = true)
+        if (repeat != null && player.repeatMode != repeat) player.repeatMode = repeat
+    }
+
+    /**
+     * The end of a video, which is a song that ended: "repeat this song" plays
+     * it again, and anything else goes on with the queue.
+     */
+    private fun onVideoEnd(video: androidx.media3.common.Player) {
+        if (video.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+            video.seekTo(0)
+            video.play()
+            return
+        }
+        scope.launch {
+            runCatching {
+                playVideoRequest(
+                    dev.lelonio.square.backend.spotify.SpotifyVideoMode.Request.Skip(forward = true),
+                )
+            }.onFailure {
+                android.util.Log.w(TAG, "after the video: $it")
             }
         }
     }
@@ -1440,20 +1486,29 @@ class PlaybackService : MediaLibraryService() {
                     // whole queue waited behind it. What happens instead is
                     // what happens when a song finishes: back to the audio
                     // player, on to the next track.
+                    //
+                    // It stops at that end by itself whatever the repeat: told
+                    // to repeat the queue, a player of one item would play
+                    // that item for ever.
+                    built.pauseAtEndOfMediaItems = true
                     built.addListener(object : androidx.media3.common.Player.Listener {
+                        /** Said twice where nothing is repeated, as a stop and as the end. */
+                        private var left = false
+
+                        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                            if (!playWhenReady &&
+                                reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                            ) ended()
+                        }
+
                         override fun onPlaybackStateChanged(state: Int) {
-                            if (state != androidx.media3.common.Player.STATE_ENDED) return
-                            if (playerKind != PlayerKind.VIDEO) return
-                            scope.launch {
-                                runCatching {
-                                    playVideoRequest(
-                                        dev.lelonio.square.backend.spotify.SpotifyVideoMode
-                                            .Request.Skip(forward = true),
-                                    )
-                                }.onFailure {
-                                    android.util.Log.w(TAG, "after the video: $it")
-                                }
-                            }
+                            if (state == androidx.media3.common.Player.STATE_ENDED) ended()
+                        }
+
+                        private fun ended() {
+                            if (playerKind != PlayerKind.VIDEO || left) return
+                            left = built.repeatMode != androidx.media3.common.Player.REPEAT_MODE_ONE
+                            onVideoEnd(built)
                         }
                     })
                 }
@@ -1977,33 +2032,44 @@ class PlaybackService : MediaLibraryService() {
      * the queue back afterwards, since the new Connect device has never seen it.
      */
     private fun reconfigureEngine(reason: String) {
-        if (rebuilding) return
+        if (rebuilding) {
+            rebuildAgain = true
+            return
+        }
         val engine = librespot ?: return
         if (!engineStarted) return
         rebuilding = true
         val wasPlaying = player.playWhenReady
+        val song = player.currentMediaItem?.mediaId
         val position = player.currentPosition.coerceAtLeast(0)
         runCatching { savePlayback() }
         android.util.Log.i(TAG, "rebuilding the player ($reason)")
 
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    android.util.Log.i(
-                        TAG,
-                        "quality: asking for ${quality.bitrateKbps()} kbps" +
-                            " (link estimate ${quality.linkKbps()} kbps)",
-                    )
-                    NativeBridge.setQuality(quality.bitrateKbps(), crossfade.durationMs())
+            var ok: Boolean
+            do {
+                rebuildAgain = false
+                ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        android.util.Log.i(
+                            TAG,
+                            "quality: asking for ${quality.bitrateKbps()} kbps" +
+                                " (link estimate ${quality.linkKbps()} kbps)",
+                        )
+                        NativeBridge.setQuality(quality.bitrateKbps(), crossfade.durationMs())
+                    }
+                        .onFailure { android.util.Log.e(TAG, "could not rebuild the player: $it") }
+                        .isSuccess
                 }
-                    .onFailure { android.util.Log.e(TAG, "could not rebuild the player: $it") }
-                    .isSuccess
-            }
+            } while (rebuildAgain)
             rebuilding = false
             if (!ok) return@launch
             // The queue on screen is untouched and is still the right one; the
-            // engine's copy went with the session.
-            engine.reloadQueue(playing = wasPlaying, positionMs = position)
+            // engine's copy went with the session. The place is that of the
+            // song it was read from: skipped meanwhile, the next one began as
+            // far in as the last one had been.
+            val same = player.currentMediaItem?.mediaId == song
+            engine.reloadQueue(playing = wasPlaying, positionMs = if (same) position else 0L)
         }
     }
 
@@ -2016,6 +2082,12 @@ class PlaybackService : MediaLibraryService() {
      */
     private var rebuilding = false
 
+    /**
+     * A setting changed while the player was being rebuilt for another: the
+     * one under way has read the old value, so it goes round once more. It was
+     * dropped, and the settings showed what the player did not use.
+     */
+    private var rebuildAgain = false
 
     /**
      * Re-runs [connectEngine] on demand.

@@ -442,6 +442,11 @@ struct PlayerInternal {
     fade_out: Option<FadeOut>,
     /// LOCAL PATCH: the play request whose end has already been announced early.
     early_end: Option<u64>,
+    /// LOCAL PATCH: whether the playing track is to be played again at its
+    /// end, as the queue last said. It does not dissolve into itself: there is
+    /// one of it here, and announced a crossfade early it only began again
+    /// with its last seconds unheard.
+    repeats_track: bool,
     /// LOCAL PATCH: the transition into the next song, when a mixed playlist
     /// names one; see [MixPlan].
     mix_plan: Option<MixPlan>,
@@ -1035,6 +1040,7 @@ impl Player {
 
                 fade_out: None,
                 early_end: None,
+                repeats_track: false,
                 mix_plan: None,
                 mix_fade_ms: None,
                 tempo: None,
@@ -2740,7 +2746,13 @@ impl Future for PlayerInternal {
                         (crossfade_ms, duration - crossfade_ms)
                     }
                 };
-                if crossfade_ms > 0 && duration > crossfade_ms && end_at > 0 && !self.config.hold_end && !narration_follows(&track_id) {
+                if crossfade_ms > 0
+                    && duration > crossfade_ms
+                    && end_at > 0
+                    && !self.config.hold_end
+                    && !self.repeats_track
+                    && !narration_follows(&track_id)
+                {
                     let silence_threshold_samples = (SAMPLE_RATE as usize * NUM_CHANNELS as usize * 350) / 1000;
                     let trailing_silence = plan.is_none()
                         && self.config.trim_silence
@@ -4103,6 +4115,8 @@ impl PlayerInternal {
             }
 
             PlayerCommand::EmitRepeatChangedEvent { context, track } => {
+                // LOCAL PATCH: see PlayerInternal::repeats_track.
+                self.repeats_track = track;
                 self.send_event(PlayerEvent::RepeatChanged { context, track })
             }
 
