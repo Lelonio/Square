@@ -531,9 +531,8 @@ fun PlaylistScreen(
     val pageFade = remember(state.uri) { androidx.compose.animation.Animatable(pageTarget) }
     LaunchedEffect(pageFade, pageTarget) {
         if (pageFade.targetValue != pageTarget) {
-            // Wait for PageMorph to land before animating pageColor (which is read
-            // in composition), so a late tint arrival doesn't recompose the whole
-            // screen 60 times mid-zoom.
+            // Wait for PageMorph to land before fading, so that a late tint is
+            // not drawn in anew on every frame of the zoom.
             // Only a mid-range phone holds the colour back; see HeroBackdrop.
             if (dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.PageMorph.moving()) {
                 androidx.compose.runtime.snapshotFlow { dev.lelonio.square.ui.PageMorph.moving() }
@@ -542,7 +541,10 @@ fun PlaylistScreen(
             pageFade.animateTo(pageTarget, androidx.compose.animation.core.tween(PAGE_TINT_FADE_MS))
         }
     }
-    val pageColor = pageFade.value
+    // Not read here. Its fade runs just as the page opens, and read in the
+    // page's own body it had all of it composed again on every frame, rows
+    // included; what shows the colour asks for it, most of it while drawing.
+    val pageShade: () -> Color = remember(pageFade) { { pageFade.value } }
 
     // And the ink this page needs, which its own ground decides — not the
     // system's setting. A brown page wants light letters in both settings, and
@@ -555,7 +557,9 @@ fun PlaylistScreen(
             runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
         }
     }
-    val baseInk = dev.lelonio.square.ui.theme.inkOn(pageColor)
+    val baseInk by remember(pageFade) {
+        androidx.compose.runtime.derivedStateOf { dev.lelonio.square.ui.theme.inkOn(pageFade.value) }
+    }
     // What the glass carries, which is not what the page carries.
     //
     // The letters on this page belong to the record: a dark brown page keeps
@@ -590,12 +594,11 @@ fun PlaylistScreen(
     val listState = rememberLazyListState()
     // On a page growing out of its cover the header is made first and the rows
     // a few to a frame after it: all of it at once was one long frame just as
-    // the page set off. A mid-range phone makes it in one go, as before.
+    // the page set off.
     var rowBudget by remember(state.uri) {
-        val staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                dev.lelonio.square.ui.PageMorph.growing()
-            }
+        val staged = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            dev.lelonio.square.ui.PageMorph.growing()
+        }
         mutableIntStateOf(if (staged) 0 else Int.MAX_VALUE)
     }
     LaunchedEffect(state.uri) {
@@ -849,7 +852,7 @@ fun PlaylistScreen(
             collapsed > 0f && collapsed >= at
         }
     }
-    val barGround = androidx.compose.runtime.rememberUpdatedState(pageColor)
+    val barGround = androidx.compose.runtime.rememberUpdatedState(pageShade)
     // The buttons at the top are glass over the page, not over the bar: shaded
     // with it, or they stood lit on it.
     val barDim = animateFloatAsState(
@@ -859,7 +862,7 @@ fun PlaylistScreen(
     )
     val buttonShade: () -> Float = remember(barDim) { { barDim.value * BAR_BUTTON_SHADE } }
     val barBackground = Modifier.drawBehind {
-        drawRect(barGround.value)
+        drawRect(barGround.value())
         if (barBlur) {
             val small = androidx.compose.ui.unit.IntSize(
                 (size.width / BAR_BLUR_SCALE).toInt().coerceAtLeast(1),
@@ -986,12 +989,17 @@ fun PlaylistScreen(
         dev.lelonio.square.ui.theme.LocalInkOverride provides pageInk,
         androidx.compose.material3.LocalContentColor provides pageInk,
     ) {
-    MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.copy(
+    // Kept: a new one is a new one to everything that reads it, equal or not.
+    val appColors = MaterialTheme.colorScheme
+    val pageColors = remember(appColors, pageInk) {
+        appColors.copy(
             onSurface = pageInk,
             onSurfaceVariant = pageInk.copy(alpha = 0.66f),
             onBackground = pageInk,
-        ),
+        )
+    }
+    MaterialTheme(
+        colorScheme = pageColors,
         typography = MaterialTheme.typography,
     ) {
     Box(
@@ -1039,7 +1047,7 @@ fun PlaylistScreen(
                 // glass below the picture read nothing and came out black (the
                 // sort button) or grey (its menu).
                 .layerBackdrop(pageBackdrop)
-                .background(pageColor),
+                .drawBehind { drawRect(pageShade()) },
         ) {
             // Every page is its own picture, filling the top of the screen:
             // the editorial photograph where the catalogue has one, and the
@@ -1058,7 +1066,7 @@ fun PlaylistScreen(
                 // video is the last thing a page with no network should try.
                 motionUrl = state.motionUrl.takeIf { !offline },
                 name = state.name,
-                pageColor = pageColor,
+                pageColor = pageShade,
                 heroPx = heroPx,
                 collapsedPx = collapsedPx,
                 collapse = collapseFraction,
@@ -1104,7 +1112,7 @@ fun PlaylistScreen(
                 onToggleInfo = { infoOpen = !infoOpen },
                 subscribers = state.subscribers,
                 monthlyListeners = state.monthlyListeners,
-                pageColor = pageColor,
+                pageColor = pageShade,
                 backdrop = pageBackdrop,
                 collapse = collapseFraction,
                 heroHeight = heroHeight,
@@ -1125,7 +1133,7 @@ fun PlaylistScreen(
             name = state.name,
             kind = state.kind,
             description = state.description,
-            pageColor = pageColor,
+            pageColor = pageShade,
             saved = state.saved,
             onToggleSaved = onToggleSaved,
             following = state.following.takeIf {
@@ -1352,7 +1360,7 @@ fun PlaylistScreen(
                         sort = sort,
                         mix = state.mixOn.takeIf { state.mix != null },
                         onToggleMix = onToggleMix,
-                        mixUnder = pageColor,
+                        mixUnder = if (state.mix != null) pageShade() else Color.Unspecified,
                         onSortOpen = { sortOpen = it },
                         onAnchor = { sortAnchor = it },
                         sortTrigger = sortTrigger,
@@ -2204,7 +2212,7 @@ private fun DetailHeader(
     kind: MainViewModel.DetailKind,
     description: String,
     /** The page's own colour; the solid Play button prints its label in it. */
-    pageColor: Color,
+    pageColor: () -> Color,
     /** Whether the page is kept in the library; null hides the button. */
     saved: Boolean?,
     onToggleSaved: () -> Unit,
@@ -2413,43 +2421,7 @@ private fun DetailHeader(
                     tint = ink,
                 )
 
-                // The one solid control on the page, and the only one that says
-                // what it does in words.
-                //
-                // Black on a light page: there a white slab barely stands off the
-                // background, and its label, in the page's own pale colour, all
-                // but disappears into it. Past the threshold the button is the
-                // one dark shape on the page, with a white label.
-                val lightPage = pageColor.luminance() > LIGHT_PAGE_LUMINANCE
-                val playFill = if (lightPage) Color.Black else Color.White
-                val playInk = if (lightPage) Color.White else pageColor
-                // A mixed page plays as a mix, and its button says so: the
-                // page's glass instead of the solid slab, lit by the ring the
-                // official app turns round its own.
-                if (mixOn) MixPlayButton(onPlay = onPlay, backdrop = backdrop, ink = ink, under = pageColor) else
-                Row(
-                    Modifier
-                        .softShadow(ContinuousCapsule, elevation = 20.dp, spot = 0.32f)
-                        .clip(ContinuousCapsule)
-                        .background(playFill)
-                        .pressable(onPlay, shape = ContinuousCapsule, pressedScale = 0.96f)
-                        .padding(horizontal = 30.dp, vertical = 15.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        PhosphorIcons.Fill.Play,
-                        contentDescription = null,
-                        tint = playInk,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        stringResource(R.string.play),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = playInk,
-                    )
-                }
+                PagePlayButton(mixOn = mixOn, onPlay = onPlay, backdrop = backdrop, ink = ink, ground = pageColor)
 
                 // Keeping the music, where the reference keeps it: opposite
                 // shuffle, on the other side of the button that starts it.
@@ -2677,7 +2649,7 @@ private fun HeroArt(
     artworkUrl: String?,
     motionUrl: String?,
     name: String,
-    pageColor: Color,
+    pageColor: () -> Color,
     heroPx: Int,
     collapsedPx: Int,
     collapse: () -> Float,
@@ -2707,7 +2679,7 @@ private fun HeroArt(
     dev.lelonio.square.ui.components.HeroBackdrop(
         artworkUrl = artworkUrl,
         title = name,
-        pageColor = pageColor,
+        pageColor = pageColor(),
         motionUrl = motionUrl,
         imageAspect = imageAspect,
         pending = pending,
@@ -2759,9 +2731,10 @@ private fun HeroArt(
                 val drift = (heroPx - collapsedPx) * collapse() * PARALLAX
                 val end = minOf(artPx.toFloat(), heroPx - drift)
                 val fade = FOOT_FADE.toPx()
+                val tone = pageColor()
                 drawRect(
                     brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(pageColor.copy(alpha = 0f), pageColor),
+                        listOf(tone.copy(alpha = 0f), tone),
                         startY = end - fade,
                         endY = end,
                     ),
@@ -2774,6 +2747,60 @@ private fun HeroArt(
                 keepContent(record)
             },
     )
+}
+
+/**
+ * The one solid control on the page, and the only one that says what it does
+ * in words.
+ *
+ * Black on a light page: there a white slab barely stands off the background,
+ * and its label, in the page's own pale colour, all but disappears into it.
+ * Past the threshold the button is the one dark shape on the page, with a
+ * white label.
+ */
+@Composable
+private fun PagePlayButton(
+    mixOn: Boolean,
+    onPlay: () -> Unit,
+    backdrop: Backdrop,
+    ink: Color,
+    /** The page's colour, asked for here so that its fade is this button's alone. */
+    ground: () -> Color,
+) {
+    val pageColor = ground()
+    val lightPage = pageColor.luminance() > LIGHT_PAGE_LUMINANCE
+    val playFill = if (lightPage) Color.Black else Color.White
+    val playInk = if (lightPage) Color.White else pageColor
+    // A mixed page plays as a mix, and its button says so: the page's glass
+    // instead of the solid slab, lit by the ring the official app turns round
+    // its own.
+    if (mixOn) {
+        MixPlayButton(onPlay = onPlay, backdrop = backdrop, ink = ink, under = pageColor)
+        return
+    }
+    Row(
+        Modifier
+            .softShadow(ContinuousCapsule, elevation = 20.dp, spot = 0.32f)
+            .clip(ContinuousCapsule)
+            .background(playFill)
+            .pressable(onPlay, shape = ContinuousCapsule, pressedScale = 0.96f)
+            .padding(horizontal = 30.dp, vertical = 15.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            PhosphorIcons.Fill.Play,
+            contentDescription = null,
+            tint = playInk,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            stringResource(R.string.play),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = playInk,
+        )
+    }
 }
 
 /**
@@ -2801,7 +2828,7 @@ private fun ArtistHeader(
     /** The channel's subscribers, as YouTube words the number; null elsewhere. */
     subscribers: String?,
     monthlyListeners: String?,
-    pageColor: Color,
+    pageColor: () -> Color,
     backdrop: Backdrop,
     collapse: () -> Float,
     heroHeight: Dp,
@@ -2941,7 +2968,7 @@ private fun ArtistHeader(
                     Icon(
                         PhosphorIcons.Fill.Play,
                         contentDescription = stringResource(R.string.play),
-                        tint = pageColor,
+                        tint = pageColor(),
                         modifier = Modifier
                             // Measured off the reference: their triangle is
                             // about 45% of the circle across, and ours was 30%

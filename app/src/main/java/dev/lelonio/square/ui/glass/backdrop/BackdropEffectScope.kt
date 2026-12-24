@@ -53,6 +53,16 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
     var backdropGround: androidx.compose.ui.graphics.Color?
 
     /**
+     * Vendored addition: whether this surface can read the page from a
+     * [SharedCapture] rather than from a layer of its own. An effect that can
+     * work from one puts itself in [shared] and leaves [renderEffect] alone.
+     */
+    val sharesCapture: Boolean
+
+    /** The glass drawn from a shared picture, in place of the recorded layer. */
+    var shared: SharedGlass?
+
+    /**
      * Vendored addition: whether the end of a hold fades from the old capture
      * to the new one. Off for an effect that draws shapes of its own inside
      * the capture (a blend group): there the old capture is the old outlines,
@@ -61,6 +71,19 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
      */
     var handsOver: Boolean
 }
+
+/** What a surface needs to be drawn from a [SharedCapture]; see [BackdropEffectScope.shared]. */
+class SharedGlass(
+    internal val shader: RuntimeShader,
+    /** The page's blur in the surface's pixels, as the platform's radius. */
+    internal val radius: Float,
+    /** The frost's, or nothing where there is none. */
+    internal val cloudRadius: Float = 0f,
+    /** How much more, or less, the page's bright parts count in its blur. */
+    internal val weight: Float = 1f,
+    /** Whether the glass reads nothing from behind it at all. */
+    internal val clear: Boolean = false,
+)
 
 internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeShaderCache {
 
@@ -75,6 +98,8 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     override var backdropShown: (() -> Float)? = null
     override var backdropGround: androidx.compose.ui.graphics.Color? = null
     override var handsOver: Boolean = true
+    override var sharesCapture: Boolean = false
+    override var shared: SharedGlass? = null
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
 
@@ -115,6 +140,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         backdropShown = null
         backdropGround = null
         handsOver = true
+        shared = null
         effects()
     }
 
@@ -125,6 +151,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         layoutDirection = LayoutDirection.Ltr
         padding = 0f
         renderEffect = null
+        shared = null
         runtimeShaderCache.clear()
     }
 }

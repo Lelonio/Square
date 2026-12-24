@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -69,6 +71,12 @@ fun CanvasSurface(
      * clip is throwing.
      */
     onTone: (List<Color>) -> Unit = {},
+    /**
+     * How often they have been read. The caller's, where they are to outlast this
+     * view: read again each time it is made, the field under the clip was eased to
+     * new colours for seconds, and every pane of glass with it.
+     */
+    reads: MutableIntState = remember(url) { mutableIntStateOf(0) },
 ) {
     val context = LocalContext.current
 
@@ -119,8 +127,12 @@ fun CanvasSurface(
         // under the clip never stopped changing, and with it every pane of
         // glass that refracts it: half the GPU's time on each frame of a
         // Canvas, for a field the clip covers from top to foot.
-        var reads = 0
-        while (reads < TONE_READS) {
+        var next = reads.intValue > 0
+        while (reads.intValue < TONE_READS) {
+            if (next) {
+                kotlinx.coroutines.delay(TONE_SECOND_READ_MS)
+                next = false
+            }
             if (!view.isAvailable) {
                 kotlinx.coroutines.delay(TONE_INTERVAL_MS)
                 continue
@@ -132,8 +144,8 @@ fun CanvasSurface(
                     frame.footColumns().also { frame.recycle() }
                 }
                 tone.value(columns)
-                reads++
-                if (reads < TONE_READS) kotlinx.coroutines.delay(TONE_SECOND_READ_MS)
+                reads.intValue++
+                next = true
             } else {
                 kotlinx.coroutines.delay(TONE_INTERVAL_MS)
             }

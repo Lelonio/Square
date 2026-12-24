@@ -175,6 +175,8 @@ fun GlassProgressBar(
             thumbSize = DpSize(THUMB_HELD, THUMB_HELD),
             thumbRestScale = 14f / 36f,
             thumbPressedScale = 1f,
+            // The player catches up with the song as it opens.
+            springs = { PlayerMorph.arrivedWhole() },
             // As tall as the held thumb, or the part of it past the slider's
             // edge was cut off and it came out flattened underneath; but
             // taking the old bar's 28dp in the column, so nothing around it

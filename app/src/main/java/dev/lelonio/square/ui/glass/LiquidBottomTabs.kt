@@ -10,6 +10,7 @@
 
 package dev.lelonio.square.ui.glass
 
+import dev.lelonio.square.ui.glass.morph.glassAsleep
 import dev.lelonio.square.ui.glass.morph.liquidGlassIndicator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
@@ -61,6 +62,7 @@ import androidx.compose.ui.util.lerp
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.layerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
+import dev.lelonio.square.ui.glass.backdrop.RestingGlass
 import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
 import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.ui.glass.backdrop.effects.lens
@@ -477,6 +479,16 @@ fun LiquidBottomTabs(
                             alpha = resting
                         )
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                    },
+                    // At rest it is a tint on the bar, which is under it as it
+                    // is: drawing the bar and the page into it again made the
+                    // same picture a second time on every frame.
+                    resting = {
+                        if (surfaceBackdrop != null && glassAsleep(dampedDragAnimation.pressProgress)) {
+                            RestingGlass.Covered
+                        } else {
+                            RestingGlass.None
+                        }
                     }
                 )
         )
@@ -498,6 +510,9 @@ fun LiquidBottomTabs(
                     effects = slotLens,
                     highlight = null,
                     shadow = null,
+                    resting = {
+                        if (glassAsleep(dampedDragAnimation.pressProgress)) RestingGlass.Straight else RestingGlass.None
+                    },
                 )
         )
     }
