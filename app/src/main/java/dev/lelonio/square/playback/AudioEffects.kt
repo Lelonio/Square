@@ -143,6 +143,23 @@ object AudioEffects {
         store.edit().putFloat(KEY_REVERB, wanted).commit()
     }
 
+    /** Whether an episode of a podcast is what plays; see [turnTo]. */
+    private var episode = false
+
+    private fun speedKey() = if (episode) KEY_EPISODE_SPEED else KEY_SPEED
+
+    /**
+     * Told what plays now. Episodes have a tempo of their own: the button on
+     * one sped up every song after it too, where there is no button to set it
+     * back. Returns the tempo to go on at, null where it stays as it is.
+     */
+    fun turnTo(episode: Boolean): Float? {
+        val store = prefs ?: return null
+        if (episode == this.episode) return null
+        this.episode = episode
+        return store.getFloat(speedKey(), 1f).takeIf { it != _speed.value }
+    }
+
     /**
      * Records what was last sent to the player, so a restart can restore it.
      *
@@ -157,7 +174,7 @@ object AudioEffects {
         _speed.value = speed
         _pitch.value = pitch
         store.edit()
-            .putFloat(KEY_SPEED, speed)
+            .putFloat(speedKey(), speed)
             .putFloat(KEY_PITCH, pitch)
             .commit()
     }
@@ -165,6 +182,7 @@ object AudioEffects {
     private const val FILE_NAME = "spot_audio_effects"
     private const val KEY_REVERB = "reverb"
     private const val KEY_SPEED = "speed"
+    private const val KEY_EPISODE_SPEED = "episode_speed"
     private const val KEY_PITCH = "pitch"
     private const val KEY_KARAOKE = "karaoke"
     private const val KEY_ACAPELLA = "acapella"

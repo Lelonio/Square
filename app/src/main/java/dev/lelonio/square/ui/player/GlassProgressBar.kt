@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.lelonio.square.ui.glass.LiquidSlider
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
+import dev.lelonio.square.ui.glass.sliderSemantics
+import dev.lelonio.square.ui.library.formatDuration
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -134,6 +137,11 @@ fun GlassProgressBar(
         androidx.compose.foundation.layout.Spacer(modifier.fillMaxWidth().height(BAR_ROOM))
         return
     }
+    // For a screen reader: the time, once a second and not at every frame the
+    // position moves in.
+    val second by remember(positionMs) { derivedStateOf { positionMs.value / 1000 } }
+    val reading = { "${formatDuration(second * 1000)} / ${formatDuration(durationMs)}" }
+    val readValue = { progressOf(second * 1000, durationMs) }
     if (backdrop != null) {
         // Where the finger left the thumb, held until playback gets there. Let
         // go straight away and the thumb slid back to the old position, then
@@ -175,6 +183,8 @@ fun GlassProgressBar(
             thumbSize = DpSize(THUMB_HELD, THUMB_HELD),
             thumbRestScale = 14f / 36f,
             thumbPressedScale = 1f,
+            reading = reading,
+            readValue = readValue,
             // As tall as the held thumb, or the part of it past the slider's
             // edge was cut off and it came out flattened underneath; but
             // taking the old bar's 28dp in the column, so nothing around it
@@ -202,6 +212,9 @@ fun GlassProgressBar(
             // The touch target is taller than the bar. A 6dp-high capsule is
             // accurate to look at and almost impossible to grab.
             .height(28.dp)
+            .sliderSemantics(readValue, 0f..1f, reading = reading) {
+                if (durationMs > 0) onSeek((it * durationMs).toLong())
+            }
             .pointerInput(durationMs) {
                 width = size.width.toFloat()
                 detectTapGestures { offset ->

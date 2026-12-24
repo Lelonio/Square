@@ -3932,6 +3932,7 @@ fun SquareApp(
                                     player?.playbackParameters =
                                         PlaybackParameters(preset.speed, preset.pitch)
                                     AudioEffects.setReverb(preset.reverbAmount)
+                                    AudioEffects.setEightD(preset.eightD)
                                 },
                                 onSavePreset = {
                                     viewModel.saveEffectPreset(
@@ -3939,6 +3940,7 @@ fun SquareApp(
                                         playback.speed,
                                         playback.pitch,
                                         reverb,
+                                        AudioEffects.eightD.value,
                                     )
                                 },
                                 onDeletePreset = viewModel::deleteEffectPreset,
@@ -4749,6 +4751,7 @@ fun SquareApp(
                             showTutorial = false
                             viewModel.setOnboarded(true)
                         },
+                        fromSettings = showTutorial,
                     )
                 }
             }

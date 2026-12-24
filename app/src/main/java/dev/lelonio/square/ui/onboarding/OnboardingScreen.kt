@@ -90,8 +90,15 @@ fun OnboardingScreen(
     language: String,
     onLanguage: (String) -> Unit,
     onFinish: () -> Unit,
+    /** Opened from the settings: back from its first page closes it, not the app. */
+    fromSettings: Boolean = false,
 ) {
     var step by remember { mutableIntStateOf(0) }
+    // Back is a step back, as the arrow at the top is. Left to what is behind,
+    // it went back there, unseen, while this stayed where it was.
+    androidx.activity.compose.BackHandler(enabled = step > 0 || fromSettings) {
+        if (step > 0) step-- else onFinish()
+    }
     val loggedIn = state is MainViewModel.UiState.Ready
     // The engine page only where Soloist runs (arm64).
     val context = androidx.compose.ui.platform.LocalContext.current

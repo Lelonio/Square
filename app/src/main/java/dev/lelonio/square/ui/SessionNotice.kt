@@ -23,6 +23,8 @@ import dev.lelonio.square.ui.glass.backdrop.Backdrop
 import dev.lelonio.square.R
 import dev.lelonio.square.ui.glass.pressable
 import dev.lelonio.square.ui.player.GlassSurface
+import dev.lelonio.square.ui.theme.Ink
+import dev.lelonio.square.ui.theme.InkDim
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 /**
@@ -65,12 +67,12 @@ fun SessionExpiredNotice(
                     stringResource(title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = Ink,
                 )
                 Text(
                     stringResource(body),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = InkDim,
                 )
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -81,13 +83,13 @@ fun SessionExpiredNotice(
                         stringResource(R.string.web_api_expired_action),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = Ink,
                         modifier = Modifier.pressable(onClick = onReconnect),
                     )
                     Text(
                         stringResource(R.string.later),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = InkDim,
                         modifier = Modifier.pressable(onClick = onDismiss),
                     )
                 }

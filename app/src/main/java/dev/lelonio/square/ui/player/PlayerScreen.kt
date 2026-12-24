@@ -635,6 +635,11 @@ fun PlayerScreen(
     var qualityOpen by remember { mutableStateOf(false) }
     var qualityAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     val qualityTrigger = dev.lelonio.square.ui.components.rememberGlassMenuTrigger()
+    // The player is kept while it is shut, and an open menu with it.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { PlayerMorph.progress() <= 0.001f }
+            .collect { if (it) qualityOpen = false }
+    }
     val upperBackdrop = when {
         panel != PlayerPanel.NONE -> groundBackdrop
         coverMoving -> groundBackdrop
@@ -699,8 +704,17 @@ fun PlayerScreen(
     // the views — lyrics, queue, effects, credits — to the right; see SongCard.
     val readingSideways = sideways
     // The cover is the card's on its side, so the views start at the lyrics.
+    // Turned back, the cover it was is there again, unless another view was
+    // picked meanwhile.
+    var lyricsForItsSide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sideways, panel) {
-        if (sideways && panel == PlayerPanel.NONE) panel = PlayerPanel.LYRICS
+        if (sideways && panel == PlayerPanel.NONE) {
+            lyricsForItsSide = true
+            panel = PlayerPanel.LYRICS
+        } else if (lyricsForItsSide && (!sideways || panel != PlayerPanel.LYRICS)) {
+            lyricsForItsSide = false
+            if (panel == PlayerPanel.LYRICS) panel = PlayerPanel.NONE
+        }
     }
 
     // The words on their own, as Apple Music does it: while a song plays over
@@ -728,8 +742,10 @@ fun PlayerScreen(
     // the phone's own timeout it dimmed and locked halfway through a verse,
     // which on a page meant to be read from across the room is the page going
     // away. Only while it plays: paused, the phone sleeps as it would anyway.
+    // And only while they can be read: the player can stay made while shut (see
+    // NowPlayingSheet), with its lyrics open.
     val hostView = androidx.compose.ui.platform.LocalView.current
-    val keepAwake = lyricsReading && state.wantsPlay
+    val keepAwake = lyricsReading && state.wantsPlay && !shut
     DisposableEffect(hostView, keepAwake) {
         if (keepAwake) hostView.keepScreenOn = true
         onDispose { if (keepAwake) hostView.keepScreenOn = false }

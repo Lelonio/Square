@@ -2254,8 +2254,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .map { BuiltInPresets + it }
             .stateIn(viewModelScope, SharingStarted.Eagerly, BuiltInPresets)
 
-    fun saveEffectPreset(name: String, speed: Float, pitch: Float, reverb: Float) {
-        container.effectPresets.save(name, speed, pitch, reverb)
+    fun saveEffectPreset(name: String, speed: Float, pitch: Float, reverb: Float, eightD: Float) {
+        container.effectPresets.save(name, speed, pitch, reverb, eightD)
     }
 
     fun deleteEffectPreset(id: String) = container.effectPresets.delete(id)

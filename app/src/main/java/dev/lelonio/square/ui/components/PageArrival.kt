@@ -232,8 +232,10 @@ fun AnimatedVisibilityScope.TabPage(
         try {
             progress.collect { }
             // Not while a change is under way: answered in the middle of one, the
-            // page stood still and the other change ran over it.
-            if (!TabMotion.moving) back?.invoke()
+            // page stood still and the other change ran over it. Once that one
+            // is through, unless another tab has been tapped by then.
+            snapshotFlow { TabMotion.moving }.first { !it }
+            if (transition.targetState == EnterExitState.Visible) back?.invoke()
         } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
         }
     }

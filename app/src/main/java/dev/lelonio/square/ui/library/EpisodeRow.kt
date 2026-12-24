@@ -182,7 +182,7 @@ internal fun EpisodeRow(
             ) {
                 Icon(
                     if (isCurrent && playing) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
-                    contentDescription = stringResource(R.string.play),
+                    contentDescription = stringResource(if (isCurrent && playing) R.string.pause else R.string.play),
                     // Whatever reads on the ink it sits on, the page's own
                     // colour being anything the cover made it.
                     tint = if (ink.luminance() > 0.5f) Color.Black else Color.White,
