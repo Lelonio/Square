@@ -96,11 +96,25 @@ class MediaBrowseTree(
      * A service is not re-created when the language changes and below Android 13
      * its configuration is the phone's, not the app's — the same reason the
      * engine asks [SquareApplication.language] rather than its own resources.
+     * Made again for another language: the service outlives the change.
      */
-    private val strings: Context = app.language.wrap(app)
+    private val strings: Context
+        get() {
+            val tag = app.language.tag.value
+            wrapped?.let { (language, context) -> if (language == tag) return context }
+            return app.language.wrap(app).also { wrapped = tag to it }
+        }
+
+    private var wrapped: Pair<String, Context>? = null
+
+    /** The language changed: the car reads the names of the shelves again. */
+    fun reworded(session: MediaLibrarySession) = session.notifyChildrenChanged(ID_ROOT, 2, null)
 
     /** Track lists already resolved, keyed by the node they were listed under. */
     private val trackCache = mutableMapOf<String, List<CatalogTrack>>()
+
+    /** When each of them was read, on the clock that does not jump. */
+    private val trackReadAt = mutableMapOf<String, Long>()
 
     /** Playlist names, so a queue built from the car is labelled like one built in the app. */
     private val nodeLabels = mutableMapOf<String, String>()
@@ -446,16 +460,21 @@ class MediaBrowseTree(
         )
 
         parentId == ID_PLAYLISTS -> {
-            if (!engineReady()) emptyList() else lock.withLock {
-                Catalog.playlists().map { playlist ->
-                    nodeLabels[playlist.uri] = playlist.name
-                    browsable(
-                        playlist.uri,
-                        playlist.name,
-                        MediaMetadata.MEDIA_TYPE_PLAYLIST,
-                        playlist.artworkUrl?.let(Uri::parse),
-                    )
-                }
+            // The source in use: Spotify's engine is not even running with the
+            // other one chosen, and waiting for it ended in an empty shelf.
+            val playlists = when {
+                app.activeBackend.id != dev.lelonio.square.backend.BackendId.SPOTIFY -> app.activeBackend.playlists()
+                engineReady() -> lock.withLock { Catalog.playlists(strings.getString(R.string.unnamed)) }
+                else -> emptyList()
+            }
+            playlists.map { playlist ->
+                nodeLabels[playlist.uri] = playlist.name
+                browsable(
+                    playlist.uri,
+                    playlist.name,
+                    MediaMetadata.MEDIA_TYPE_PLAYLIST,
+                    playlist.artworkUrl?.let(Uri::parse),
+                )
             }
         }
 
@@ -464,31 +483,48 @@ class MediaBrowseTree(
         parentId == ID_RECENT ->
             app.recentStore.tracks.value.map { playable(ID_RECENT, it) }
 
-        parentId.startsWith("spotify:") ->
-            tracksOf(parentId).map { playable(parentId, it) }
+        parentId.startsWith("spotify:") || app.youtubeBackend.owns(parentId) ->
+            tracksOf(parentId, opened = true).map { playable(parentId, it) }
 
         else -> emptyList()
     }
 
     /**
-     * The tracks of a node, resolved once.
+     * The tracks of a node, read again when it is [opened] a while after the
+     * last time: kept for as long as the service ran, a song added to a list
+     * did not reach the car until the app had been stopped.
      *
      * Each track is its own access-point round trip, so the list is capped: a
      * car screen shows a handful of rows at a time and nobody scrolls two
      * thousand of them while driving.
      */
-    private suspend fun tracksOf(parentId: String): List<CatalogTrack> {
+    private suspend fun tracksOf(parentId: String, opened: Boolean = false): List<CatalogTrack> {
         if (parentId == ID_RECENT) return app.recentStore.tracks.value
-        trackCache[parentId]?.let { return it }
-        if (!engineReady()) return emptyList()
+        fun kept(): List<CatalogTrack>? = trackCache[parentId]?.takeIf {
+            val age = android.os.SystemClock.elapsedRealtime() - (trackReadAt[parentId] ?: 0L)
+            !opened || age < TRACKS_FRESH_MS
+        }
+        kept()?.let { return it }
+        val youtube = app.youtubeBackend.owns(parentId)
+        if (!youtube && !engineReady()) return trackCache[parentId].orEmpty()
 
         return lock.withLock {
-            trackCache[parentId] ?: runCatching {
-                Catalog.tracks(Catalog.contextTrackUris(parentId).take(TRACK_LIMIT))
+            kept() ?: runCatching {
+                if (youtube) {
+                    app.youtubeBackend.tracksOf(parentId).take(TRACK_LIMIT)
+                } else {
+                    Catalog.tracks(Catalog.contextTrackUris(parentId).take(TRACK_LIMIT))
+                }
             }.getOrElse {
                 android.util.Log.w(TAG, "tracks of $parentId failed: $it")
-                emptyList()
-            }.also { if (it.isNotEmpty()) trackCache[parentId] = it }
+                // What was there before, rather than nothing.
+                trackCache[parentId].orEmpty()
+            }.also {
+                if (it.isNotEmpty()) {
+                    trackCache[parentId] = it
+                    trackReadAt[parentId] = android.os.SystemClock.elapsedRealtime()
+                }
+            }
         }
     }
 
@@ -568,6 +604,11 @@ class MediaBrowseTree(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+        // Asked for in words: the item has nothing in it but those.
+        mediaItems.singleOrNull()?.takeIf { it.mediaId.isEmpty() }?.let {
+            return@future spoken(mediaSession, it.requestMetadata.searchQuery)
+        }
+
         ensurePlayerFor(
             mediaItems.getOrNull(startIndex.coerceAtLeast(0))?.mediaId
                 ?: mediaItems.firstOrNull()?.mediaId,
@@ -599,6 +640,30 @@ class MediaBrowseTree(
         )
     }
 
+    /**
+     * "Play … on Square", said to the assistant or in the car: what the search
+     * finds for the words, from the first of it on.
+     *
+     * With nothing found this fails, which the session takes as a request to
+     * ignore. Handed on as it came, the item had no address any player knows,
+     * and took the place of the queue that was playing.
+     */
+    private suspend fun spoken(session: MediaSession, query: String?): MediaSession.MediaItemsWithStartPosition {
+        if (query.isNullOrBlank()) {
+            // Only "play music": what is there already, or was last.
+            if (session.player.mediaItemCount == 0) {
+                return resumption() ?: throw UnsupportedOperationException("nothing to resume")
+            }
+            session.player.play()
+            throw UnsupportedOperationException("playing on")
+        }
+        val tracks = search(query)
+        if (tracks.isEmpty()) throw UnsupportedOperationException("nothing found for what was asked")
+        ensurePlayerFor(tracks.first().uri)
+        val node = searchNode(query)
+        return MediaSession.MediaItemsWithStartPosition(tracks.map { queueItem(it, node) }, 0, 0L)
+    }
+
     override fun onAddMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
@@ -622,7 +687,7 @@ class MediaBrowseTree(
                             // Only a real context can be handed to the engine as
                             // one; a search result list is a set of tracks that
                             // happen to be together.
-                            if (parentId.startsWith("spotify:")) {
+                            if (parentId.startsWith("spotify:") || app.youtubeBackend.owns(parentId)) {
                                 putString(EXTRA_CONTEXT_URI, parentId)
                                 putBoolean(EXTRA_CONTEXT_ORDERED, true)
                             } else {
@@ -732,6 +797,9 @@ class MediaBrowseTree(
         const val SEARCH_PREFIX = "sq/q/"
 
         const val TRACK_LIMIT = 100
+
+        /** How long a list opened from the car is not read again. */
+        private const val TRACKS_FRESH_MS = 60_000L
         const val SEARCH_LIMIT = 30
 
         const val CONNECT_TRIES = 40

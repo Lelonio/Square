@@ -70,8 +70,9 @@ pub fn rootlist() -> EngineResult<String> {
                         let meta = contents.meta_items.get(index);
                         let name = meta
                             .map(|meta| meta.attributes.name())
-                            .filter(|name| !name.is_empty())
-                            .unwrap_or("Senza nome");
+                            // Empty for a list without one: the word for that
+                            // is the app's, in its own language.
+                            .unwrap_or_default();
                         let artwork = meta.and_then(|meta| image_url(meta.attributes.picture()));
                         // Whose it is, from the index itself: the Web API answers 404
                         // for Spotify's own lists to an application in development

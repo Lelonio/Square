@@ -351,16 +351,17 @@ object Catalog {
      */
     const val DJ_URI = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq"
 
-    /** The account's own playlists. */
     /** Whether a playlist is the account's own, from the playlist service; see catalog.rs. */
     suspend fun playlistMine(uri: String): Boolean? = withContext(Dispatchers.IO) {
         runCatching { json.decodeFromString<Boolean?>(NativeBridge.playlistMine(uri)) }.getOrNull()
     }
 
-    suspend fun playlists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
+    /** The account's playlists, [unnamed] in place of a name for one that has none. */
+    suspend fun playlists(unnamed: String): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         json.decodeFromString<List<CatalogPlaylist>>(NativeBridge.rootlist())
             // Kept out unless the DJ is on: played as a list, it has nothing in it.
             .filterNot { it.uri == DJ_URI && !dev.lelonio.square.backend.spotify.SpotifyDj.enabled }
+            .map { if (it.name.isBlank()) it.copy(name = unnamed) else it }
     }
 
     /**
@@ -380,21 +381,5 @@ object Catalog {
         runCatching { json.decodeFromString<String?>(NativeBridge.playlistName(uri)) }
             .onFailure { android.util.Log.w("SquareCatalog", "no name for $uri: $it") }
             .getOrNull()
-    }
-
-    /**
-     * Tracks of the account's first playlist.
-     *
-     * A placeholder for a real browse screen, and currently the only listing
-     * that works: `spotify:user:{id}:collection` — Liked Songs — is not a valid
-     * context for the access point's context endpoint and answers 503, so the
-     * collection needs a different call than the one playlists use.
-     *
-     * @param limit how many tracks to resolve. Each is its own access-point
-     *   round trip, so a whole playlist is not something to fetch eagerly.
-     */
-    suspend fun firstPlaylistTracks(limit: Int = 50): List<CatalogTrack> {
-        val first = playlists().firstOrNull() ?: error("nessuna playlist trovata nell'account")
-        return tracks(contextTrackUris(first.uri).take(limit))
     }
 }
