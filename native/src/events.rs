@@ -29,7 +29,9 @@
 //! Nor is it lost: one that cannot be sent (offline, or a connection that
 //! carries nothing) is kept on disk in [`outbox`] and sent once a session is
 //! there again, so music heard from the downloads on a train still reaches
-//! the account's history.
+//! the account's history. That account's: it is kept beside its login, which is
+//! deleted whole when the listener signs out. In the cache, where it used to
+//! be, it stayed for whoever signed in next, and clearing the cache lost it.
 
 use librespot_core::session::Session;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -315,6 +317,22 @@ async fn send(session: &Session, body: &[u8]) -> Sent {
     }
 }
 
+/// Moves what an older build kept in the cache over to `dir`, once.
+pub fn settle_in(cache: &str, dir: &str) {
+    let _ = std::fs::create_dir_all(dir);
+    for name in [outbox::FILE_NAME, pending::FILE_NAME] {
+        let old = std::path::Path::new(cache).join(name);
+        let new = std::path::Path::new(dir).join(name);
+        if new.exists() {
+            let _ = std::fs::remove_file(&old);
+        } else if old.exists() {
+            if let Err(e) = std::fs::rename(&old, &new) {
+                log::warn!("{name} not moved: {e}");
+            }
+        }
+    }
+}
+
 /// Events that could not be sent, kept on disk until they can.
 ///
 /// One per line, the body in hex: a body is text fields separated by tabs, and
@@ -329,7 +347,7 @@ pub mod outbox {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
-    const FILE_NAME: &str = "unsent-events";
+    pub(super) const FILE_NAME: &str = "unsent-events";
     /// About six thousand events, which is weeks of listening; past that the
     /// oldest stay and the newest are let go, rather than the disk filling.
     const LIMIT_BYTES: u64 = 2 * 1024 * 1024;
@@ -440,7 +458,7 @@ pub mod pending {
     use super::{EndReason, EventService, Listen};
     use std::path::{Path, PathBuf};
 
-    const FILE_NAME: &str = "pending-listen";
+    pub(super) const FILE_NAME: &str = "pending-listen";
 
     pub struct Pending {
         pub track_hex: String,

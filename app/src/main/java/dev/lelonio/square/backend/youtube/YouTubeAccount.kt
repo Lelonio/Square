@@ -162,7 +162,12 @@ class YouTubeAccount(context: Context) {
     fun reapply() = applyToInnerTube()
 
     fun save(cookie: String, visitorData: String, dataSyncId: String, name: String) {
+        // The channel chosen before goes with the library it was chosen in:
+        // sent along with another account's, YouTube refuses the pair.
+        val sameLibrary = prefs.getString(KEY_DATA_SYNC_ID, null) == dataSyncId
+        if (!sameLibrary) _pageId.value = null
         prefs.edit()
+            .apply { if (!sameLibrary) remove(KEY_PAGE_ID) }
             .putString(KEY_COOKIE, cookie)
             .putString(KEY_VISITOR_DATA, visitorData)
             .putString(KEY_DATA_SYNC_ID, dataSyncId)
@@ -241,6 +246,7 @@ class YouTubeAccount(context: Context) {
 
     fun signOut() {
         prefs.edit().clear().apply()
+        _pageId.value = null
         _accountName.value = null
         _expired.value = false
         // The web view's store too, or the next sign-in would walk straight

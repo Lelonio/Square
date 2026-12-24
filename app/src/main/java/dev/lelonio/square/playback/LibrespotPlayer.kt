@@ -802,6 +802,12 @@ class LibrespotPlayer(
                 NativeBridge.reconnect()
             } finally {
                 handler.post {
+                    // Tried once here and never again: left at that, a server
+                    // that did not answer in that moment was offline until the
+                    // network changed.
+                    if (OfflineMode.reason.value == OfflineMode.Reason.NO_SESSION && !NetworkWatch.gone) {
+                        SessionKeeper.sessionMissing()
+                    }
                     reconnecting = false
                     engineQueueStale = true
                     val continuation = afterReconnect

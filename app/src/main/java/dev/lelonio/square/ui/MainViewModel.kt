@@ -2722,11 +2722,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The engine's own credential too, or the next launch would log itself
         // back in with it and signing out would mean nothing.
         dev.lelonio.square.auth.EngineCredentials.clear(getApplication())
+        PlaybackService.signedOut(getApplication())
         container.recentStore.clear()
         listeningSync?.cancel()
         lastListeningSync = 0L
         viewModelScope.launch { container.listeningStore.clear() }
         container.playlistOrder.clear()
+        container.widgetPlaylists.clear(BackendId.SPOTIFY)
+        dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
+        // Whose playlists are one's own is told by it; the old account's left
+        // the next one without "edit" and "delete" on its own lists.
+        meId = null
         // Somebody else's library must not be sitting in the cache when the
         // next account signs in.
         contextCache.clear()
@@ -3785,6 +3791,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun retryOnline(): Boolean {
         container.downloadSettings.setOfflineMode(false)
+        dev.lelonio.square.playback.OfflineMode.setManual(false)
         withContext(Dispatchers.IO) {
             runCatching { NativeBridge.setOfflineOnly(false) }
             runCatching { NativeBridge.reconnect() }
@@ -3793,6 +3800,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val offline = runCatching { NativeBridge.isOffline }.getOrDefault(false)
         dev.lelonio.square.playback.OfflineMode.setNoSession(offline)
         dev.lelonio.square.playback.OfflineMode.setSlow(false)
+        // Asked for while the network was still finding its feet, one try got
+        // nowhere and there was never another: the tries that go on by
+        // themselves end with the switch, and nothing had begun them again.
+        val live = runCatching { NativeBridge.isConnected }.getOrDefault(false)
+        if (!live && !dev.lelonio.square.playback.NetworkWatch.gone) {
+            dev.lelonio.square.playback.SessionKeeper.sessionMissing()
+        }
         if (!offline) {
             // The library was built from the download index while there was no
             // session; now there is one, and it is a different library.
@@ -4435,14 +4449,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (page.tracks.isEmpty()) return
         viewModelScope.launch {
             if (container.downloads.owners.value.containsKey(uri)) {
-                // Only what is actually being fetched. Cancelling every track
-                // of the playlist would work — the engine clears the mark
-                // before each download — but it would also be several hundred
-                // JNI calls to stop the one or two that are running.
-                val inFlight = container.downloads.progress.value.keys.toList()
-                container.downloads.removeOwner(uri)
-                inFlight.forEach { runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(it) } }
-                sweepOrphans()
+                letGoOf(uri)
             } else {
                 // The page's own cover, kept like the songs are. It is one
                 // picture against a playlist's worth of audio, and without it
@@ -4549,6 +4556,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 startRequestedDownloads()
             }
         }
+    }
+
+    /** Stops keeping the page [uri] on the phone, and deletes what only it wanted. */
+    private suspend fun letGoOf(uri: String) {
+        // Only what is actually being fetched. Cancelling every track
+        // of the playlist would work — the engine clears the mark
+        // before each download — but it would also be several hundred
+        // JNI calls to stop the one or two that are running.
+        val inFlight = container.downloads.progress.value.keys.toList()
+        container.downloads.removeOwner(uri)
+        inFlight.forEach { runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(it) } }
+        sweepOrphans()
     }
 
     /** Everything, gone. The files first, then what pointed at them. */
@@ -5590,9 +5609,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!uri.startsWith("spotify:") && container.activeBackend.owns(uri)) {
             val before = _playlist.value.tracks
             _playlist.value = _playlist.value.copy(tracks = before.filterNot { it.uri == track.uri })
-            invalidateContext(uri)
+            dropContext(uri)
             viewModelScope.launch {
                 runCatching { container.activeBackend.removeFromPlaylist(uri, track.uri) }
+                    .onSuccess { invalidateContext(uri) }
                     .onFailure {
                         android.util.Log.e(TAG, "remove from playlist failed: ${chain(it)}", it)
                         if (_playlist.value.uri == uri) {
@@ -5607,7 +5627,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         val before = _playlist.value.tracks
         _playlist.value = _playlist.value.copy(tracks = before.filterNot { it.uri == track.uri })
-        invalidateContext(uri)
+        dropContext(uri)
 
         viewModelScope.launch {
             runCatching {
@@ -5624,7 +5644,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-            }.onFailure {
+            }.onSuccess { invalidateContext(uri) }.onFailure {
                 android.util.Log.e(TAG, "remove from playlist failed: ${chain(it)}", it)
                 _takenOut.value = _takenOut.value - "$uri|${track.uri}"
                 // Only if the screen is still showing the same playlist.
@@ -5673,7 +5693,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val track = before[from]
         val moved = before.toMutableList().apply { add(to, removeAt(from)) }
         _playlist.value = state.copy(tracks = moved)
-        invalidateContext(uri)
+        dropContext(uri)
         viewModelScope.launch {
             runCatching {
                 if (uri.startsWith("spotify:")) {
@@ -5681,7 +5701,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     container.activeBackend.moveInPlaylist(uri, track.uri, moved.getOrNull(to + 1)?.uri)
                 }
-            }.onFailure {
+            }.onSuccess { invalidateContext(uri) }.onFailure {
                 android.util.Log.e(TAG, "move in playlist failed: ${chain(it)}", it)
                 // Only if nothing else has changed the list since.
                 if (_playlist.value.uri == uri && _playlist.value.tracks === moved) {
@@ -5868,13 +5888,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val uri = _playlist.value.uri?.takeIf { it.startsWith("spotify:playlist:") } ?: return
         _suggestions.value = _suggestions.value.copy(tracks = _suggestions.value.tracks.filterNot { it.uri == track.uri })
         _playlist.value = _playlist.value.copy(tracks = _playlist.value.tracks + track)
-        invalidateContext(uri)
+        dropContext(uri)
         viewModelScope.launch {
             runCatching {
                 writeToPlaylist(uri, listOf(track.uri), add = true) {
                     container.api.addToPlaylist(uri.substringAfterLast(':'), AddTracksRequestDto(listOf(track.uri)))
                 }
             }
+                .onSuccess { invalidateContext(uri) }
                 .onFailure {
                     android.util.Log.e(TAG, "add suggestion failed: ${chain(it)}", it)
                     if (_playlist.value.uri == uri) {
@@ -6101,7 +6122,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         runCatching { container.activeBackend.deletePlaylist(uri) }
-            .onSuccess { dev.lelonio.square.data.PlaylistCovers.forget(uri) }
+            .onSuccess {
+                dev.lelonio.square.data.PlaylistCovers.forget(uri)
+                container.widgetPlaylists.forget(uri, container.activeBackend.id)
+                dev.lelonio.square.widget.SquareWidget.refresh(getApplication())
+                // Its songs with it: there is no page left to let go of them from.
+                container.downloads.ensureLoaded()
+                if (container.downloads.owners.value.containsKey(uri)) letGoOf(uri)
+            }
             .onFailure {
                 android.util.Log.e(TAG, "delete playlist failed: ${chain(it)}", it)
                 val current = _state.value as? UiState.Ready
@@ -6109,13 +6137,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _state.value = current.copy(playlists = before)
                 }
             }
-        invalidateContext(uri)
+        dropContext(uri)
+    }
+
+    /**
+     * The same without following it: for a change that is only on screen so
+     * far. A kept list read again before the service had the change came back
+     * as it was, and was filed over it.
+     */
+    private fun dropContext(uri: String) {
+        contextCache.remove(uri)
+        viewModelScope.launch { container.contextCache.remove(uri) }
     }
 
     /** Drops a context from both caches so the next open re-reads it. */
     private fun invalidateContext(uri: String) {
-        contextCache.remove(uri)
-        viewModelScope.launch { container.contextCache.remove(uri) }
+        dropContext(uri)
         // A song just added to, or taken out of, a list that is kept: read
         // again now rather than on the next open, so the download follows the
         // change while the listener is still looking at it. Spotify's too:
