@@ -11,6 +11,9 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.hardware.HardwareBuffer
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -55,9 +58,15 @@ import kotlin.math.floor
  * still worked out for every pixel of the screen; only the blurred page behind
  * them is small, and it is blurred by more than what it loses.
  *
- * The picture is made in the frame it is for. It is asked for once the whole
- * window has been recorded (see [SharedCaptureHost]) and drawn into a buffer
- * the panes already point at; the render thread takes the two in that order.
+ * There is one render thread, and handing it a picture right before the window
+ * has the window wait until the picture is drawn. A phone with little time to
+ * spare lost frames to that wherever a page scrolled. So while a page moves, its
+ * picture is made once the window's frame is done and the render thread has
+ * nothing to do, and the panes show it on the next one: a frame behind, out of
+ * focus as it is. Where there is no such moment the panes keep the picture they
+ * have a little longer. Only one that cannot wait, the first or one of a page
+ * that has come to a stand, is made in the frame it is for, into a buffer the
+ * panes already point at. See [SharedCaptureHost].
  */
 internal object SharedCaptures {
 
@@ -131,8 +140,11 @@ internal object SharedCaptures {
         host?.get()?.askAgain(millis)
     }
 
-    /** Makes every picture somebody reads. True if any was made. */
-    fun take(): Boolean {
+    /**
+     * Makes every picture somebody reads. True if any was made. Not [changed],
+     * the frame is only there for the panes to show the last one.
+     */
+    fun take(changed: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
         frame++
         for (pane in clear) pane.unchanged()
@@ -140,7 +152,27 @@ internal object SharedCaptures {
         try {
             // The newest first: a page inside a page has panes of its own,
             // and they are part of what the outer picture shows.
-            for (i in captures.indices.reversed()) if (captures[i].take()) any = true
+            for (i in captures.indices.reversed()) if (captures[i].take(changed)) any = true
+        } catch (e: Exception) {
+            android.util.Log.e("SharedCapture", "off for this run", e)
+            broken = true
+        }
+        return any
+    }
+
+    /** Whether a picture may be put off in a frame that is [changed], or has been already. */
+    fun mayBeLate(changed: Boolean): Boolean =
+        Build.VERSION.SDK_INT >= 34 && if (changed) captures.isNotEmpty() else captures.any { it.isPutOff }
+
+    /**
+     * Makes the pictures that were put off, the frame they were put off in
+     * having been drawn. True if the next frame has to be asked for to show one.
+     */
+    fun takeLate(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return false
+        var any = false
+        try {
+            for (i in captures.indices.reversed()) if (captures[i].takeLate()) any = true
         } catch (e: Exception) {
             android.util.Log.e("SharedCapture", "off for this run", e)
             broken = true
@@ -153,6 +185,9 @@ internal object SharedCaptures {
 internal interface SharedCaptureUser {
     /** What it covers, in the first source's pixels; null while it is nowhere. */
     fun coveredBySource(): Rect?
+
+    /** What it covered as the last picture was made. */
+    var coveredThen: Rect?
 
     /** Redrawn over the pane when the picture under it is new; see [touch]. */
     val damage: RenderNode
@@ -175,6 +210,7 @@ internal class SharedCaptureReader(
     private var self: LayoutCoordinates? = null
 
     override val damage = RenderNode("PaneDamage")
+    override var coveredThen: Rect? = null
 
     override fun unchanged() = onUnchanged()
 
@@ -294,6 +330,9 @@ internal class SharedCapture(
         val users = LinkedHashSet<SharedCaptureUser>()
         val bands = ArrayList<RenderNode>()
         var effect: RenderEffect? = null
+
+        /** What of the page the picture has of it. */
+        var has: List<Rect> = emptyList()
     }
 
     private val levels = ArrayList<Level>()
@@ -318,6 +357,12 @@ internal class SharedCapture(
 
     /** When it was made. */
     private var madeAt = 0L
+
+    /** For how many frames the next one has been put off; see [takeLate]. */
+    private var putOff = 0
+
+    /** Whether the last one was made after its frame, and only has to be shown. */
+    private var late = false
 
     /** The buffer, as the panes read it. State: a new one has them draw again. */
     private var texture by mutableStateOf<BitmapShader?>(null, referentialEqualityPolicy())
@@ -376,6 +421,7 @@ internal class SharedCapture(
         height = h
         capacity = levels.size
         whole = false
+        for (level in levels) level.has = emptyList()
         val made = HardwareBuffer.create(
             w, h * capacity, PixelFormat.RGBA_8888, 1,
             HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
@@ -409,20 +455,21 @@ internal class SharedCapture(
         root.discardDisplayList()
     }
 
-    fun take(): Boolean {
+    fun take(changed: Boolean): Boolean {
         if (failures > 0) {
             if (failures > MOST_FAILURES) SharedCaptures.giveUp() else renew()
         }
-        val renderer = renderer ?: return false
+        if (renderer == null) return false
+        // Only there to show it: a picture of this frame would ask for another.
+        val showing = !changed && late
+        late = false
+        if (showing) return false
         if (sources.first().unseen()) {
             whole = false
+            putOff = 0
             return false
         }
-        val first = sources.first().layerCoordinates?.takeIf { it.isAttached } ?: return false
-        val shown = sources.filter {
-            !it.graphicsLayer.isReleased && it.hasRecording && it.layerCoordinates?.isAttached == true
-        }
-        if (shown.isEmpty()) return false
+        if (shownSources().isEmpty()) return false
         // Nothing moves in the page while something opens over it: one picture
         // of all of it, wherever the panes get to on the way.
         val flat = sources.all { it.flat }
@@ -445,6 +492,53 @@ internal class SharedCapture(
             }
         }
 
+        if (!still && canWait()) {
+            putOff++
+            return false
+        }
+        return make(still)
+    }
+
+    /**
+     * Whether the panes can do with the picture they have for this frame, and
+     * the next be made after it: they are still over what it shows, and it is
+     * not too old.
+     */
+    private fun canWait(): Boolean = putOff < MOST_PUT_OFF && levels.all { level ->
+        level.users.all { user ->
+            val r = user.coveredBySource() ?: return@all true
+            val left = ((r.left - REACH_PX) / shrink).coerceIn(0f, width.toFloat())
+            val top = ((r.top - REACH_PX) / shrink).coerceIn(0f, height.toFloat())
+            val right = ((r.right + REACH_PX) / shrink).coerceIn(0f, width.toFloat())
+            val bottom = ((r.bottom + REACH_PX) / shrink).coerceIn(0f, height.toFloat())
+            right <= left || bottom <= top ||
+                level.has.any { it.left <= left && it.top <= top && it.right >= right && it.bottom >= bottom }
+        }
+    }
+
+    val isPutOff: Boolean get() = putOff > 0
+
+    /** Makes the picture [take] put off. True if there is one to be shown now. */
+    fun takeLate(): Boolean {
+        if (!isPutOff || sources.first().unseen()) return false
+        late = make(still = false, after = true)
+        return late
+    }
+
+    private fun shownSources(): List<LayerBackdrop> {
+        if (sources.first().layerCoordinates?.isAttached != true) return emptyList()
+        return sources.filter {
+            !it.graphicsLayer.isReleased && it.hasRecording && it.layerCoordinates?.isAttached == true
+        }
+    }
+
+    /** Has the page drawn as it is recorded, all of it or what the panes see: now, or [after] the frame. */
+    private fun make(still: Boolean, after: Boolean = false): Boolean {
+        val renderer = renderer ?: return false
+        val shown = shownSources()
+        if (shown.isEmpty()) return false
+        val first = sources.first().layerCoordinates ?: return false
+        putOff = 0
         val canvas = root.beginRecording(width, height * capacity)
         var drawn = false
         try {
@@ -452,8 +546,9 @@ internal class SharedCapture(
                 val bands = if (still && level.users.isNotEmpty()) {
                     listOf(Rect(0f, 0f, width.toFloat(), height.toFloat()))
                 } else {
-                    bandsOf(level)
+                    bandsOf(level, after)
                 }
+                level.has = bands
                 bands.forEachIndexed { i, band ->
                     val node = level.bands.getOrNull(i) ?: RenderNode("SharedCaptureBand").also {
                         it.setRenderEffect(level.effect ?: blurOf(level.radius, level.weight).also { e -> level.effect = e })
@@ -507,12 +602,19 @@ internal class SharedCapture(
     /**
      * What of the page [level]'s panes can show, in the picture's pixels:
      * stripes across it, so a button at the top and the bar at the bottom do
-     * not have the page between them blurred too.
+     * not have the page between them blurred too. For a picture shown on the
+     * [next] frame, with where a pane that is on its way will be by then.
      */
-    private fun bandsOf(level: Level): List<Rect> {
+    private fun bandsOf(level: Level, next: Boolean): List<Rect> {
         val grow = level.radius * 0.57735f * 2.5f + REACH_PX
         val rects = level.users.mapNotNull { user ->
-            val r = user.coveredBySource() ?: return@mapNotNull null
+            val at = user.coveredBySource() ?: return@mapNotNull null
+            val then = user.coveredThen
+            user.coveredThen = at
+            val r = if (!next || then == null || then == at || then.size != at.size) at else {
+                val on = at.translate(at.topLeft - then.topLeft)
+                Rect(minOf(at.left, on.left), minOf(at.top, on.top), maxOf(at.right, on.right), maxOf(at.bottom, on.bottom))
+            }
             val l = floor((r.left - grow) / shrink).coerceIn(0f, width.toFloat())
             val t = floor((r.top - grow) / shrink).coerceIn(0f, height.toFloat())
             val e = ceil((r.right + grow) / shrink).coerceIn(0f, width.toFloat())
@@ -561,6 +663,9 @@ internal class SharedCapture(
         /** How old a picture of something at rest may get; see [LayerBackdrop.rests]. */
         private const val RENEW_AFTER_MS = 1000L
 
+        /** For how many frames running a picture is put off, should the render thread never be done in time. */
+        private const val MOST_PUT_OFF = 3
+
         /** Pictures that may fail one after the other before it is taken as never working. */
         private const val MOST_FAILURES = 8
 
@@ -586,17 +691,25 @@ internal class SharedCapture(
  * its last layer, and the window must not have been handed to the renderer
  * yet. A view drawn after the content is asked at exactly that point, whenever
  * anything in the content was drawn again; at rest nothing is, and no picture
- * is made.
+ * is made. One that can wait is made when the renderer is through with that
+ * frame, unless the next has been handed to it by then.
  */
 class SharedCaptureHost(context: Context) : FrameLayout(context) {
 
     private var drawing = false
 
+    /** Whether the frame has anything new in it, and whether the next one will. */
+    private var changed = false
+    private var changesNext = false
+
     private val afterContent = object : View(context) {
         override fun onDraw(canvas: android.graphics.Canvas) {
             drawing = false
             if (!canvas.isHardwareAccelerated) return
-            SharedCaptures.take()
+            val new = changed
+            changed = changesNext
+            changesNext = false
+            SharedCaptures.take(new)
         }
     }.apply {
         // Drawn again on every frame, it counted as changed each time, up in
@@ -609,6 +722,7 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
     private var asked = false
     private val again = Runnable {
         asked = false
+        changed = true
         afterContent.invalidate()
     }
 
@@ -616,6 +730,26 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
         if (asked) return
         asked = true
         postDelayed(again, millis)
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Counts the window's frames. */
+    private var frames = 0L
+
+    /** Asked for before the frame is drawn, as after that it would be told of the next. */
+    private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+        val frame = ++frames
+        if (Build.VERSION.SDK_INT >= 29 && SharedCaptures.mayBeLate(changed)) {
+            viewTreeObserver.registerFrameCommitCallback {
+                main.sendMessageAtFrontOfQueue(
+                    Message.obtain(main) {
+                        if (frames == frame && isAttachedToWindow && SharedCaptures.takeLate()) afterContent.invalidate()
+                    }.apply { isAsynchronous = true },
+                )
+            }
+        }
+        true
     }
 
     private val onDraw = ViewTreeObserver.OnDrawListener {
@@ -632,12 +766,19 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
         super.onDescendantInvalidated(child, target)
         if (child === afterContent || !SharedCaptures.wanted) return
         // Asked for while the frame is being drawn, it is the next one's.
-        if (drawing) afterContent.post { afterContent.invalidate() } else afterContent.invalidate()
+        if (drawing) {
+            changesNext = true
+            afterContent.post { afterContent.invalidate() }
+        } else {
+            changed = true
+            afterContent.invalidate()
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnDrawListener(onDraw)
+        viewTreeObserver.addOnPreDrawListener(beforeDraw)
         SharedCaptures.attach(this)
     }
 
@@ -649,6 +790,7 @@ class SharedCaptureHost(context: Context) : FrameLayout(context) {
     override fun onDetachedFromWindow() {
         SharedCaptures.detach(this)
         viewTreeObserver.removeOnDrawListener(onDraw)
+        viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         super.onDetachedFromWindow()
     }
 }
