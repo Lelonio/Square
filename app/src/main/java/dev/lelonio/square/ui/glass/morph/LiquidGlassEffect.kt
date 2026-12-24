@@ -44,6 +44,12 @@ fun BackdropEffectScope.liquidGlassMaterial(
      * own shadow is drawn outside it.
      */
     groupShadow: Boolean = false,
+    /**
+     * The page's blur, as the platform's radius in the surface's pixels, where
+     * the surface shares its picture of the page (see SharedCapture) and has
+     * not blurred it itself.
+     */
+    sharedBlurPx: Float = 0f,
 ) {
     if (!isRuntimeShaderSupported() || !LiquidGlassRenderer.enabled) return
     if (size.width <= 0f || size.height <= 0f) return
@@ -56,7 +62,9 @@ fun BackdropEffectScope.liquidGlassMaterial(
     // surface's layer by its radius on each side, nearly four times the
     // pixels on a chip, for an edge that reads the same.
     val frostRadius = if (settings.effectiveFrost > 0f) blurRadiusForSigma(settings.effectiveFrost * dpr) else 0f
-    if (frostRadius * FROST_REACH > padding) padding = frostRadius * FROST_REACH
+    // Sharp glass is not shared: the picture is small, and only its blur hides it.
+    val shares = sharesCapture && (settings.clear || sharedBlurPx > 0f || frostRadius > 0f)
+    if (!shares && frostRadius * FROST_REACH > padding) padding = frostRadius * FROST_REACH
     // Under a frost the page shows only as its colours, which move slowly
     // however fast the page does: a capture held while it scrolls is taken
     // again less often, and each taking costs the frost's whole chain.
@@ -73,7 +81,13 @@ fun BackdropEffectScope.liquidGlassMaterial(
         ?: (size.minDimension / 2f)
 
     val shader = runCatching {
-        if (groupShapes == null) obtainRuntimeShader("LiquidGlassOne", LiquidGlassShader.SOURCE_SINGLE_ONE) else obtainRuntimeShader("LiquidGlassSingle", LiquidGlassShader.SOURCE_SINGLE)
+        when {
+            // Said once, in the program itself: see LiquidGlassShader.fixed.
+            shares && groupShapes == null -> LiquidGlassShader.fixed("one", LiquidGlassShader.SOURCE_SHARED_ONE, settings).let { obtainRuntimeShader(it, it) }
+            shares -> obtainRuntimeShader("LiquidGlassShared", LiquidGlassShader.SOURCE_SHARED)
+            groupShapes == null -> obtainRuntimeShader("LiquidGlassOne", LiquidGlassShader.SOURCE_SINGLE_ONE)
+            else -> obtainRuntimeShader("LiquidGlassSingle", LiquidGlassShader.SOURCE_SINGLE)
+        }
     }.onFailure(LiquidGlassRenderer::unavailable).getOrNull() ?: return
 
     // The surface, as it sits in the recorded layer: inset by the padding
@@ -235,6 +249,16 @@ fun BackdropEffectScope.liquidGlassMaterial(
         shader.setFloatUniform("uShadowB", 0f, 0f, 0f, 0f)
     }
 
+    if (shares) {
+        shared = dev.lelonio.square.ui.glass.backdrop.SharedGlass(
+            shader = shader,
+            radius = if (frostRadius > 0f) ghostRadius(frostRadius) else sharedBlurPx,
+            cloudRadius = frostRadius,
+            weight = if (frostRadius > 0f) settings.frostWeight else 1f,
+            clear = settings.clear,
+        )
+        return
+    }
     if (frostRadius > 0f && android.os.Build.VERSION.SDK_INT >= 33) {
         val rows = frostRows(settings, frostRadius, shapes?.size ?: 1, shapeData, blendPx * contentScale) ?: return
         renderEffect = rows
@@ -306,8 +330,7 @@ private fun BackdropEffectScope.frostRows(
     // is a little over the quarter of the frost's that stands in for the
     // frost when it is off, so the frost is never the less blurred of the
     // two; at a sixth, text behind a dark bar still showed through.
-    val sigma = radius * 0.57735f + 0.5f
-    val ghostRadius = blurRadiusForSigma(sigma * GHOST_SHARE)
+    val ghostRadius = ghostRadius(radius)
     val ghost = when {
         ghostRadius <= 0f -> weighted
         weighted == null -> android.graphics.RenderEffect.createBlurEffect(
@@ -323,6 +346,10 @@ private fun BackdropEffectScope.frostRows(
         android.graphics.BlendMode.PLUS,
     ).asComposeRenderEffect()
 }
+
+/** The ghost's radius under a frost of [radius]; see frostRows. */
+private fun ghostRadius(radius: Float): Float =
+    blurRadiusForSigma((radius * 0.57735f + 0.5f) * GHOST_SHARE)
 
 /** The ghost's blur, as a share of the frost's sigma; see frostRows. */
 private const val GHOST_SHARE = 0.3f
@@ -370,6 +397,14 @@ fun BackdropEffectScope.liquidGlassIndicator(
     val stablePinch = 1f - (1f - fade) * (1f - fade)
     liquidGlassMaterial(settings.copy(visibility = fade, pinchStrength = stablePinch * pinchStrength))
 }
+
+/**
+ * Whether an indicator pressed by [progress] has no glass to draw: from
+ * Android 13 on [liquidGlassIndicator] does nothing at rest, where the chains
+ * before it are frosted.
+ */
+fun glassAsleep(progress: Float): Boolean =
+    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && progress <= 0f
 
 /**
  * How much of the resting indicator — the plain filled pill — still shows at

@@ -18,6 +18,13 @@ interface Backdrop {
 
     val isCoordinatesDependent: Boolean
 
+    /**
+     * The recorded pages this is made of, where it is made of nothing else: what
+     * a [SharedCapture] can take a picture of. Null where it draws anything of
+     * its own, and empty where it shows nothing.
+     */
+    val captureSources: List<dev.lelonio.square.ui.glass.backdrop.backdrops.LayerBackdrop>? get() = null
+
     fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,

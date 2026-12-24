@@ -60,6 +60,12 @@ open class ContinuousRoundedRectangle(
         val bottomRight = (if (layoutDirection == Ltr) bottomEnd else bottomStart).fastCoerceIn(0f, maxRadius)
         val bottomLeft = (if (layoutDirection == Ltr) bottomStart else bottomEnd).fastCoerceIn(0f, maxRadius)
 
+        // All four the same is a plain round rectangle, as the glass itself
+        // draws it and as the GPU can cut it out as it goes; see the capsule.
+        if (topLeft == topRight && topLeft == bottomRight && topLeft == bottomLeft) {
+            return Outline.Rounded(androidx.compose.ui.geometry.RoundRect(size.toRect(), androidx.compose.ui.geometry.CornerRadius(topLeft)))
+        }
+
         return continuity.createRoundedRectangleOutline(
             size = size,
             topLeft = topLeft,
@@ -180,7 +186,14 @@ private data class ContinuousCapsuleImpl(
         bottomEnd: Float,
         bottomStart: Float,
         layoutDirection: LayoutDirection
-    ): Outline = continuity.createCapsuleOutline(size)
+    ): Outline {
+        // A plain round end, which is what the glass itself ends in: the two
+        // are a fraction of a pixel apart, and the GPU cuts this one out as it
+        // goes. The curve is a path, and every path is first drawn into a
+        // picture of its own, four times over for its edge, on every frame.
+        val radius = size.minDimension * 0.5f
+        return Outline.Rounded(androidx.compose.ui.geometry.RoundRect(size.toRect(), androidx.compose.ui.geometry.CornerRadius(radius)))
+    }
 
     override fun toString(): String {
         return "ContinuousCapsule(continuity=$continuity)"

@@ -582,7 +582,12 @@ fun Modifier.liquidGlass(
     } else {
         1f
     }
-    val resolutionScale = (if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)) * travelScale
+    // Frosted without a bend, it reads the page's shared picture where there is
+    // one, which is small already.
+    val sharedBlur = !upstreamCapable && Build.VERSION.SDK_INT >= 34 &&
+        (config.style == GlassStyle.BLUR || !applyEdgeEffects) &&
+        dev.lelonio.square.ui.glass.backdrop.SharedCaptures.availableTo(androidx.compose.ui.platform.LocalView.current)
+    val resolutionScale = (if (upstreamCapable || sharedBlur) 1f else backdropScale.coerceIn(0.05f, 1f)) * travelScale
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current
@@ -808,6 +813,7 @@ fun Modifier.liquidGlass(
         config.depthEffect,
         config.chromaticAberration,
         upstream,
+        sharedBlur,
         upstreamSettings,
         upstreamBlurPx,
         touch,
@@ -817,7 +823,8 @@ fun Modifier.liquidGlass(
     ) {
         if (upstream) {
             {
-                if (upstreamBlurPx > 0f) blur(upstreamBlurPx)
+                val share = sharesCapture
+                if (upstreamBlurPx > 0f && !share) blur(upstreamBlurPx)
                 if (group != null) {
                     val frame = group()
                     liquidGlassMaterial(
@@ -827,10 +834,16 @@ fun Modifier.liquidGlass(
                         groupShapes = frame.shapes,
                         blendPx = frame.blendPx,
                         groupShadow = lightPage,
+                        sharedBlurPx = upstreamBlurPx,
                     )
                 } else {
                     val pressed = touch?.invoke()
-                    liquidGlassMaterial(upstreamSettings, pressed?.position, pressed?.intensity ?: 0f)
+                    liquidGlassMaterial(
+                        upstreamSettings,
+                        pressed?.position,
+                        pressed?.intensity ?: 0f,
+                        sharedBlurPx = upstreamBlurPx,
+                    )
                 }
                 // After the material, which sets a hold of its own.
                 if (eased) holdRefreshMillis = EASED_FRAME_MS
@@ -840,11 +853,17 @@ fun Modifier.liquidGlass(
             }
         } else {
         {
-            if (chainSaturation != 1f) {
-                colorControls(saturation = chainSaturation)
-            }
-            if (chainBlurPx > 0f) {
-                blur(chainBlurPx)
+            if (sharedBlur && sharesCapture && chainBlurPx > 0f && Build.VERSION.SDK_INT >= 34) {
+                val shader = obtainRuntimeShader("SharedBlur", dev.lelonio.square.ui.glass.morph.LiquidGlassShader.SOURCE_SHARED_PLAIN)
+                shader.setFloatUniform("uSaturation", chainSaturation)
+                shared = dev.lelonio.square.ui.glass.backdrop.SharedGlass(shader, radius = chainBlurPx)
+            } else {
+                if (chainSaturation != 1f) {
+                    colorControls(saturation = chainSaturation)
+                }
+                if (chainBlurPx > 0f) {
+                    blur(chainBlurPx)
+                }
             }
             if (eased) holdRefreshMillis = EASED_FRAME_MS
             if (barsMoving()) holdRefreshMillis = BARS_HOLD_MS

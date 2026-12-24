@@ -41,6 +41,17 @@ fun rememberLayerBackdrop(
     }
 }
 
+/**
+ * True once none of [changes] has changed for [millis], the time what follows from
+ * them takes to come and to settle. Asked while a frame is made; it composes nothing.
+ */
+@Composable
+fun rememberCalm(millis: Long, vararg changes: Any?): () -> Boolean {
+    val since = remember(*changes) { android.os.SystemClock.uptimeMillis() }
+    val latest = androidx.compose.runtime.rememberUpdatedState(since)
+    return remember(millis) { { android.os.SystemClock.uptimeMillis() - latest.value > millis } }
+}
+
 @Stable
 class LayerBackdrop internal constructor(
     val graphicsLayer: GraphicsLayer,
@@ -50,6 +61,43 @@ class LayerBackdrop internal constructor(
     override val isCoordinatesDependent: Boolean = true
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
+
+    override val captureSources: List<LayerBackdrop> = listOf(this)
+
+    /**
+     * Whether what is recorded stands still for now, whatever moves over it.
+     * Read as a frame is made: one picture of it then does for all of them.
+     */
+    var standsStill: () -> Boolean = { false }
+
+    /**
+     * Whether nothing on it is moving, for as long as that may last. Read as a
+     * frame is made: the panes over it keep the picture they have while other
+     * things on the screen go on. As a cover that was slow to load may still
+     * turn up on it unannounced, that picture is renewed once a second.
+     * See [rememberCalm].
+     */
+    var rests: () -> Boolean = { false }
+
+    /**
+     * True while something lies over all of it: no pane that reads it is to be
+     * seen, and no picture of it is made. The first one after is a new one, as
+     * what is on it may have changed meanwhile.
+     */
+    var unseen: () -> Boolean = { false }
+
+    /**
+     * Whether this is one colour from edge to edge and nothing else. A pane over
+     * it looks the same wherever it goes, for as long as [contentVersion] stays.
+     */
+    var flat: Boolean = false
+
+    /** Drawn over the page on the screen; see [dev.lelonio.square.ui.glass.backdrop.touch]. */
+    internal var damage: android.graphics.RenderNode? = null
+
+    internal fun touch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) damage?.let { dev.lelonio.square.ui.glass.backdrop.touch(it) }
+    }
 
     /**
      * Monotonic counter bumped by [LayerBackdropModifier]'s node each time this
