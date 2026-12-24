@@ -269,4 +269,15 @@ class LyricifyParserTest {
         )
         assertEquals(listOf("(W", "o", "o)"), clusters.map { it.text })
     }
+
+    @Test
+    fun movesEveryLineByTheOffsetTheFileGives() {
+        val raw = "[offset:250]\n[00:01.00]First\n[00:03.00]Second"
+        val lines = LyricifyParser.parseAutoToLyrics(raw)!!.lines
+        assertEquals(listOf(750L, 2750L), lines.map { it.startTimeMs })
+        assertEquals(750L, lines.first().words.first().startMs)
+        // The other way, and not at all.
+        assertEquals(1500L, LyricifyParser.parseAutoToLyrics("[offset:-500]\n[00:01.00]First")!!.lines.first().startTimeMs)
+        assertEquals(1000L, LyricifyParser.parseAutoToLyrics("[00:01.00]First")!!.lines.first().startTimeMs)
+    }
 }

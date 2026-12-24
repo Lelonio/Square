@@ -38,6 +38,10 @@ object SpotifyLyrics {
         durationMs: Long,
         allowNetwork: Boolean = true,
     ): Lyrics? {
+        // Talk, not a song: asked for by its title, an episode was given the
+        // words of a song called something like it.
+        if (dev.lelonio.square.data.SpotifyPodcasts.isPodcast(uri)) return null
+
         // Offline: the copy beside a download, or words this phone has shown
         // before, which LyricsLibrary kept.
         // Either only from the source the listener prefers, if they named one.

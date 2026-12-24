@@ -148,7 +148,10 @@ object KuGou {
             !(text.contains('：') || text.contains(':') ||
                 text.startsWith(title, ignoreCase = true) && text.contains(" - "))
         }
-        val sung = if (firstSung < 0) emptyList() else lines.drop(firstSung)
+        val sung = LyricifyParser.sooner(
+            if (firstSung < 0) emptyList() else lines.drop(firstSung),
+            LyricifyParser.offsetIn(krc),
+        )
         return sung.takeIf { it.isNotEmpty() }?.let { Lyrics(lines = it, synced = true) }
     }
 

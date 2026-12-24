@@ -63,7 +63,8 @@ object Stems {
     /** The model loaded, and which it is. */
     @Volatile private var loaded: Pair<Choice, VocalNet>? = null
     private val lock = Object()
-    private var loading: Choice? = null
+    /** One thread fetches and loads, whatever is chosen meanwhile; see [want]. */
+    private var working = false
 
     fun init(context: Context) {
         val app = context.applicationContext
@@ -105,49 +106,64 @@ object Stems {
     /** Asked for: downloaded if need be, then loaded, off the caller's thread. */
     fun want() {
         val context = appContext ?: return
-        val choice = _choice.value
         synchronized(lock) {
-            if (loaded?.first == choice || loading == choice) return
-            loading = choice
+            if (working || loaded?.first == _choice.value) return
+            working = true
         }
         Thread({
-            try {
-                // Earlier formats.
-                File(context.filesDir, "stems/kuielab_a_vocals.onnx").delete()
-                File(context.filesDir, "stems/kuielab_a_vocals_96.tflite").delete()
-                File(context.filesDir, "stems/parts").deleteRecursively()
-                val target = file(context, choice)
-                if (target.length() != choice.size) download(target, choice)
-                _state.value = State.LOADING
-                val parts = File(target.parentFile, choice.name.lowercase())
-                // Unpacked again whenever they are not from this download.
-                val unpacked = File(parts, "from")
-                if (!unpacked.exists() || unpacked.readText() != choice.sha256) {
-                    parts.deleteRecursively()
-                    VocalModel.unpack(target, parts)
-                    unpacked.writeText(choice.sha256)
-                }
-                val net: VocalNet = when (choice) {
-                    Choice.QUALITY -> MdxNet(VocalModel.open(parts))
-                    Choice.LIGHT -> SpleeterNet.open(parts)
-                }
+            while (true) {
+                val choice = _choice.value
+                load(context, choice)
+                // Another chosen while this one was on its way: that one now.
                 synchronized(lock) {
                     if (_choice.value == choice) {
-                        loaded = choice to net
-                        _state.value = State.READY
-                    } else {
-                        net.close()
+                        working = false
+                        return@Thread
                     }
                 }
-                android.util.Log.i(TAG, "model ready: $choice")
-            } catch (e: Throwable) {
-                android.util.Log.w(TAG, "model unavailable: $choice, $e")
-                if (_choice.value == choice) _state.value = State.FAILED
-            } finally {
-                synchronized(lock) { if (loading == choice) loading = null }
             }
         }, "stems-load").start()
     }
+
+    /** Fetches and opens [choice], and gives up as soon as it is no longer the one chosen. */
+    private fun load(context: Context, choice: Choice) {
+        try {
+            // Earlier formats.
+            File(context.filesDir, "stems/kuielab_a_vocals.onnx").delete()
+            File(context.filesDir, "stems/kuielab_a_vocals_96.tflite").delete()
+            File(context.filesDir, "stems/parts").deleteRecursively()
+            val target = file(context, choice)
+            if (target.length() != choice.size) download(target, choice)
+            stillChosen(choice)
+            _state.value = State.LOADING
+            val parts = File(target.parentFile, choice.name.lowercase())
+            // Unpacked again whenever they are not from this download.
+            val unpacked = File(parts, "from")
+            if (!unpacked.exists() || unpacked.readText() != choice.sha256) {
+                parts.deleteRecursively()
+                VocalModel.unpack(target, parts)
+                unpacked.writeText(choice.sha256)
+            }
+            val net: VocalNet = when (choice) {
+                Choice.QUALITY -> MdxNet(VocalModel.open(parts))
+                Choice.LIGHT -> SpleeterNet.open(parts)
+            }
+            synchronized(lock) {
+                if (_choice.value == choice) {
+                    loaded = choice to net
+                    _state.value = State.READY
+                } else {
+                    net.close()
+                }
+            }
+            android.util.Log.i(TAG, "model ready: $choice")
+        } catch (e: Throwable) {
+            android.util.Log.w(TAG, "model unavailable: $choice, $e")
+            if (_choice.value == choice) _state.value = State.FAILED
+        }
+    }
+
+    private fun stillChosen(choice: Choice) = check(_choice.value == choice) { "another model was chosen" }
 
     private fun download(target: File, choice: Choice) {
         _state.value = State.DOWNLOADING
@@ -166,6 +182,7 @@ object Stems {
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        stillChosen(choice)
                         got += n
                         _progress.value = (got.toFloat() / choice.size).coerceAtMost(1f)
                         digest.update(buffer, 0, n)
@@ -181,7 +198,7 @@ object Stems {
         }
         check(part.renameTo(target)) { "could not keep the model" }
         // The other model's download is not kept: one is enough room taken.
-        Choice.entries.filter { it != choice }.forEach { other ->
+        Choice.entries.filter { it != choice && it != _choice.value }.forEach { other ->
             File(target.parentFile, other.fileName).delete()
             File(target.parentFile, other.name.lowercase()).deleteRecursively()
         }

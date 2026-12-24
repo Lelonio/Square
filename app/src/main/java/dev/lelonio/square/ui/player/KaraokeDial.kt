@@ -225,8 +225,10 @@ fun KaraokeDial(
                                 // Off is a place you have to mean: without a
                                 // step down to it, easing the level towards
                                 // quiet turned the effect off altogether.
-                                if (level < OFF_BELOW) level = 0f
-                                change(level)
+                                // Only what is set is stepped, not the level
+                                // kept here: put back to nothing at every move,
+                                // a finger going slowly never got off it.
+                                change(if (level < OFF_BELOW) 0f else level)
                                 lastTouch = System.currentTimeMillis()
                             }
                         }

@@ -107,7 +107,9 @@ fun TranslationToggle(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pointer = event.changes.firstOrNull { it.id == first.id } ?: break
                         if (!pointer.pressed) break
-                        moved += kotlin.math.abs(pointer.position.y - first.position.y)
+                        // How far it got, not every step of it added up: a
+                        // finger resting on the button is never quite still.
+                        moved = maxOf(moved, kotlin.math.abs(pointer.position.y - first.position.y))
                         pointer.consume()
                     }
 

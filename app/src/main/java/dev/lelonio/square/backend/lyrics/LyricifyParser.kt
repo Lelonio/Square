@@ -379,8 +379,27 @@ object LyricifyParser {
     }
 
     fun parseAutoToLyrics(rawContent: String?): Lyrics? {
-        val lines = parseAuto(rawContent)
+        val lines = sooner(parseAuto(rawContent), offsetIn(rawContent))
         return lines.takeIf { it.isNotEmpty() }?.let { Lyrics(lines = it, synced = true) }
+    }
+
+    private val OFFSET = Regex("\\[offset:\\s*([+-]?\\d+)\\s*]", RegexOption.IGNORE_CASE)
+
+    /** What a file says all its times are off by, in milliseconds: `[offset:+250]`. */
+    fun offsetIn(raw: String?): Long = raw?.let { OFFSET.find(it) }?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
+    /** [lines] with every time in them [ms] sooner, which is what a positive offset means. */
+    fun sooner(lines: List<LyricLine>, ms: Long): List<LyricLine> {
+        if (ms == 0L) return lines
+        fun moved(time: Long) = (time - ms).coerceAtLeast(0)
+        return lines.map { line ->
+            line.copy(
+                startTimeMs = line.startTimeMs?.let(::moved),
+                endTimeMs = line.endTimeMs?.let(::moved),
+                words = line.words.map { it.copy(startMs = moved(it.startMs), endMs = moved(it.endMs)) },
+                backgroundLines = sooner(line.backgroundLines, ms),
+            )
+        }
     }
 
     fun parseWordSyncJson(jsonString: String?): List<LyricLine> {
