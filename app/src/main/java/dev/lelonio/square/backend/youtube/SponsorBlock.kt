@@ -162,9 +162,10 @@ class SponsorBlock(
         }
     }
 
+    /** Of a song and of a video opened as one, which is what there is most to skip in. */
     private fun videoIdOf(mediaId: String): String? =
-        mediaId.takeIf { it.startsWith(YouTubeBackend.TRACK_PREFIX) }
-            ?.removePrefix(YouTubeBackend.TRACK_PREFIX)
+        mediaId.takeIf(YouTubeBackend::isSong)
+            ?.let(YouTubeBackend::videoIdOfUri)
             ?.takeIf { it.isNotBlank() }
 
     private companion object {
