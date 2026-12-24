@@ -102,11 +102,21 @@ class SpotifyBackend(private val container: SquareApplication) : MusicBackend {
             return SearchResults()
         }
         searchNeedsSetup = false
-        return container.api.search(term, offset = offset).toResults(
+        suspend fun part(from: Int) = container.api.search(term, offset = from).toResults(
             artistLabel = labels.artist,
             albumLabel = labels.album,
             playlistLabel = labels.playlist,
         )
+        val first = part(offset)
+        // Two of its pages make one of the gateway's, which is what the next
+        // page of results is counted on from.
+        return try {
+            first.plus(part(offset + dev.lelonio.square.data.SEARCH_LIMIT))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            first
+        }
     }
 
     /**

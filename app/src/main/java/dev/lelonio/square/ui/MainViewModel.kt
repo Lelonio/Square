@@ -7450,7 +7450,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.api.search(
                 query = "\"This Is $name\"",
                 type = "playlist",
-                limit = 20,
             ).playlists?.items.orEmpty()
                 .filterNotNull()
                 .filter { it.owner?.id == "spotify" && it.name.lowercase().contains(needle) }
