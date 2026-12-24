@@ -44,6 +44,9 @@ into a place on the music (`Stamps`, `SongLine`):
    taken from the first sample after a flush (packets `F` and `N`), where the
    song is known to be at the position asked for, and kept through the run.
    A later word counts only when it is clearly of something else.
+   A seek into music Soloist already has starts again at once, and the position
+   is only said with the music going: how long that had been is then read off
+   Soloist's clock, not off the music. A word said during a pause is exact.
 
 The end of the old song, dissolving alone while the next one loads, is no time
 of the next one's: libpulse does not count it as played.

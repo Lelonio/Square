@@ -28,7 +28,10 @@ class Stamps(private val line: SongLine = SongLine()) {
      * song before, still dissolving after a skip or a seek while the next one
      * loads. The engine is at the start of the next all along.
      */
-    private class Gap(val wall: Double, val from: Double, var to: Double?)
+    private class Gap(val wall: Double, val from: Double, var to: Double?) {
+        /** When the engine played the first of what comes after it. */
+        var overAt = Double.NaN
+    }
     private val gaps = ArrayDeque<Gap>()
 
     /** The engine's last words on its song: a position, and the moment it was there. */
@@ -51,6 +54,10 @@ class Stamps(private val line: SongLine = SongLine()) {
             }
         }
         // The last piece before a pause is only told of with the first after it.
+        gaps.lastOrNull()?.let { gap ->
+            val to = gap.to
+            if (to != null && gap.overAt.isNaN() && atMusic > to) gap.overAt = atWall - PIECE_MS
+        }
         if (atWall > stillSince) {
             restedFrom = stillSince
             restedTo = atWall - PIECE_MS
@@ -94,6 +101,7 @@ class Stamps(private val line: SongLine = SongLine()) {
         if (gap.to == to || (gap.to != null && !surely)) return@synchronized
         if (gap.to != null) moves++
         gap.to = to
+        gap.overAt = Double.NaN
         words.firstOrNull { it.second >= gap.wall - SAID_WITH_MS }?.let { line.said(it.first, to, to) }
     }
 
@@ -111,6 +119,15 @@ class Stamps(private val line: SongLine = SongLine()) {
     fun place(positionMs: Long, atWall: Double, now: Double, speed: Double): Pair<Double, Boolean> = synchronized(this) {
         val (at, known) = musicAt(atWall, now, speed)
         val start = partStart(at)
+        // The run's beginning never said: a seek into music it already had
+        // starts again at once, and only says so with the music going. Its
+        // clock tells how long that had been, where the music, gone out as fast
+        // as the buffers took it, is well ahead.
+        val gap = gaps.lastOrNull()
+        if (known && gap?.to == start && at > start && at - start < SongLine.EARLY_MS && !gap.overAt.isNaN() && !line.placedIn(start)) {
+            val since = (atWall - gap.overAt).coerceIn(0.0, at - start)
+            return@synchronized line.said(positionMs, start + since, start, sure = true) to true
+        }
         val rested = if (still) atWall >= stillSince else atWall >= restedFrom && atWall <= restedTo
         if (known) line.said(positionMs, at, start, sure = rested || at == start) to true else line.reckoned(positionMs, at, start) to false
     }

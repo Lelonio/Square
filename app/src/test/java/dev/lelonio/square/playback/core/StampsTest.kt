@@ -90,6 +90,27 @@ class StampsTest {
         assertEquals(1_604.0 to true, stamps.place(4, said, music, 1.0))
     }
 
+    /**
+     * A seek into music the engine already has: it says where it is only once
+     * that is going, half a second of it gone out at once.
+     */
+    @Test fun aSeekSaidOnlyWithItsMusicIsPlacedByTheEnginesClock() {
+        play(1_000)
+        stamps.gap(wall, music)
+        wall += 110
+        stamps.sound(music)
+        repeat(50) {
+            wall += 0.1
+            stamps.stamp(wall, music)
+            music += 10
+        }
+        val said = wall
+        stamps.word(147_528, said)
+        play(300)
+        // It had been playing for five milliseconds, not for five hundred.
+        assertEquals(1_000.0 + 5, stamps.place(147_528, said, music, 1.0).first, 12.0)
+    }
+
     /** The first sound after a pause: the song goes on, it does not begin. */
     @Test fun aPlayAfterAPauseIsNoBeginning() {
         play(1_000)

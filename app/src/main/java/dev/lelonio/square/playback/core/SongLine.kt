@@ -49,6 +49,9 @@ class SongLine {
         if (part == partStart && abs(at - positionMs - origin) < EARLY_SLACK_MS) origin + positionMs else at
     }
 
+    /** Whether the run that began at [partStart] has its song placed for good. */
+    fun placedIn(partStart: Double): Boolean = synchronized(this) { firm && part == partStart }
+
     /** Music was lost: the next word starts anew. */
     fun broken() = synchronized(this) { part = Double.NaN }
 
@@ -57,7 +60,7 @@ class SongLine {
         return part == partStart && abs(told - origin) < slack
     }
 
-    private companion object {
+    internal companion object {
         /** Further off than an engine's word ever is. */
         const val SLACK_MS = 400.0
 
@@ -68,7 +71,7 @@ class SongLine {
          * separation of the voice.
          */
         const val EARLY_MS = 6_000.0
-        const val EARLY_SLACK_MS = 4_000.0
+        private const val EARLY_SLACK_MS = 4_000.0
         const val WORDS = 8
     }
 }
