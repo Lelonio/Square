@@ -156,6 +156,47 @@ class SoloistPlayer(
     /** Looks again once a song waited for may be shown playing regardless. */
     private val recheck = Runnable { invalidateState() }
 
+    /**
+     * Whether Soloist says it plays and no music has come of it for a while:
+     * the rest of the song did not load. It goes on saying "playing", not
+     * "buffering", and the time, which stands with the music, was run on by
+     * whatever shows it and jumped back every few seconds.
+     */
+    private var ranDry = false
+
+    /** The music clock at the last look, and since when it has stood there. */
+    private var musicAt = 0.0
+    private var musicSince = 0L
+    private var watchingMusic = false
+
+    private val musicWatch = object : Runnable {
+        override fun run() {
+            val due = wantPlay && state.playing && local == null && !inFile && !early &&
+                mirrored() == null && !awaitingSong()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val at = SoloistAudio.audiblePlayedMs()
+            if (!due || kotlin.math.abs(at - musicAt) >= 1) {
+                musicAt = at
+                musicSince = now
+            }
+            val dry = due && now - musicSince >= DRY_MS
+            if (dry != ranDry) {
+                ranDry = dry
+                resync = true
+                invalidateState()
+            }
+            watchingMusic = wantPlay && state.playing
+            if (watchingMusic) main.postDelayed(this, MUSIC_WATCH_MS)
+        }
+    }
+
+    private fun watchMusic() {
+        if (watchingMusic || !wantPlay || !state.playing) return
+        watchingMusic = true
+        musicSince = android.os.SystemClock.elapsedRealtime()
+        main.postDelayed(musicWatch, MUSIC_WATCH_MS)
+    }
+
     /** Stopped for another player: Soloist's own play meanwhile is not the listener's. */
     private var stoppedForOther = false
 
@@ -1024,6 +1065,7 @@ class SoloistPlayer(
         }
         main.removeCallbacks(recheck)
         if (awaitingSong()) main.postDelayed(recheck, AWAIT_RECHECK_MS)
+        watchMusic()
         turned()
         describeUnknown()
         scheduleCrossfade()
@@ -1399,7 +1441,7 @@ class SoloistPlayer(
             inFile -> turns.want && voice?.playing != true
             // Of the song shown: while the next one loads, the last is still
             // going, and its lyrics stood still for as long as that took.
-            else -> shown().status == "buffering" || (wantPlay && waiting)
+            else -> shown().status == "buffering" || (wantPlay && (waiting || ranDry))
         }
         val position = currentPosition()
         val builder = State.Builder().setAvailableCommands(COMMANDS)
@@ -2994,6 +3036,10 @@ class SoloistPlayer(
         /** More than this is no song's start Square has the music for; see holdUntilHeard. */
         private const val HELD_MAX_MS = 15_000.0
         private const val AWAIT_RECHECK_MS = 1_000L
+
+        /** How often the music is looked at, and how long it may stand before the song counts as loading. */
+        private const val MUSIC_WATCH_MS = 500L
+        private const val DRY_MS = 1_500L
 
         /** Below this a song not heard yet is shown at its start; see [startOf]. */
         private const val SONG_START_MS = 2_000L
