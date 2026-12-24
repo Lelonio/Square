@@ -56,7 +56,9 @@ fun TabHeader(
 ) {
     val account = LocalTabAccount.current
     val line = overline ?: account?.let {
-        listOf(it.service, it.name.takeIf { name -> name.isNotBlank() }).filterNotNull().joinToString(" · ")
+        // YouTube Music without an account goes by its own name: said once.
+        listOf(it.service, it.name.takeIf { name -> name.isNotBlank() && name != it.service })
+            .filterNotNull().joinToString(" · ")
     }
     Column(modifier.fillMaxWidth().padding(top = topPadding)) {
         Row(

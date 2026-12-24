@@ -723,6 +723,7 @@
     <string name="spotify_dj_failed">Le DJ n\'est pas disponible pour le moment. Réessayez plus tard.</string>
     <string name="spotify_dj_talking">parle</string>
     <string name="link_copied_open_browser">Impossible d\'ouvrir le navigateur. Le lien est copié : collez-le dedans.</string>
+    <string name="link_unknown">Ce lien n\'a pas pu être ouvert</string>
     <string name="youtube_signing_in">Connexion en cours…</string>
     <string name="youtube_sign_in_private">Votre mot de passe est envoyé uniquement à Google. Square conserve la session renvoyée par Google.</string>
     <string name="equalizer">Égaliseur</string>

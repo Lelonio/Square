@@ -4458,11 +4458,15 @@ fun CatalogTrack.openLink(): String {
  */
 fun openLinkOf(uri: String): String {
     val id = uri.substringAfterLast(':')
-    if (uri.startsWith("ytmusic:")) {
-        return "https://music.youtube.com/playlist?list=$id"
+    return when {
+        uri.startsWith("ytmusic:artist:") -> "https://music.youtube.com/channel/${id.removePrefix("MPLA")}"
+        uri.startsWith("ytmusic:album:") -> "https://music.youtube.com/browse/$id"
+        uri.startsWith("ytmusic:playlist:MPSP") -> "https://music.youtube.com/playlist?list=${id.removePrefix("MPSP")}"
+        uri.startsWith("ytmusic:") -> "https://music.youtube.com/playlist?list=$id"
+        // Liked Songs, whose address names its owner and no list.
+        uri.endsWith(":collection") -> "https://open.spotify.com/collection/tracks"
+        else -> "https://open.spotify.com/${uri.split(':').getOrNull(1) ?: "playlist"}/$id"
     }
-    val kind = uri.split(':').getOrNull(1) ?: "playlist"
-    return "https://open.spotify.com/$kind/$id"
 }
 
 /**

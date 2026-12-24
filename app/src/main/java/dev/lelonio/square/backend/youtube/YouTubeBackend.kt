@@ -214,25 +214,15 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     override suspend fun savedAlbums(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        runCatching {
-            libraryItems(SAVED_ALBUMS_BROWSE_ID)
-                .filterIsInstance<AlbumItem>()
-                .mapNotNull(::toCatalogPlaylist)
-        }.getOrElse {
-            android.util.Log.w(LOG_TAG, "saved albums unavailable: $it")
-            emptyList()
-        }
+        libraryItems(SAVED_ALBUMS_BROWSE_ID)
+            .filterIsInstance<AlbumItem>()
+            .mapNotNull(::toCatalogPlaylist)
     }
 
     /** The podcasts saved to the library, from YouTube Music's page of them. */
     override suspend fun savedShows(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        runCatching {
-            YouTube.savedPodcastShows().getOrThrow().mapNotNull(::toCatalogPlaylist)
-        }.getOrElse {
-            android.util.Log.w(LOG_TAG, "saved podcasts unavailable: $it")
-            emptyList()
-        }
+        YouTube.savedPodcastShows().getOrThrow().mapNotNull(::toCatalogPlaylist)
     }
 
     /** YouTube Music's own "New episodes" list, of the podcasts saved. */
@@ -249,21 +239,16 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     /** The artists the account subscribed to, from the library page of them. */
     override suspend fun followedArtists(): List<SearchItem> = withContext(Dispatchers.IO) {
         if (!account.isSignedIn) return@withContext emptyList()
-        runCatching {
-            libraryItems(FOLLOWED_ARTISTS_BROWSE_ID)
-                .filterIsInstance<ArtistItem>()
-                .map { artist ->
-                    SearchItem(
-                        uri = "$ARTIST_PREFIX${publicArtistId(artist.id)}",
-                        title = artist.title,
-                        subtitle = "",
-                        artworkUrl = artist.thumbnail?.atSize(COVER_SIZE),
-                    )
-                }
-        }.getOrElse {
-            android.util.Log.w(LOG_TAG, "followed artists unavailable: $it")
-            emptyList()
-        }
+        libraryItems(FOLLOWED_ARTISTS_BROWSE_ID)
+            .filterIsInstance<ArtistItem>()
+            .map { artist ->
+                SearchItem(
+                    uri = "$ARTIST_PREFIX${publicArtistId(artist.id)}",
+                    title = artist.title,
+                    subtitle = "",
+                    artworkUrl = artist.thumbnail?.atSize(COVER_SIZE),
+                )
+            }
     }
 
     /**

@@ -155,6 +155,9 @@ interface MusicBackend {
      *
      * Apart from [playlists] because the library filters by kind, and a shelf
      * that cannot say which is which has nothing to filter by.
+     *
+     * Empty when there are none. A list that could not be read is thrown, here
+     * and in the two below, so what is on screen is not replaced by nothing.
      */
     suspend fun savedAlbums(): List<CatalogPlaylist> = emptyList()
 
