@@ -3007,11 +3007,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * it only runs while there is audio owed, so a library that is complete
      * would never have started it. This is that missing nudge, once per launch
      * and only when there is really something to fetch.
+     *
+     * Songs still to be downloaded count as well. A list cut off halfway, by
+     * the app being updated or the phone restarted, stayed at the half it had
+     * until something else was downloaded.
      */
     private fun catchUpDownloads() = viewModelScope.launch {
         if (dev.lelonio.square.playback.OfflineMode.active.value) return@launch
         val wanting = withContext(Dispatchers.IO) {
-            runCatching { container.downloadQueue.anythingMissing() }.getOrDefault(false)
+            runCatching {
+                container.downloads.ensureLoaded()
+                container.downloads.pending().isNotEmpty() || container.downloadQueue.anythingMissing()
+            }.getOrDefault(false)
         }
         if (wanting) DownloadService.start(getApplication())
     }
