@@ -241,6 +241,10 @@ fun Modifier.scrollFocusEffect(
     scaleX = 1f
     scaleY = 1f
     clip = false
+    // ModulateAlpha avoids an implicit offscreen saveLayer when alpha < 1f,
+    // which otherwise hard-clips word glows to the line's vertical layout bounds
+    // even when clip = false and overflowBounds are set on child nodes.
+    compositingStrategy = CompositingStrategy.ModulateAlpha
 
     if (visibleItem != null && viewportHeight > 0f) {
         val focalPointY = viewportHeight * 0.22f
@@ -265,6 +269,26 @@ fun Modifier.overflowBounds(extra: Dp) = this.layout { measurable, constraints -
     val height = (placeable.height - (extraPx * 2)).coerceAtLeast(0)
     layout(width, height) {
         placeable.place(-extraPx, -extraPx)
+    }
+}
+
+private val LYRICS_HORIZONTAL_BLEED = 20.dp
+
+/**
+ * Expands a node's horizontal bounds into surrounding margin space without
+ * changing its reported size, so an Offscreen compositing layer (used for the
+ * vertical fade mask) doesn't hard-clip left/right glows at the stage edge.
+ */
+private fun Modifier.horizontalBleed(extra: Dp) = this.layout { measurable, constraints ->
+    val extraPx = extra.roundToPx()
+    val paddedConstraints = constraints.copy(
+        minWidth = if (constraints.hasBoundedWidth) (constraints.minWidth + extraPx * 2).coerceAtLeast(0) else constraints.minWidth,
+        maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth + extraPx * 2).coerceAtLeast(0) else constraints.maxWidth,
+    )
+    val placeable = measurable.measure(paddedConstraints)
+    val width = (placeable.width - extraPx * 2).coerceAtLeast(0)
+    layout(width, placeable.height) {
+        placeable.place(-extraPx, 0)
     }
 }
 
@@ -455,9 +479,15 @@ fun LyricsView(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(top = 64.dp, bottom = 180.dp, start = 0.dp, end = 0.dp),
+                contentPadding = PaddingValues(
+                    top = 64.dp,
+                    bottom = 180.dp,
+                    start = LYRICS_HORIZONTAL_BLEED,
+                    end = LYRICS_HORIZONTAL_BLEED,
+                ),
                 modifier = Modifier
                     .fillMaxSize()
+                    .horizontalBleed(LYRICS_HORIZONTAL_BLEED)
                     .graphicsLayer { clip = false }
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
