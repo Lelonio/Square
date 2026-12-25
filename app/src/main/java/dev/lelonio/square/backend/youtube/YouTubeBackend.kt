@@ -89,6 +89,13 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     }
 
     /**
+     * A little longer than for Spotify, since a search here is seven requests
+     * and YouTube counts them. While they go out as the account, only once the
+     * typing has stopped: they are written into its search history then.
+     */
+    override val searchPauseMs: Long get() = if (YouTube.searchesAsAccount) 1000L else 350L
+
+    /**
      * Songs, albums, artists and playlists, in four calls.
      *
      * InnerTube filters a search to one kind at a time, so the four rows the

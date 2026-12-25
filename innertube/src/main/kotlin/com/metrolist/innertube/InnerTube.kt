@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
 import java.net.Proxy
 import java.io.IOException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.*
 import kotlin.io.encoding.Base64
 import timber.log.Timber
@@ -41,6 +42,12 @@ class InnerTube {
 
     private companion object {
         const val PLAYBACK_TELEMETRY_VER = "2"
+
+        /** How long to wait for a search before asking as the account; most take under a second. */
+        const val SEARCH_PATIENCE_MS = 3000L
+
+        /** How long to stay with the account after a refusal. */
+        const val SEARCH_REFUSED_NS = 15L * 60 * 1_000_000_000
     }
 
     var locale = YouTubeLocale(
@@ -245,15 +252,85 @@ class InnerTube {
         query: String? = null,
         params: String? = null,
         continuation: String? = null,
+        setLogin: Boolean = false,
+    ): HttpResponse {
+        // Vendored change: with [setLogin] the account's cookie goes along, and
+        // the search is not refused as an anonymous one is; see [SearchAs].
+        if (!setLogin || !useLoginForBrowse) {
+            return searchOnce(client, query, params, continuation, SearchAs.NOBODY)
+        }
+        val known = searchesAsAccount
+        if (!known) {
+            val answer = try {
+                withTimeoutOrNull(SEARCH_PATIENCE_MS) {
+                    searchOnce(client, query, params, continuation, SearchAs.VISITOR)
+                }
+            } catch (e: ClientRequestException) {
+                if (e.response.status.value != 403) throw e
+                null
+            }
+            if (answer != null) return answer
+            Timber.w("search refused or not answered; asking as the account")
+        }
+        val from = System.nanoTime()
+        return try {
+            searchOnce(client, query, params, continuation, SearchAs.ACCOUNT).also {
+                // Slow as well: that is the connection, not a refusal.
+                val quick = System.nanoTime() - from < SEARCH_PATIENCE_MS * 1_000_000
+                if (!known && quick) searchRefusedAt = System.nanoTime()
+            }
+        } catch (e: ClientRequestException) {
+            // The session is over, as in [browse].
+            if (e.response.status.value != 401) throw e
+            Timber.w("search refused as the account (401); asking anonymously")
+            useLoginForBrowse = false
+            onBrowseLoginRefused?.invoke()
+            searchOnce(client, query, params, continuation, SearchAs.NOBODY)
+        }
+    }
+
+    /**
+     * Who a search is asked as.
+     *
+     * Anonymous searches ([NOBODY]) are counted against the address they come
+     * from. After about 140 in little more than a minute, every further one was
+     * refused with a 403, which took up to fifteen seconds to come. Those that
+     * carried an account's cookie were answered all along.
+     *
+     * So a search someone typed goes out as a [VISITOR]: with the cookie, but
+     * not the authorization. It is then answered as anyone's and stays out of
+     * the account's search history. As the [ACCOUNT] it is written there, and
+     * since the app searches while typing, so is half a word for every pause.
+     *
+     * Should a visitor's search be refused even so, or not be answered in
+     * [SEARCH_PATIENCE_MS], it is asked as the account, and so are the ones
+     * after it for a while.
+     */
+    private enum class SearchAs { NOBODY, VISITOR, ACCOUNT }
+
+    @Volatile
+    private var searchRefusedAt: Long? = null
+
+    /** Whether searches go out as the account for now, and into its history. */
+    val searchesAsAccount: Boolean
+        get() = useLoginForBrowse && searchRefusedAt?.let { System.nanoTime() - it < SEARCH_REFUSED_NS } == true
+
+    private suspend fun searchOnce(
+        client: YouTubeClient,
+        query: String?,
+        params: String?,
+        continuation: String?,
+        who: SearchAs,
     ) = withRetry {
         httpClient.post("search") {
-            ytClient(client, setLogin = false)
+            ytClient(client, setLogin = who == SearchAs.ACCOUNT)
+            if (who == SearchAs.VISITOR) cookie?.let { headers.append("cookie", it) }
             setBody(
                 SearchBody(
                     context = client.toContext(
                         locale,
                         visitorData,
-                        null
+                        if (who == SearchAs.ACCOUNT) dataSyncId else null
                     ),
                     query = query,
                     params = params

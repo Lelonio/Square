@@ -36,7 +36,7 @@ object OfficialVideos {
         var answered = false
         val match = runBlocking {
             withTimeoutOrNull(TIMEOUT_MS) {
-                val results = YouTube.search("$title $artist".trim(), YouTube.SearchFilter.FILTER_VIDEO)
+                val results = YouTube.search("$title $artist".trim(), YouTube.SearchFilter.FILTER_VIDEO, setLogin = false)
                     .getOrNull()?.items
                 answered = results != null
                 results.orEmpty()

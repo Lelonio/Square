@@ -109,6 +109,9 @@ interface MusicBackend {
 
     suspend fun search(query: String, labels: SearchLabels, offset: Int = 0): SearchResults
 
+    /** How long the typing has to rest before it is searched for. */
+    val searchPauseMs: Long get() = 300L
+
     /**
      * Whether the last search had nowhere to go.
      *
