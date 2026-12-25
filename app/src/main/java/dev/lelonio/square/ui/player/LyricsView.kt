@@ -272,6 +272,26 @@ fun Modifier.overflowBounds(extra: Dp) = this.layout { measurable, constraints -
     }
 }
 
+private val LYRICS_HORIZONTAL_BLEED = 20.dp
+
+/**
+ * Expands a node's horizontal bounds into surrounding margin space without
+ * changing its reported size, so an Offscreen compositing layer (used for the
+ * vertical fade mask) doesn't hard-clip left/right glows at the stage edge.
+ */
+private fun Modifier.horizontalBleed(extra: Dp) = this.layout { measurable, constraints ->
+    val extraPx = extra.roundToPx()
+    val paddedConstraints = constraints.copy(
+        minWidth = if (constraints.hasBoundedWidth) (constraints.minWidth + extraPx * 2).coerceAtLeast(0) else constraints.minWidth,
+        maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth + extraPx * 2).coerceAtLeast(0) else constraints.maxWidth,
+    )
+    val placeable = measurable.measure(paddedConstraints)
+    val width = (placeable.width - extraPx * 2).coerceAtLeast(0)
+    layout(width, placeable.height) {
+        placeable.place(-extraPx, 0)
+    }
+}
+
 /**
  * Ensures every synced lyric line has word-level timings (timer-estimated when the
  * provider only supplied line timestamps) and extracted parenthesized background
@@ -459,9 +479,15 @@ fun LyricsView(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(top = 64.dp, bottom = 180.dp, start = 0.dp, end = 0.dp),
+                contentPadding = PaddingValues(
+                    top = 64.dp,
+                    bottom = 180.dp,
+                    start = LYRICS_HORIZONTAL_BLEED,
+                    end = LYRICS_HORIZONTAL_BLEED,
+                ),
                 modifier = Modifier
                     .fillMaxSize()
+                    .horizontalBleed(LYRICS_HORIZONTAL_BLEED)
                     .graphicsLayer { clip = false }
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
