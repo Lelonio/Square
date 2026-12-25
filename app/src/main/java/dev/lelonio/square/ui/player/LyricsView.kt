@@ -241,6 +241,10 @@ fun Modifier.scrollFocusEffect(
     scaleX = 1f
     scaleY = 1f
     clip = false
+    // ModulateAlpha avoids an implicit offscreen saveLayer when alpha < 1f,
+    // which otherwise hard-clips word glows to the line's vertical layout bounds
+    // even when clip = false and overflowBounds are set on child nodes.
+    compositingStrategy = CompositingStrategy.ModulateAlpha
 
     if (visibleItem != null && viewportHeight > 0f) {
         val focalPointY = viewportHeight * 0.22f
