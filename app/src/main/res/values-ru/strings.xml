@@ -343,6 +343,7 @@
     <string name="settings_group_permissions_summary">Что приложение запрашивает у Spotify</string>
     <string name="youtube_sign_in_required">Эту песню можно слушать, только войдя в YouTube Music</string>
     <string name="youtube_signed_in_unplayable">YouTube отдаёт эту песню только вошедшим в аккаунт, а Square пока не может её прочитать</string>
+    <string name="youtube_premium_required">YouTube отдаёт эту песню только аккаунтам с YouTube Music Premium</string>
     <string name="page_app_summary">Язык, панель, система и ссылки</string>
     <string name="page_downloads">Загрузки и память</string>
     <string name="storage_cleanup">Очистка</string>

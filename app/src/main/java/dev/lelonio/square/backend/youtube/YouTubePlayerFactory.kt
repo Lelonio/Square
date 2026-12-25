@@ -87,6 +87,9 @@ object YouTubePlayerFactory {
                         SignedInStreams.forget()
                         val causes = generateSequence<Throwable>(error) { it.cause }.toList()
                         val message = when {
+                            // First: what kept it back is among its causes.
+                            causes.any { it is SignedInStreams.PremiumOnly } ->
+                                dev.lelonio.square.R.string.youtube_premium_required
                             causes.any { it is SignedInStreams.SignInRequired } ->
                                 dev.lelonio.square.R.string.youtube_sign_in_required
                             causes.any { it is SignedInStreams.Refused } ->
@@ -399,9 +402,11 @@ private class YouTubeStreamResolver(
         val url = try {
             SignedInStreams.url(context, id, kind, wantsLowRate())
         } catch (refused: SignedInStreams.SignInRequired) {
-            throw refused
+            // Signing in would not be enough for a song kept for Premium.
+            throw if (SignedInStreams.needsPremium(error)) SignedInStreams.PremiumOnly(id, refused) else refused
         } catch (refused: Exception) {
             android.util.Log.w("SquareYTSignedIn", "$id refused: ${refused.message}")
+            if (SignedInStreams.needsPremium(error)) throw SignedInStreams.PremiumOnly(id, refused)
             throw SignedInStreams.Refused(id, refused)
         }
         dataSpec.withUri(android.net.Uri.parse(url))

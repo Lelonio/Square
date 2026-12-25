@@ -342,6 +342,7 @@
     <string name="settings_group_permissions_summary">ऐप Spotify से क्या माँगता है</string>
     <string name="youtube_sign_in_required">यह गाना सिर्फ़ YouTube Music में साइन इन करने पर चलता है</string>
     <string name="youtube_signed_in_unplayable">YouTube यह गाना सिर्फ़ साइन इन किए खातों को देता है, और Square अभी इसे नहीं पढ़ पाता</string>
+    <string name="youtube_premium_required">YouTube यह गाना सिर्फ़ YouTube Music Premium खातों को देता है</string>
     <string name="page_app_summary">भाषा, पट्टी, सिस्टम और लिंक</string>
     <string name="page_downloads">डाउनलोड और स्टोरेज</string>
     <string name="storage_cleanup">सफ़ाई</string>

@@ -365,6 +365,7 @@
     <string name="settings_group_permissions_summary">What the app asks Spotify for</string>
     <string name="youtube_sign_in_required">This song plays only when signed in to YouTube Music</string>
     <string name="youtube_signed_in_unplayable">YouTube plays this song only to signed-in accounts, and Square cannot read it yet</string>
+    <string name="youtube_premium_required">YouTube plays this song only to YouTube Music Premium accounts</string>
     <string name="page_app_summary">Language, bar, system and links</string>
     <string name="page_downloads">Downloads and storage</string>
     <string name="storage_cleanup">Cleaning up</string>

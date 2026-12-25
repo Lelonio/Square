@@ -342,6 +342,7 @@
     <string name="settings_group_permissions_summary">Uygulamanın Spotify’dan istedikleri</string>
     <string name="youtube_sign_in_required">Bu şarkı yalnızca YouTube Music’te oturum açıkken çalar</string>
     <string name="youtube_signed_in_unplayable">YouTube bu şarkıyı yalnızca oturum açmış hesaplara veriyor ve Square henüz okuyamıyor</string>
+    <string name="youtube_premium_required">YouTube bu şarkıyı yalnızca YouTube Music Premium hesaplarına veriyor</string>
     <string name="page_app_summary">Dil, çubuk, sistem ve bağlantılar</string>
     <string name="page_downloads">İndirmeler ve depolama</string>
     <string name="storage_cleanup">Temizlik</string>

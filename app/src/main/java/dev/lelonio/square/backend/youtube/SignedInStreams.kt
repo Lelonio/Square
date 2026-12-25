@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
 
 /**
  * Streams for the songs YouTube will only play to someone signed in.
@@ -46,6 +47,13 @@ object SignedInStreams {
     class Refused(videoId: String, cause: Throwable) :
         java.io.IOException("$videoId could not be played signed in: ${cause.message}", cause)
 
+    /**
+     * Thrown when a song is for YouTube Music Premium and could not be had:
+     * no account is signed in, or YouTube did not play it to the one that is.
+     */
+    class PremiumOnly(videoId: String, cause: Throwable) :
+        java.io.IOException("$videoId is for YouTube Music Premium: ${cause.message}", cause)
+
     private val urls = ConcurrentHashMap<String, Pair<Long, String>>()
 
     /**
@@ -58,13 +66,23 @@ object SignedInStreams {
      * for a request for an account: a listener signed in, on such a network,
      * had every song fail and none tried as the account, which YouTube would
      * have played.
+     *
+     * Nor was a song kept for YouTube Music Premium, which is refused to
+     * anyone without an account in words of its own: it was tried four times
+     * without one and passed over, for a listener who pays for it too (#354).
+     * Whether the account has Premium is YouTube's to say when asked as it.
      */
     fun needsAccount(error: Throwable): Boolean =
         generateSequence(error) { it.cause }.any {
             it is AgeRestrictedContentException ||
                 it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException ||
+                it is YoutubeMusicPremiumContentException ||
                 (it is ContentNotAvailableException && it.message.orEmpty().contains("LOGIN_REQUIRED"))
         }
+
+    /** Whether [error], from asking without an account, says the song is for Premium. */
+    fun needsPremium(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any { it is YoutubeMusicPremiumContentException }
 
     val available: Boolean get() = YouTube.cookie != null
 

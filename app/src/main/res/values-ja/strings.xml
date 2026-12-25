@@ -343,6 +343,7 @@
     <string name="settings_group_permissions_summary">アプリが Spotify に求めるもの</string>
     <string name="youtube_sign_in_required">この曲は YouTube Music にログインしている場合のみ再生できます</string>
     <string name="youtube_signed_in_unplayable">YouTube はこの曲をログイン中のアカウントにしか提供せず、Square はまだ読み込めません</string>
+    <string name="youtube_premium_required">YouTube はこの曲を YouTube Music Premium のアカウントにのみ提供しています</string>
     <string name="page_app_summary">言語、下部バー、システム、リンク</string>
     <string name="page_downloads">ダウンロードとストレージ</string>
     <string name="storage_cleanup">クリーンアップ</string>

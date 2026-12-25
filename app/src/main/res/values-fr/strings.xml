@@ -359,6 +359,7 @@
     <string name="settings_group_permissions_summary">Ce que l\'application demande à Spotify</string>
     <string name="youtube_sign_in_required">Ce titre n\'est lu que lorsque vous êtes connecté à YouTube Music</string>
     <string name="youtube_signed_in_unplayable">YouTube ne lit ce titre que pour les comptes connectés, et Square ne peut pas encore le lire</string>
+    <string name="youtube_premium_required">YouTube ne lit ce titre que pour les comptes YouTube Music Premium</string>
     <string name="page_app_summary">Langue, barre, système et liens</string>
     <string name="page_downloads">Téléchargements et stockage</string>
     <string name="storage_cleanup">Nettoyage</string>
