@@ -104,7 +104,7 @@ object SongCounterparts {
         val title = songTitleOf(video.title, artist)
         var answered = false
         val match = withTimeoutOrNull(TIMEOUT_MS) {
-            val results = YouTube.search("$title $artist".trim(), YouTube.SearchFilter.FILTER_SONG)
+            val results = YouTube.search("$title $artist".trim(), YouTube.SearchFilter.FILTER_SONG, setLogin = false)
                 .getOrNull()?.items
             answered = results != null
             results.orEmpty()

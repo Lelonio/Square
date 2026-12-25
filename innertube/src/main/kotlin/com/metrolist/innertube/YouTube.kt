@@ -135,6 +135,9 @@ object YouTube {
             innerTube.useLoginForBrowse = value
         }
 
+    /** Vendored: see [InnerTube.searchesAsAccount]. */
+    val searchesAsAccount: Boolean get() = innerTube.searchesAsAccount
+
     /** Vendored: see [InnerTube.onBrowseLoginRefused]. */
     var onBrowseLoginRefused: (() -> Unit)?
         get() = innerTube.onBrowseLoginRefused
@@ -332,12 +335,18 @@ object YouTube {
         }
     }
 
+    /**
+     * Vendored: [setLogin] is for what someone typed, and goes out with the
+     * account behind it; see [InnerTube.search]. Turned off for what the app
+     * looks up on its own.
+     */
     suspend fun search(
         query: String,
         filter: SearchFilter,
+        setLogin: Boolean = true,
     ): Result<SearchResult> =
         runCatching {
-            val response = innerTube.search(WEB_REMIX, query, filter.value).body<SearchResponse>()
+            val response = innerTube.search(WEB_REMIX, query, filter.value, setLogin = setLogin).body<SearchResponse>()
             val searchItems = mutableListOf<YTItem>()
             var searchContinuation: String? = null
 

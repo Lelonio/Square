@@ -1954,7 +1954,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // are not asked for a next page under the new words.
         _search.value = _search.value.copy(loading = true, error = null, loadingMore = false)
         searchJob = viewModelScope.launch {
-            delay(SEARCH_DEBOUNCE_MS)
+            delay(backend.searchPauseMs)
             runCatching {
                 backend.search(
                     query,
@@ -7940,7 +7940,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** How many track lists to keep resolved; see contextCache. */
         const val CONTEXT_CACHE_SIZE = 8
 
-        const val SEARCH_DEBOUNCE_MS = 300L
         const val SEARCH_CACHE_SIZE = 30
         const val SEARCH_CACHE_MS = 5 * 60 * 1000L
 
