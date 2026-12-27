@@ -496,6 +496,19 @@ class SquareApplication : Application(), ImageLoaderFactory {
             dev.lelonio.square.backend.BackendId.SPOTIFY -> spotifyBackend
             dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC -> youtubeBackend
         }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    suspend fun lyricsOf(
+        uri: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+    ): dev.lelonio.square.data.Lyrics? =
+        if (dev.lelonio.square.backend.youtube.YouTubeBackend.isSong(uri)) {
+            youtubeBackend.lyrics(uri, title, artist, durationMs)
+        } else {
+            spotifyBackend.lyrics(uri, title, artist, durationMs)
+        }
 }
 
 @OptIn(androidx.compose.runtime.InternalComposeTracingApi::class)

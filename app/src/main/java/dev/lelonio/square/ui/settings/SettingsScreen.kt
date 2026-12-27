@@ -2435,6 +2435,7 @@ private fun DownloadsSection(
     val wifiOnly by settings.wifiOnly.collectAsStateWithLifecycle()
     val likedSongs by settings.downloadLikedSongs.collectAsStateWithLifecycle()
     val offline by settings.offlineMode.collectAsStateWithLifecycle()
+    val showOfflineToggleOnHome by settings.showOfflineToggleOnHome.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     // Two taps rather than a dialog, and the row says so in between: deleting a
@@ -2533,6 +2534,15 @@ private fun DownloadsSection(
             checked = offline,
             backdrop = backdrop,
             onChange = settings::setOfflineMode,
+        )
+
+        RowDivider()
+        DownloadSwitch(
+            label = stringResource(R.string.offline_toggle_on_home),
+            icon = PhosphorIcons.Regular.DeviceMobile,
+            checked = showOfflineToggleOnHome,
+            backdrop = backdrop,
+            onChange = settings::setShowOfflineToggleOnHome,
         )
 
         // Always offered, unlike the retry above: the music being here is not

@@ -176,14 +176,7 @@ fun SearchScreen(
         }
 
         when {
-            // Nothing here can be answered without a connection: the catalogue
-            // is Spotify's and none of it is on the phone. Said plainly rather
-            // than left to a query that returns an error a moment later.
-            offline -> item(contentType = "status") {
-                StatusBox { Message(stringResource(R.string.search_offline)) }
-            }
-
-            state.needsSetup -> item(contentType = "setup") {
+            state.needsSetup && state.results.isEmpty && !offline -> item(contentType = "setup") {
                 WebApiSetup(webApi, backdrop, onClientIdChange, onConnectWebApi)
             }
 
@@ -191,12 +184,18 @@ fun SearchScreen(
                 StatusBox { CircularProgressIndicator(color = Ink, strokeWidth = 2.dp) }
             }
 
-            state.error != null -> item(contentType = "status") {
+            state.error != null && state.results.isEmpty -> item(contentType = "status") {
                 StatusBox { Message(state.error) }
             }
 
             state.query.isBlank() && history.isEmpty() -> item(contentType = "status") {
-                StatusBox { Message(stringResource(R.string.search_prompt)) }
+                StatusBox {
+                    Message(
+                        stringResource(
+                            if (offline) R.string.search_offline_prompt else R.string.search_prompt,
+                        ),
+                    )
+                }
             }
 
             state.query.isBlank() -> {
@@ -288,7 +287,12 @@ fun SearchScreen(
             }
 
             state.results.isEmpty -> item(contentType = "status") {
-                StatusBox { Message(stringResource(R.string.no_results_for, state.query)) }
+                StatusBox {
+                    Message(
+                        if (offline) stringResource(R.string.search_offline_empty)
+                        else stringResource(R.string.no_results_for, state.query),
+                    )
+                }
             }
 
             else -> {

@@ -481,6 +481,36 @@ class DownloadStore(context: Context) {
     }
 
     /**
+     * Merges newly learned metadata (e.g. from a Spotify sidecar or upgraded
+     * cover URL) into the stored track entry without overwriting known fields
+     * with blanks.
+     */
+    suspend fun updateTrack(track: CatalogTrack) = writeLock.withLock {
+        ensureLoaded()
+        val current = _index.value
+        val existing = current.tracks[track.uri]
+        val merged = if (existing == null) {
+            track
+        } else {
+            existing.copy(
+                name = existing.name.ifBlank { track.name },
+                artist = existing.artist.ifBlank { track.artist },
+                artistUri = existing.artistUri?.takeIf { it.isNotBlank() } ?: track.artistUri,
+                artists = existing.artists.ifEmpty { track.artists },
+                album = existing.album.ifBlank { track.album },
+                albumUri = existing.albumUri?.takeIf { it.isNotBlank() } ?: track.albumUri,
+                durationMs = if (existing.durationMs > 0L) existing.durationMs else track.durationMs,
+                explicit = existing.explicit || track.explicit,
+                artworkUrl = track.artworkUrl?.takeIf { it.isNotBlank() }
+                    ?: existing.artworkUrl?.takeIf { it.isNotBlank() },
+            )
+        }
+        if (merged == existing) return@withLock
+        publish(current.copy(tracks = current.tracks + (track.uri to merged)))
+        save()
+    }
+
+    /**
      * Forgets an owner. What it was alone in wanting is left for [pruneOrphans].
      *
      * Deliberately two steps. Pruning here would drop the files from the index

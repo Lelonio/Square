@@ -13,6 +13,7 @@ import dev.lelonio.square.ui.theme.Ink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,20 +104,32 @@ fun Artwork(
             // so network cache is disabled but disk and memory cache remain enabled,
             // allowing already cached covers to be shown offline.
             val densityVal = density
-            val source = remember(url, decodeSize) {
-                val base = artSource(url)
-                if (base is String && decodeSize > 0.dp) {
-                    val targetPx = with(densityVal) { decodeSize.toPx() }.roundToInt()
-                    spotifyResizedUrl(base, targetPx)
-                } else base
+            val offline by dev.lelonio.square.playback.OfflineMode.active.collectAsStateWithLifecycle()
+            var useLocalFallback by remember(url, offline) { mutableStateOf(false) }
+            val localFallbackFile = remember(url, offline) {
+                dev.lelonio.square.download.DownloadExtras.fileOf(url, "art")
             }
-            val request = remember(source, decodeSize, crossfadeMs) {
+            val source = remember(url, decodeSize, offline, useLocalFallback) {
+                if (useLocalFallback && localFallbackFile != null) {
+                    localFallbackFile
+                } else {
+                    val base = artSource(url, offline)
+                    if (base is String && decodeSize > 0.dp) {
+                        val targetPx = with(densityVal) { decodeSize.toPx() }.roundToInt()
+                        spotifyResizedUrl(base, targetPx)
+                    } else base
+                }
+            }
+            val request = remember(source, decodeSize, crossfadeMs, offline) {
                 ImageRequest.Builder(context)
                     .data(source)
                     .scale(Scale.FILL)
                     .networkCachePolicy(
-                        if (offlineOnly() && !isOnThisPhone(url)) coil.request.CachePolicy.DISABLED
-                        else coil.request.CachePolicy.ENABLED,
+                        if ((offline || dev.lelonio.square.playback.NetworkWatch.gone) && !isOnThisPhone(url)) {
+                            coil.request.CachePolicy.DISABLED
+                        } else {
+                            coil.request.CachePolicy.ENABLED
+                        },
                     )
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
@@ -163,7 +176,11 @@ fun Artwork(
                             failed = false
                         }
                         is coil.compose.AsyncImagePainter.State.Error -> {
-                            failed = true
+                            if (!useLocalFallback && source is String && localFallbackFile != null) {
+                                useLocalFallback = true
+                            } else {
+                                failed = true
+                            }
                         }
                         else -> {}
                     }
@@ -216,8 +233,8 @@ private fun DrawnTile(url: String) {
  * and a screen that can fetch the large one should. Offline the url is nothing
  * that can be fetched, and the copy on the disk is the only picture there is.
  */
-fun artSource(url: String): Any =
-    if (!offlineOnly()) url
+fun artSource(url: String, offline: Boolean = offlineOnly()): Any =
+    if (!offline && !dev.lelonio.square.playback.NetworkWatch.gone) url
     else dev.lelonio.square.download.DownloadExtras.fileOf(url, "art") ?: url
 
 /**
@@ -336,14 +353,8 @@ fun spotifyLargeUrl(url: String): String {
  * ensures that any size variant (e.g. 64px row thumbnail, 300px list print,
  * 640px cover) shares the exact same palette and tint in cache.
  */
-fun canonicalArtworkKey(url: String): String {
-    val id = url.substringAfterLast('/')
-    return if (id.length == SPOTIFY_ID_LEN && id.all { it.isDigit() || it in 'a'..'f' }) {
-        id.takeLast(SPOTIFY_ID_LEN - SPOTIFY_SIZE_PREFIX_LEN)
-    } else {
-        url
-    }
-}
+fun canonicalArtworkKey(url: String): String =
+    dev.lelonio.square.download.DownloadExtras.coverKey(url)
 
 /** Length of a Spotify image ID, in hex characters. */
 const val SPOTIFY_ID_LEN = 40

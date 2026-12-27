@@ -1226,6 +1226,8 @@ fun SquareApp(
     // screens ask, and every one of them asks the same question.
     val offlineNow by dev.lelonio.square.playback.OfflineMode.active
         .collectAsStateWithLifecycle()
+    val showOfflineToggleOnHome by (context.applicationContext as dev.lelonio.square.SquareApplication)
+        .downloadSettings.showOfflineToggleOnHome.collectAsStateWithLifecycle()
 
     // Once the source is YouTube Music. Keyed on the backend so switching to it
     // at runtime fills the page rather than leaving yesterday's empty one.
@@ -1435,7 +1437,7 @@ fun SquareApp(
 
     // Fetched per track. Most of the catalogue has none, so a null result is an
     // ordinary answer that shows an empty state rather than an error.
-    LaunchedEffect(playback.mediaId, playback.title, playback.artist) {
+    LaunchedEffect(playback.mediaId, playback.title, playback.artist, offlineNow) {
         val uri = playback.mediaId
         if (uri == null) {
             lyrics = null
@@ -1460,6 +1462,9 @@ fun SquareApp(
 
         if (currentTitle.isBlank()) return@LaunchedEffect
 
+        // Keep already-shown lyrics when only offlineNow changed for the same song.
+        if (lyricsFor == uri && lyrics != null && offlineNow) return@LaunchedEffect
+
         // Asked again for the same song (its title or artist arrived late)
         // with nothing to show yet: loading, not "no lyrics", until it answers.
         if (lyricsFor != uri || lyrics == null) {
@@ -1471,8 +1476,7 @@ fun SquareApp(
 
         lyrics = runCatching {
             (context.applicationContext as dev.lelonio.square.SquareApplication)
-                .activeBackend
-                .lyrics(
+                .lyricsOf(
                     uri = uri,
                     title = currentTitle,
                     artist = currentArtist,
@@ -2138,6 +2142,9 @@ fun SquareApp(
                                 youtubeMode =
                                     backend == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC,
                                 onRetryOnline = viewModel::retryOnline,
+                                showOfflineToggle = showOfflineToggleOnHome,
+                                offlineActive = offlineNow,
+                                onToggleOffline = viewModel::toggleOfflineMode,
                                 youtubeHome = youtubeHome,
                                 shelves = homeShelves,
                                 shelvesLoading = homeShelvesLoading,

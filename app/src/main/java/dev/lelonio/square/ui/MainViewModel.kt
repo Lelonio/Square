@@ -966,6 +966,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         loadHomeShelves()
                         loadFriends()
                     }
+                    val activeQuery = _search.value.query
+                    if (activeQuery.isNotBlank()) {
+                        onSearchQuery(activeQuery)
+                    }
                 }
         }
 
@@ -1893,6 +1897,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Firing on every keystroke would spend the Web API quota several times per
      * word, mostly on prefixes nobody wanted results for.
      */
+    private suspend fun searchDownloadedMusic(query: String, labels: SearchLabels): SearchResults =
+        withContext(Dispatchers.IO) {
+            container.downloads.ensureLoaded()
+            val files = container.downloads.files.value
+            val owners = container.downloads.owners.value
+            dev.lelonio.square.data.DownloadedMusicSearch.search(
+                query = query,
+                files = files,
+                trackOf = container.downloads::trackOf,
+                owners = owners,
+                labelOf = container.downloads::labelOf,
+                lyricsOf = { uri ->
+                    dev.lelonio.square.data.DownloadedMusicSearch.extractLyricsText(
+                        dev.lelonio.square.download.DownloadExtras.lyrics(uri),
+                    )
+                },
+                labels = labels,
+                extraTracks = deviceFiles,
+            )
+        }
+
     fun onSearchQuery(query: String) {
         val backend = container.activeBackend
         _search.value = _search.value.copy(query = query)
@@ -1903,6 +1928,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         if (query.isBlank()) {
             _search.value = SearchState(query = query)
+            return
+        }
+
+        val labels = SearchLabels(
+            artist = string(R.string.artist),
+            album = string(R.string.album),
+            playlist = string(R.string.playlist),
+            podcast = string(R.string.podcast),
+        )
+        val offline = dev.lelonio.square.playback.OfflineMode.active.value ||
+            dev.lelonio.square.playback.NetworkWatch.gone
+        if (offline) {
+            _search.value = _search.value.copy(loading = true, error = null, loadingMore = false)
+            searchJob = viewModelScope.launch {
+                val localResults = searchDownloadedMusic(query, labels)
+                currentCoroutineContext().ensureActive()
+                _search.value = _search.value.copy(
+                    loading = false,
+                    error = null,
+                    results = localResults,
+                    needsSetup = false,
+                    loadingMore = false,
+                    exhausted = true,
+                )
+            }
             return
         }
 
@@ -1933,20 +1983,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val asked = android.os.SystemClock.elapsedRealtime()
 
         // Asked a moment ago, as happens on every letter taken back: the answer
-        // is still here and there is nothing to wait for.
+        // is still here and merge fresh downloaded matches so new downloads are
+        // never hidden.
         val key = SearchKey(backend, query.trim())
         searchCache[key]
             ?.takeIf { asked - it.first < SEARCH_CACHE_MS }
-            ?.let { (_, results) ->
+            ?.let { (_, cachedResults) ->
                 searchOffset = SEARCH_PAGE
                 _search.value = _search.value.copy(
                     loading = false,
                     error = null,
-                    results = results,
+                    results = cachedResults,
                     needsSetup = false,
                     loadingMore = false,
                     exhausted = false,
                 )
+                searchJob = viewModelScope.launch {
+                    val downloadedResults = searchDownloadedMusic(query, labels)
+                    currentCoroutineContext().ensureActive()
+                    if (!downloadedResults.isEmpty) {
+                        val merged = dev.lelonio.square.data.DownloadedMusicSearch.merge(downloadedResults, cachedResults)
+                        searchCache[key] = asked to merged
+                        _search.value = _search.value.copy(results = merged)
+                    }
+                }
                 return
             }
 
@@ -1954,31 +2014,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // are not asked for a next page under the new words.
         _search.value = _search.value.copy(loading = true, error = null, loadingMore = false)
         searchJob = viewModelScope.launch {
+            val downloadedResults = searchDownloadedMusic(query, labels)
+            currentCoroutineContext().ensureActive()
+            if (!downloadedResults.isEmpty && _search.value.results.isEmpty) {
+                _search.value = _search.value.copy(results = downloadedResults)
+            }
             delay(SEARCH_DEBOUNCE_MS)
             runCatching {
-                backend.search(
-                    query,
-                    SearchLabels(
-                        artist = string(R.string.artist),
-                        album = string(R.string.album),
-                        playlist = string(R.string.playlist),
-                        podcast = string(R.string.podcast),
-                    ),
-                )
+                backend.search(query, labels)
             }
-                .onSuccess { results ->
+                .onSuccess { onlineResults ->
                     // The answer to a question nobody is asking any more is
                     // not shown: a slow search that was replaced while it ran
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
-                    if (!results.isEmpty) searchCache[key] = asked to results
+                    val merged = dev.lelonio.square.data.DownloadedMusicSearch.merge(downloadedResults, onlineResults)
+                    if (!onlineResults.isEmpty) searchCache[key] = asked to merged
                     _search.value = _search.value.copy(
                         loading = false,
-                        results = results,
-                        needsSetup = backend.searchNeedsSetup,
+                        results = merged,
+                        needsSetup = backend.searchNeedsSetup && merged.isEmpty,
                         loadingMore = false,
-                        exhausted = results.isEmpty,
+                        exhausted = onlineResults.isEmpty,
                     )
                 }
                 .onFailure {
@@ -1989,7 +2047,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // on its way.
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "search failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loading = false, error = describe(it))
+                    if (!downloadedResults.isEmpty) {
+                        _search.value = _search.value.copy(
+                            loading = false,
+                            error = null,
+                            results = downloadedResults,
+                            needsSetup = false,
+                            loadingMore = false,
+                            exhausted = true,
+                        )
+                    } else {
+                        _search.value = _search.value.copy(loading = false, error = describe(it))
+                    }
                 }
         }
     }
@@ -3802,6 +3871,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return !offline
     }
 
+    fun toggleOfflineMode() {
+        val currentlyOffline = container.downloadSettings.offlineMode.value ||
+            dev.lelonio.square.playback.OfflineMode.active.value
+        if (currentlyOffline) {
+            container.downloadSettings.setOfflineMode(false)
+            dev.lelonio.square.playback.OfflineMode.setManual(false)
+            viewModelScope.launch {
+                retryOnline()
+                loadYouTubeHome()
+            }
+        } else {
+            goOffline()
+        }
+    }
+
     fun showStation(
         uri: String,
         name: String,
@@ -4511,6 +4595,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         delay(KEPT_SYNC_DELAY_MS)
         container.downloads.ensureLoaded()
         if (dev.lelonio.square.playback.OfflineMode.active.value) return@launch
+        val needsQueue = withContext(Dispatchers.IO) {
+            (container.downloads.pending().isNotEmpty() || container.downloadQueue.anythingMissing()) &&
+                !container.downloadQueue.waitsForWifi()
+        }
+        if (needsQueue) {
+            dev.lelonio.square.download.DownloadService.start(container)
+        }
         val youtube = container.youtubeBackend
         val kept = container.downloads.owners.value.keys
         kept.filter { it.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.PLAYLIST_PREFIX) }

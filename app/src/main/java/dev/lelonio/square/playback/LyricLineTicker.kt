@@ -72,7 +72,7 @@ class LyricLineTicker(
                 val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
                 fetch = launch {
                     val found = runCatching {
-                        withContext(Dispatchers.IO) { app.activeBackend.lyrics(uri, title, artist, duration) }
+                        withContext(Dispatchers.IO) { app.lyricsOf(uri, title, artist, duration) }
                     }.getOrNull()
                     if (forUri == uri) lyrics = found?.takeIf { it.synced }
                 }

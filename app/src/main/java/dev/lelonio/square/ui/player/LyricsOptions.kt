@@ -1,6 +1,7 @@
 package dev.lelonio.square.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -116,15 +117,33 @@ fun LyricsOptionsPanel(
     backdrop: Backdrop,
 ) {
     BackHandler(onBack = onDismiss)
-    val sources = remember(query.uri) { LyricsLibrary.survey(query).keys.toList() }
-    val answers = remember(query) { mutableStateMapOf<LyricsSource, Lyrics?>() }
-    val asked = remember(query) { mutableStateMapOf<LyricsSource, Boolean>() }
+    val offline by dev.lelonio.square.playback.OfflineMode.active.collectAsStateWithLifecycle()
+    val sources = remember(query.uri, offline) {
+        if (offline) LyricsLibrary.sourcesFor(query.uri)
+        else LyricsLibrary.survey(query).keys.toList()
+    }
+    val answers = remember(query, offline) { mutableStateMapOf<LyricsSource, Lyrics?>() }
+    val asked = remember(query, offline) { mutableStateMapOf<LyricsSource, Boolean>() }
 
-    LaunchedEffect(query) {
-        LyricsLibrary.survey(query).forEach { (source, answer) ->
-            launch {
-                answers[source] = runCatching { answer.await() }.getOrNull()
+    LaunchedEffect(query, offline) {
+        if (offline) {
+            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            val download = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.lelonio.square.download.DownloadExtras.lyrics(query.uri)
+                    ?.let { runCatching { json.decodeFromString<Lyrics>(it) }.getOrNull() }
+            }
+            val cached = LyricsLibrary.cachedLyrics(query.uri)
+            val keptBySource = listOfNotNull(download, cached).associateBy { it.source }
+            sources.forEach { source ->
+                answers[source] = keptBySource[source.name]
                 asked[source] = true
+            }
+        } else {
+            LyricsLibrary.survey(query).forEach { (source, answer) ->
+                launch {
+                    answers[source] = runCatching { answer.await() }.getOrNull()
+                    asked[source] = true
+                }
             }
         }
     }
