@@ -37,6 +37,10 @@ import dev.lelonio.square.data.DeviceDto
 import dev.lelonio.square.data.RemoteConnect
 import dev.lelonio.square.data.RemoteDevice
 import dev.lelonio.square.data.connectDevices
+import dev.lelonio.square.cast.LanActivationResult
+import dev.lelonio.square.cast.LanDevice
+import dev.lelonio.square.cast.LanDeviceCoordinator
+import dev.lelonio.square.cast.LanDiscovery
 import dev.lelonio.square.data.TransferRequestDto
 import dev.lelonio.square.data.SearchResults
 import dev.lelonio.square.data.toCatalogTrack
@@ -892,6 +896,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val webOnly: Boolean,
         val restricted: Boolean,
         val canControlViaWebApi: Boolean,
+        val subtitle: String? = null,
+        val lanDevice: LanDevice? = null,
     )
 
     private var webDevices = emptyList<DeviceDto>()
@@ -972,11 +978,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             RemoteConnect.devices.collect { cluster -> updateDeviceList(cluster) }
         }
+        viewModelScope.launch {
+            LanDiscovery.devices.collect { updateDeviceList() }
+        }
     }
 
     private fun updateDeviceList(cluster: List<RemoteDevice> = RemoteConnect.devices.value) {
         val hiddenId = soloistDevice()?.let { runCatching { NativeBridge.deviceId() }.getOrNull() }
-        val merged = connectDevices(cluster, webDevices, hiddenId).map { device ->
+        val merged = connectDevices(cluster, webDevices, hiddenId, LanDiscovery.devices.value).map { device ->
             SpotifyDevice(
                 id = device.id,
                 name = named(device.id, device.name),
@@ -985,6 +994,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 webOnly = device.source == ConnectDevice.Source.WEB_API,
                 restricted = device.source == ConnectDevice.Source.RESTRICTED,
                 canControlViaWebApi = device.canControlViaWebApi,
+                subtitle = device.subtitle,
+                lanDevice = device.lanDevice,
             )
         }
         _devices.value = _devices.value.copy(devices = ordered(merged))
@@ -1033,6 +1044,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         devicesJob?.cancel()
         _devices.value = _devices.value.copy(loading = true, error = null)
         devicesJob = viewModelScope.launch {
+            val lanScan = async { runCatching { LanDiscovery.scan(getApplication()) } }
             withContext(Dispatchers.IO) { runCatching { RemoteConnect.refresh() } }
             webDevices = emptyList()
             val error = if (!_devices.value.open) {
@@ -1053,6 +1065,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // which is no error to show over a list that is there.
                 null
             }
+            updateDeviceList()
+            lanScan.await()
             updateDeviceList()
             _devices.value = _devices.value.copy(loading = false, error = error)
         }
@@ -1190,7 +1204,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.switchingTo != null || device.restricted || (device.webOnly && state.loading)) return@launch
         _devices.value = state.copy(switchingTo = deviceId, error = null)
         try {
-            if (device.webOnly && container.webApi.isReady) {
+            val lan = device.lanDevice
+            if (lan != null) {
+                when (val activated = LanDeviceCoordinator.activateForSpotify(lan, RemoteConnect.devices.value, webDevices)) {
+                    is LanActivationResult.SpotifyConnectReady -> {
+                        switchTo(activated.spotifyDeviceId, positionMs)
+                        if (_devices.value.open) refreshDevices()
+                    }
+                    is LanActivationResult.Error -> {
+                        _devices.value = _devices.value.copy(error = activated.message)
+                    }
+                }
+            } else if (device.webOnly && container.webApi.isReady) {
                 container.connectWebApi.transferPlayback(TransferRequestDto(listOf(deviceId)))
                 delay(TRANSFER_SETTLE_MS)
                 if (_devices.value.open) refreshDevices()
