@@ -851,37 +851,52 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         artist: String,
         durationMs: Long,
     ): Lyrics? {
+        val offline = dev.lelonio.square.playback.OfflineMode.active.value ||
+            dev.lelonio.square.playback.NetworkWatch.gone
+        if (offline) return offlineLyrics(uri)
+
+        val library = dev.lelonio.square.backend.lyrics.LyricsLibrary
+        val query = dev.lelonio.square.backend.lyrics.LyricsQuery(uri, title, artist, durationMs)
         DownloadExtras.lyrics(uri)?.let { raw ->
             runCatching { lyricsJson.decodeFromString<Lyrics>(raw) }.getOrNull()
-                ?.takeIf { dev.lelonio.square.backend.lyrics.LyricsLibrary.shows(uri, it) }
+                ?.takeIf { library.shows(uri, it) }
                 ?.let { downloaded ->
-                // As for Spotify's downloads: the sources asked whether one is
-                // timed to the word now, and which one this copy came from.
-                val library = dev.lelonio.square.backend.lyrics.LyricsLibrary
-                if (library.worthAskingAgain(uri, downloaded)) {
-                    library.improveLater(
-                        dev.lelonio.square.backend.lyrics.LyricsQuery(uri, title, artist, durationMs),
-                        downloaded,
-                    )
+                    // As for Spotify's downloads: the sources asked whether one is
+                    // timed to the word now, and which one this copy came from.
+                    if (library.worthAskingAgain(uri, downloaded)) {
+                        library.improveLater(query, downloaded)
+                    }
+                    return downloaded
                 }
-                return downloaded
+        }
+
+        val found = library.lyrics(query)
+
+        if (found != null && library.keptForGood(found)) {
+            runCatching { DownloadExtras.rememberLyrics(uri, lyricsJson.encodeToString(found)) }
+        } else if (DownloadExtras.keeps(uri)) {
+            library.later {
+                library.forDownload(query)?.let {
+                    runCatching { DownloadExtras.rememberLyrics(uri, lyricsJson.encodeToString(it)) }
+                }
             }
         }
-
-        val found = dev.lelonio.square.backend.lyrics.LyricsLibrary.lyrics(
-            dev.lelonio.square.backend.lyrics.LyricsQuery(uri, title, artist, durationMs),
-        )
-
-        if (found != null) {
-            runCatching { DownloadExtras.rememberLyrics(uri, lyricsJson.encodeToString(found)) }
-        }
         // With nobody to ask, whatever is on the phone; see SpotifyLyrics.
-        if (found == null && dev.lelonio.square.playback.NetworkWatch.gone) {
-            val download = DownloadExtras.lyrics(uri)
-                ?.let { runCatching { lyricsJson.decodeFromString<Lyrics>(it) }.getOrNull() }
-            return dev.lelonio.square.backend.lyrics.LyricsLibrary.anyKept(uri, download)
+        if (found == null && (dev.lelonio.square.playback.OfflineMode.active.value ||
+                dev.lelonio.square.playback.NetworkWatch.gone)
+        ) {
+            return offlineLyrics(uri)
         }
         return found
+    }
+
+    private suspend fun offlineLyrics(uri: String): Lyrics? {
+        val library = dev.lelonio.square.backend.lyrics.LyricsLibrary
+        val download = DownloadExtras.lyrics(uri)
+            ?.let { runCatching { lyricsJson.decodeFromString<Lyrics>(it) }.getOrNull() }
+        return download?.takeIf { library.shows(uri, it) }
+            ?: library.cachedLyrics(uri)
+            ?: library.anyKept(uri, download)
     }
 
     override val canEditPlaylists: Boolean

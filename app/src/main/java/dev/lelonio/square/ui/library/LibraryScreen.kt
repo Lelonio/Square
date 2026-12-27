@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -305,10 +306,39 @@ fun LibraryScreen(
             // What the field at the top of the list is asking for, on top of the
             // chips: the same act as the field inside a record, narrowing what
             // is already here rather than fetching anything.
+            val app = remember(appContext) {
+                appContext as dev.lelonio.square.SquareApplication
+            }
+            val downloadedFiles by app.downloads.files.collectAsStateWithLifecycle()
+            val downloadedOwners by app.downloads.owners.collectAsStateWithLifecycle()
             var query by remember { mutableStateOf("") }
-            val matching = remember(shown, query) {
+            val matching = remember(shown, query, downloadedFiles, downloadedOwners) {
                 if (query.isBlank()) shown
-                else shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
+                else {
+                    val needle = dev.lelonio.square.data.DownloadedMusicSearch.normalize(query)
+                    shown.filter { item ->
+                        dev.lelonio.square.data.DownloadedMusicSearch.normalize(item.name).contains(needle) ||
+                            item.subtitle?.let {
+                                dev.lelonio.square.data.DownloadedMusicSearch.normalize(it).contains(needle)
+                            } == true ||
+                            run {
+                                val trackUris = if (item.uri == dev.lelonio.square.data.DownloadStore.SINGLES) {
+                                    downloadedFiles.keys
+                                } else {
+                                    downloadedOwners[item.uri].orEmpty()
+                                }
+                                trackUris.any { uri ->
+                                    app.downloads.trackOf(uri)?.let { track ->
+                                        dev.lelonio.square.data.DownloadedMusicSearch.matchesTrack(
+                                            track = track,
+                                            query = query,
+                                            includeDownloadedLyrics = false,
+                                        )
+                                    } == true
+                                }
+                            }
+                    }
+                }
             }
 
             val playlists = remember(matching, playlistOrder, pinned, order, descending) {

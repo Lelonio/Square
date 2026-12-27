@@ -1,11 +1,15 @@
 package dev.lelonio.square.download
 
+import dev.lelonio.square.backend.youtube.COVER_SIZE
 import dev.lelonio.square.backend.youtube.YouTubeBackend
+import dev.lelonio.square.backend.youtube.atSize
 
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import dev.lelonio.square.data.CatalogArtist
+import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.data.DownloadSettingsStore
 import dev.lelonio.square.data.DownloadStore
 import dev.lelonio.square.nativecore.NativeBridge
@@ -357,12 +361,19 @@ class DownloadQueue(
                         // A YouTube Music song has no engine record to ask; its
                         // cover is the one the store kept with the song.
                         val cover = if (YouTubeBackend.isSong(uri)) {
-                            store.trackOf(uri)?.artworkUrl ?: return@async
+                            val track = store.trackOf(uri) ?: return@async
+                            val rawCover = track.artworkUrl?.takeIf { it.isNotBlank() } ?: return@async
+                            val upgraded = rawCover.atSize(COVER_SIZE)
+                            if (upgraded != rawCover) {
+                                store.updateTrack(track.copy(artworkUrl = upgraded))
+                            }
+                            upgraded
                         } else {
-                            runCatching { NativeBridge.downloadState(uri) }
-                                .getOrNull()
-                                ?.let { runCatching { JSONObject(it).optString("coverUrl") }.getOrNull() }
+                            val sidecar = runCatching { NativeBridge.downloadState(uri) }.getOrNull().orEmpty()
+                            mergeSidecarTrack(uri, sidecar, store.trackOf(uri))?.let { store.updateTrack(it) }
+                            runCatching { JSONObject(sidecar).optString("coverUrl") }.getOrNull()
                                 ?.takeIf { it.isNotBlank() }
+                                ?: store.trackOf(uri)?.artworkUrl?.takeIf { it.isNotBlank() }
                                 ?: return@async
                         }
                         DownloadExtras.keep(cover, "art")
@@ -404,8 +415,14 @@ class DownloadQueue(
         for (uri in missing) {
             extrasTried += uri
             if (YouTubeBackend.isSong(uri)) {
-                store.trackOf(uri)?.artworkUrl?.let { runCatching { DownloadExtras.keep(it, "art") } }
+                val track = store.trackOf(uri)
+                val upgradedCover = track?.artworkUrl?.takeIf { it.isNotBlank() }?.atSize(COVER_SIZE)
+                if (track != null && upgradedCover != null && upgradedCover != track.artworkUrl) {
+                    store.updateTrack(track.copy(artworkUrl = upgradedCover))
+                }
+                upgradedCover?.let { runCatching { DownloadExtras.keep(it, "art") } }
                 keepYouTubeLyrics(uri)
+                if (needsArt(uri)) keepArt(uri, store.trackOf(uri))
                 if (!noteStall(uri)) return false
                 delay(TRACK_GAP_MS)
                 continue
@@ -414,6 +431,7 @@ class DownloadQueue(
             // engine recorded, and everything else here — the words, the tall
             // picture — is asked for by name from the index instead.
             val sidecar = runCatching { NativeBridge.downloadState(uri) }.getOrNull() ?: "{}"
+            mergeSidecarTrack(uri, sidecar, store.trackOf(uri))?.let { store.updateTrack(it) }
             keepExtras(uri, sidecar)
             if (!noteStall(uri)) return false
             delay(TRACK_GAP_MS)
@@ -454,7 +472,8 @@ class DownloadQueue(
 
     /** Whether the sleeve of a downloaded track is missing from the phone. */
     private fun needsCover(trackUri: String): Boolean {
-        val cover = store.trackOf(trackUri)?.artworkUrl ?: return false
+        val cover = store.trackOf(trackUri)?.artworkUrl?.takeIf { it.isNotBlank() }
+            ?: return !YouTubeBackend.isSong(trackUri)
         return DownloadExtras.fileOf(cover, "art") == null
     }
 
@@ -471,11 +490,10 @@ class DownloadQueue(
      */
     private fun needsExtras(trackUri: String): Boolean =
         needsCover(trackUri) ||
-            // The rest is Spotify's: its words, its tall pictures and its
-            // Canvas are looked up by a Spotify track, and a YouTube Music song
-            // would be asked about them on every run and never have them.
+            // Canvas is Spotify's; words and tall/sleeve artwork apply to both
+            // sources so downloaded YouTube Music songs stay rich offline too.
             if (YouTubeBackend.isSong(trackUri)) {
-                !DownloadExtras.asked("lyrics", trackUri)
+                !DownloadExtras.asked("lyrics", trackUri) || needsArt(trackUri)
             } else {
                 needsSpotifyExtras(trackUri)
             }
@@ -522,6 +540,7 @@ class DownloadQueue(
             // [gap].
             noteKeyWait(runCatching { JSONObject(sidecar).optLong("keyWaitMs", 0L) }.getOrDefault(0L))
             store.onCompleted(trackUri, recordOf(sidecar, kbps))
+            mergeSidecarTrack(trackUri, sidecar, store.trackOf(trackUri))?.let { store.updateTrack(it) }
 
             // Essential cover kept immediately for thumbnail (lightweight, ~30KB)
             val cover = runCatching { JSONObject(sidecar).optString("coverUrl") }
@@ -564,8 +583,8 @@ class DownloadQueue(
 
     /**
      * The same for a YouTube Music song, which is a file of its own rather than
-     * the engine's; see YouTubeDownloads. Its cover is kept with it, since it
-     * is the one extra this source has.
+     * the engine's; see YouTubeDownloads. Its cover, lyrics, and high-res art
+     * are kept alongside it.
      */
     private suspend fun attemptYouTube(trackUri: String): Outcome {
         val outcome = runCatching {
@@ -573,8 +592,18 @@ class DownloadQueue(
         }
         outcome.onSuccess { record ->
             store.onCompleted(trackUri, record)
-            store.trackOf(trackUri)?.artworkUrl?.let { runCatching { DownloadExtras.keep(it, "art") } }
-            scope.launch { extrasSemaphore.withPermit { keepYouTubeLyrics(trackUri) } }
+            val track = store.trackOf(trackUri)
+            val upgradedCover = track?.artworkUrl?.takeIf { it.isNotBlank() }?.atSize(COVER_SIZE)
+            if (track != null && upgradedCover != null && upgradedCover != track.artworkUrl) {
+                store.updateTrack(track.copy(artworkUrl = upgradedCover))
+            }
+            upgradedCover?.let { runCatching { DownloadExtras.keep(it, "art") } }
+            scope.launch {
+                extrasSemaphore.withPermit {
+                    keepYouTubeLyrics(trackUri)
+                    if (needsArt(trackUri)) keepArt(trackUri, store.trackOf(trackUri))
+                }
+            }
             return Outcome.DONE
         }
 
@@ -737,7 +766,10 @@ class DownloadQueue(
      */
     private suspend fun keepArt(trackUri: String, track: dev.lelonio.square.data.CatalogTrack?) {
         val artist = track?.artist.orEmpty()
-        if (artist.isBlank()) return
+        if (artist.isBlank()) {
+            DownloadExtras.rememberArt(trackUri, null, null, "")
+            return
+        }
 
         val named = track?.album.orEmpty()
         val album = named.takeIf { it.isNotBlank() }
@@ -914,7 +946,7 @@ class DownloadQueue(
         )
     }
 
-    private companion object {
+    internal companion object {
         /**
          * One at a time, with a pause between tracks.
          *
@@ -968,5 +1000,59 @@ class DownloadQueue(
 
         /** So a queue asleep on a long backoff still notices a new playlist. */
         const val MAX_SLEEP_MS = 30_000L
+
+        internal fun mergeSidecarTrack(
+            trackUri: String,
+            sidecar: String,
+            existing: CatalogTrack?,
+        ): CatalogTrack? {
+            if (sidecar.isBlank()) return existing
+            val json = runCatching { JSONObject(sidecar) }.getOrNull() ?: return existing
+            val name = json.optString("name").trim()
+            val album = json.optString("album").trim()
+            val durationMs = json.optLong("durationMs", 0L).coerceAtLeast(0L)
+            val explicit = json.optBoolean("isExplicit", false)
+            val coverUrl = json.optString("coverUrl").trim()
+            val artistsArray = json.optJSONArray("artists")
+            val artists = buildList {
+                if (artistsArray != null) {
+                    for (i in 0 until artistsArray.length()) {
+                        val obj = artistsArray.optJSONObject(i) ?: continue
+                        val artistName = obj.optString("name").trim()
+                        if (artistName.isEmpty()) continue
+                        val artistUri = obj.optString("uri").trim().takeIf { it.isNotEmpty() }
+                        add(CatalogArtist(name = artistName, uri = artistUri))
+                    }
+                }
+            }
+            val artistJoined = artists.joinToString(", ") { it.name }
+            val firstArtistUri = artists.firstOrNull()?.uri
+
+            if (existing == null) {
+                if (name.isBlank() && artistJoined.isBlank() && coverUrl.isBlank()) return null
+                return CatalogTrack(
+                    uri = trackUri,
+                    name = name,
+                    artist = artistJoined,
+                    artistUri = firstArtistUri,
+                    artists = artists,
+                    album = album,
+                    durationMs = durationMs,
+                    explicit = explicit,
+                    artworkUrl = coverUrl.takeIf { it.isNotBlank() },
+                )
+            }
+            return existing.copy(
+                name = existing.name.ifBlank { name },
+                artist = existing.artist.ifBlank { artistJoined },
+                artistUri = existing.artistUri?.takeIf { it.isNotBlank() } ?: firstArtistUri,
+                artists = existing.artists.ifEmpty { artists },
+                album = existing.album.ifBlank { album },
+                durationMs = if (existing.durationMs > 0L) existing.durationMs else durationMs,
+                explicit = existing.explicit || explicit,
+                artworkUrl = coverUrl.takeIf { it.isNotBlank() }
+                    ?: existing.artworkUrl?.takeIf { it.isNotBlank() },
+            )
+        }
     }
 }

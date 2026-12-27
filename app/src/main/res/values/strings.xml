@@ -519,10 +519,13 @@
     <string name="downloaded_tracks">Downloaded songs</string>
     <string name="offline_mode">Offline mode</string>
     <string name="offline_mode_note">Play only what is downloaded, and ask Spotify for nothing.</string>
+    <string name="offline_toggle_on_home">Show offline mode button on Home</string>
     <string name="offline_banner_manual">Offline — you turned this on</string>
     <string name="offline_banner_slow">Offline — the connection is worse than your downloads</string>
     <string name="offline_banner_no_network">Offline — no connection</string>
     <string name="search_offline">Search needs a connection.</string>
+    <string name="search_offline_prompt">Search your downloaded music</string>
+    <string name="search_offline_empty">No downloaded music matches your search.</string>
     <string name="go_online">Go online</string>
     <string name="offline_retrying">Trying…</string>
     <string name="radio_of">Radio of %1$s</string>

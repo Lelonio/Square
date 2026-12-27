@@ -18,6 +18,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import dev.lelonio.square.download.DownloadExtras
+import dev.lelonio.square.ui.components.artSource
 import dev.lelonio.square.ui.components.canonicalArtworkKey
 
 /**
@@ -262,7 +264,7 @@ private suspend fun extractPalette(context: Context, url: String): List<Color> =
     withContext(Dispatchers.IO) {
         runCatching {
             val request = ImageRequest.Builder(context)
-                .data(url)
+                .data(DownloadExtras.fileOf(url, "art") ?: artSource(url))
                 .size(96)
                 .allowHardware(false)
                 .build()
@@ -294,7 +296,7 @@ private suspend fun extractDominant(context: Context, url: String): Color? =
     withContext(Dispatchers.IO) {
         runCatching {
             val request = ImageRequest.Builder(context)
-                .data(url)
+                .data(DownloadExtras.fileOf(url, "art") ?: artSource(url))
                 // Palette only needs colour proportions, so decode small: a
                 // full-size cover costs far more memory for the same answer.
                 .size(96)
@@ -389,7 +391,7 @@ private suspend fun extractFoot(context: Context, url: String): Color? =
             val request = ImageRequest.Builder(context)
                 // The same request the dominant colour makes, so the two share
                 // one decode and one cache entry.
-                .data(url)
+                .data(DownloadExtras.fileOf(url, "art") ?: artSource(url))
                 .size(96)
                 .allowHardware(false)
                 .build()

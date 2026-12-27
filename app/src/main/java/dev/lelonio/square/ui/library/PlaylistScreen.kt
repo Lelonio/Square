@@ -434,9 +434,31 @@ fun PlaylistScreen(
     var shelfPart by remember(state.uri) { mutableStateOf<Boolean?>(null) }
     var importInfo by remember(state.uri) { mutableStateOf(false) }
     if (localShelf) ImportInfo(visible = importInfo, onDismiss = { importInfo = false }, onImport = onImport)
-    val visible = remember(state.tracks, query, shownSort, shownDescending, shelfPart) {
+    val downloadedLyrics by androidx.compose.runtime.produceState<Map<String, String>>(
+        emptyMap(),
+        state.uri,
+        state.tracks.size,
+        searching,
+    ) {
+        if (!searching) {
+            value = emptyMap()
+            return@produceState
+        }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            buildMap {
+                for (track in state.tracks) {
+                    if (!dev.lelonio.square.download.DownloadExtras.keeps(track.uri)) continue
+                    val text = dev.lelonio.square.data.DownloadedMusicSearch.extractLyricsText(
+                        dev.lelonio.square.download.DownloadExtras.lyrics(track.uri),
+                    )
+                    if (text != null) put(track.uri, text)
+                }
+            }
+        }
+    }
+    val visible = remember(state.tracks, query, shownSort, shownDescending, shelfPart, downloadedLyrics) {
         state.tracks
-            .filter { it.matches(query) }
+            .filter { it.matches(query, downloadedLyrics[it.uri]) }
             .sortedWith(shownSort.comparator())
             // Reversed after sorting rather than by a second comparator: the
             // playlist's own order has no comparator to invert, and turning it
@@ -4585,14 +4607,14 @@ private fun StatusBox(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Case- and accent-insensitive enough for a phone search box. */
-private fun CatalogTrack.matches(query: String): Boolean {
-    if (query.isBlank()) return true
-    val needle = query.trim().lowercase(Locale.getDefault())
-    return name.lowercase(Locale.getDefault()).contains(needle) ||
-        artist.lowercase(Locale.getDefault()).contains(needle) ||
-        album.lowercase(Locale.getDefault()).contains(needle)
-}
+/** Case-, accent-, and downloaded-lyrics-aware matching for playlist and download search. */
+private fun CatalogTrack.matches(query: String, lyricsText: String? = null): Boolean =
+    dev.lelonio.square.data.DownloadedMusicSearch.matchesTrack(
+        track = this,
+        query = query,
+        includeDownloadedLyrics = lyricsText != null,
+        lyricsText = lyricsText,
+    )
 
 private fun TrackSort.comparator(): Comparator<CatalogTrack> = when (this) {
     // Stable no-op: the list is already in playlist order.

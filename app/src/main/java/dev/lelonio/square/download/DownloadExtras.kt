@@ -468,7 +468,23 @@ object DownloadExtras {
      * notification had no picture at all. Keyed on the tail, one download
      * answers for every size of it.
      */
-    private fun coverKey(url: String): String {
+    internal fun coverKey(url: String): String {
+        if (url.startsWith("https://mosaic.scdn.co/")) {
+            val rest = url.removePrefix("https://mosaic.scdn.co/")
+            val size = rest.substringBefore('/')
+            if (size.isNotEmpty() && size.all(Char::isDigit)) {
+                return "mosaic:${rest.substringAfter('/')}"
+            }
+        }
+        GOOGLE_USER_CONTENT_KEY.matchEntire(url)?.let {
+            return url.substringBefore("=w")
+        }
+        GGPHT_KEY.matchEntire(url)?.let {
+            return url.substringBefore("=s")
+        }
+        YTIMG_KEY.matchEntire(url)?.groupValues?.getOrNull(1)?.let { id ->
+            return "ytimg:$id"
+        }
         val id = url.substringAfterLast('/')
         return if (id.length == ID_LENGTH && id.all { it.isDigit() || it in 'a'..'f' }) {
             id.takeLast(ID_LENGTH - SIZE_PREFIX)
@@ -476,6 +492,11 @@ object DownloadExtras {
             url
         }
     }
+
+    private val GOOGLE_USER_CONTENT_KEY =
+        Regex("https://(?:lh3|yt3)\\.googleusercontent\\.com/.*=w\\d+.*")
+    private val GGPHT_KEY = Regex("https://yt3\\.ggpht\\.com/.*=s\\d+.*")
+    private val YTIMG_KEY = Regex("https://i\\.ytimg\\.com/vi/([^/]+)/.*")
 
     /** A Spotify image id, and how much of the front of it is the size. */
     private const val ID_LENGTH = 40

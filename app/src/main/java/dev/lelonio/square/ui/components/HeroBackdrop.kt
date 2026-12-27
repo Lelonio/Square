@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ShaderBrush
@@ -168,11 +169,13 @@ fun HeroBackdrop(
     val extended = extendPicture && !fadeToPage
     // A page growing out of a cover starts on that cover; see PageMorph.
     val from = dev.lelonio.square.ui.LocalPageCover.current
+    val offline by dev.lelonio.square.playback.OfflineMode.active.collectAsStateWithLifecycle()
     val art by produceState<ArtSet?>(
         from?.let { ArtSet(it, null, null, zoom) },
         artworkUrl,
         zoom,
         extended,
+        offline,
     ) {
         if (artworkUrl == null) {
             if (from == null) value = null
@@ -189,7 +192,7 @@ fun HeroBackdrop(
         // cover waited for the slowest: on a cold cache an Apple portrait took
         // three times as long to arrive as it needed to.
         val large = spotifyLargeUrl(artworkUrl)
-        val sharper = large != artworkUrl && !dev.lelonio.square.playback.OfflineMode.active.value
+        val sharper = large != artworkUrl && !offline
         val coverPx = coverPx(context)
         val sharp = if (sharper) loadArt(context, large, coverPx, hardware = true) else null
         val cover = sharp ?: loadArt(context, artworkUrl, coverPx, hardware = true)
@@ -580,9 +583,10 @@ private suspend fun loadArt(
      */
     hardware: Boolean = false,
 ): ImageBitmap? {
+    val source = artSource(url)
     val request = ImageRequest.Builder(context)
         // Offline, the file on the disk rather than the url.
-        .data(artSource(url))
+        .data(source)
         .size(px)
         // Read back pixel by pixel, unless [hardware]: by the blur, and by the
         // extension when drawn stretched.
@@ -590,7 +594,12 @@ private suspend fun loadArt(
         .apply { if (blurred) transformations(HeroBlur) }
         .build()
     val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
-    return (result as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()
+    val loaded = (result as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()
+    if (loaded != null || source !is String) return loaded
+    val fallbackFile = dev.lelonio.square.download.DownloadExtras.fileOf(url, "art") ?: return null
+    val fallbackRequest = request.newBuilder().data(fallbackFile).build()
+    val fallbackResult = runCatching { context.imageLoader.execute(fallbackRequest) }.getOrNull()
+    return (fallbackResult as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()
 }
 
 /**

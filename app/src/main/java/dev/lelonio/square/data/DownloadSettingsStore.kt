@@ -93,11 +93,25 @@ class DownloadSettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_OFFLINE, value).apply()
     }
 
+    private val _showOfflineToggleOnHome = MutableStateFlow(
+        prefs.getBoolean(KEY_HOME_OFFLINE_TOGGLE, true),
+    )
+
+    /** Whether the quick offline mode toggle button is shown in the Home header. */
+    val showOfflineToggleOnHome: StateFlow<Boolean> = _showOfflineToggleOnHome.asStateFlow()
+
+    fun setShowOfflineToggleOnHome(value: Boolean) {
+        if (value == _showOfflineToggleOnHome.value) return
+        _showOfflineToggleOnHome.value = value
+        prefs.edit().putBoolean(KEY_HOME_OFFLINE_TOGGLE, value).apply()
+    }
+
     private companion object {
         const val FILE_NAME = "square_downloads"
         const val KEY_QUALITY = "quality"
         const val KEY_WIFI_ONLY = "wifi_only"
         const val KEY_LIKED = "liked_songs"
         const val KEY_OFFLINE = "offline_mode"
+        const val KEY_HOME_OFFLINE_TOGGLE = "home_offline_toggle"
     }
 }

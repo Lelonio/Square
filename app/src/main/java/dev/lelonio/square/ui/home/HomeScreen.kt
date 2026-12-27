@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.lerp
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.AirplaneTilt
 import com.adamglin.phosphoricons.regular.ArrowsLeftRight
 import com.adamglin.phosphoricons.regular.SpotifyLogo
 import com.adamglin.phosphoricons.regular.YoutubeLogo
@@ -80,6 +81,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.material3.Icon
 import dev.lelonio.square.R
 import dev.lelonio.square.data.CatalogPlaylist
@@ -208,6 +214,9 @@ fun HomeScreen(
     onWantWrapped: () -> Unit = {},
     /** An episode tile: played, not opened. */
     onPlayEpisode: (CatalogPlaylist, String) -> Unit = { _, _ -> },
+    showOfflineToggle: Boolean = false,
+    offlineActive: Boolean = false,
+    onToggleOffline: () -> Unit = {},
 ) {
     if (youtubeMode) {
         YouTubeHome(
@@ -229,6 +238,10 @@ fun HomeScreen(
             onLoadMore = onLoadMoreYouTube,
             signedIn = youtubeSignedIn,
             onSignIn = onYouTubeSignIn,
+            onRetryOnline = onRetryOnline,
+            showOfflineToggle = showOfflineToggle,
+            offlineActive = offlineActive,
+            onToggleOffline = onToggleOffline,
         )
         return
     }
@@ -261,6 +274,9 @@ fun HomeScreen(
                 modifier = Modifier.padding(horizontal = 40.dp),
             )
             GlassAction(stringResource(R.string.retry), backdrop, onRetry)
+            if (!offlineActive) {
+                GlassAction(stringResource(R.string.go_offline), backdrop, onGoOffline)
+            }
             GlassAction(stringResource(R.string.log_out), backdrop, onLogOut)
         }
 
@@ -389,6 +405,9 @@ fun HomeScreen(
                     onOpenSettings = onOpenSettings,
                     friends = friends,
                     onOpenFriends = onOpenFriends,
+                    showOfflineToggle = showOfflineToggle,
+                    offlineActive = offlineActive,
+                    onToggleOffline = onToggleOffline,
                 )
                 if (wrappedOpen) {
                     WrappedStories(
@@ -757,6 +776,9 @@ private fun Header(
      * whatever shelves the service itself sent.
      */
     showFilters: Boolean = true,
+    showOfflineToggle: Boolean = false,
+    offlineActive: Boolean = false,
+    onToggleOffline: () -> Unit = {},
 ) {
     Column(
         modifier
@@ -893,6 +915,42 @@ private fun Header(
             Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (friends.isNotEmpty()) {
                     FriendFaces(friends, onOpenFriends)
+                }
+
+                if (showOfflineToggle) {
+                    val offlineLabel = stringResource(R.string.offline_mode)
+                    val activeTint = dev.lelonio.square.ui.theme.Accent
+                    LiquidButton(
+                        onClick = onToggleOffline,
+                        backdrop = backdrop,
+                        surfaceColor = if (offlineActive) activeTint.copy(alpha = 0.22f) else Color.Unspecified,
+                        contentHeight = 42.dp,
+                        contentPadding = 0.dp,
+                        modifier = Modifier
+                            .arrives("button")
+                            .padding(start = 10.dp)
+                            .layout { measurable, _ ->
+                                val side = lerp(42.dp, 34.dp, collapse()).roundToPx()
+                                val placeable = measurable.measure(Constraints.fixed(side, side))
+                                layout(side, side) { placeable.place(0, 0) }
+                            }
+                            .semantics {
+                                role = Role.Switch
+                                toggleableState = if (offlineActive) {
+                                    androidx.compose.ui.state.ToggleableState.On
+                                } else {
+                                    androidx.compose.ui.state.ToggleableState.Off
+                                }
+                                contentDescription = offlineLabel
+                            },
+                    ) {
+                        Icon(
+                            PhosphorIcons.Regular.AirplaneTilt,
+                            contentDescription = null,
+                            tint = if (offlineActive) activeTint else Ink,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
 
                 // The gap sits outside the picture, so that what travels between
@@ -1605,6 +1663,10 @@ private fun YouTubeHome(
     onLoadMore: () -> Unit,
     signedIn: Boolean,
     onSignIn: () -> Unit,
+    onRetryOnline: (suspend () -> Boolean)? = null,
+    showOfflineToggle: Boolean = false,
+    offlineActive: Boolean = false,
+    onToggleOffline: () -> Unit = {},
 ) {
     val empty = home.rows.isEmpty() && recent.isEmpty()
     if (empty) {
@@ -1635,6 +1697,9 @@ private fun YouTubeHome(
                 collapse = { 0f },
                 onOpenSettings = onOpenSettings,
                 onSwitchSource = onSwitchSource,
+                showOfflineToggle = showOfflineToggle,
+                offlineActive = offlineActive,
+                onToggleOffline = onToggleOffline,
             )
         }
         return
@@ -1661,6 +1726,9 @@ private fun YouTubeHome(
             collapse = { collapse },
             onOpenSettings = onOpenSettings,
             onSwitchSource = onSwitchSource,
+            showOfflineToggle = showOfflineToggle,
+            offlineActive = offlineActive,
+            onToggleOffline = onToggleOffline,
         )
 
         LazyColumn(
@@ -1688,6 +1756,11 @@ private fun YouTubeHome(
                 bottom = contentPadding.calculateBottomPadding(),
             ),
         ) {
+        if (offlineActive) {
+            item(key = "offline") {
+                dev.lelonio.square.ui.components.OfflineNotice(onRetry = onRetryOnline)
+            }
+        }
         // First, above the page it would change: signed out, this is the
         // country's home rather than the listener's.
         if (!signedIn) {
@@ -1879,6 +1952,9 @@ private fun YouTubeHeader(
     collapse: () -> Float,
     onOpenSettings: () -> Unit,
     onSwitchSource: () -> Unit,
+    showOfflineToggle: Boolean = false,
+    offlineActive: Boolean = false,
+    onToggleOffline: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Header(
@@ -1895,6 +1971,9 @@ private fun YouTubeHeader(
         onFilter = {},
         onOpenSettings = onOpenSettings,
         showFilters = false,
+        showOfflineToggle = showOfflineToggle,
+        offlineActive = offlineActive,
+        onToggleOffline = onToggleOffline,
     )
 }
 
