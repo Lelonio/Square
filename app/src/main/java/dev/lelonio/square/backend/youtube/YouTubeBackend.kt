@@ -7,6 +7,7 @@ import dev.lelonio.square.backend.BackendId
 import dev.lelonio.square.backend.MusicBackend
 import dev.lelonio.square.backend.PlaybackHost
 import dev.lelonio.square.backend.SearchLabels
+import dev.lelonio.square.backend.SearchUnanswered
 import dev.lelonio.square.backend.lyrics.LrcLib
 import dev.lelonio.square.backend.lyrics.Lossless
 import dev.lelonio.square.backend.lyrics.LyricsOvh
