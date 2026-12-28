@@ -66,7 +66,18 @@ const CHUNK_ATTEMPTS: u32 = 3;
 const PLAYBACK_PRIORITY: std::time::Duration = std::time::Duration::from_secs(12);
 
 /// A chunk that has not arrived in this long is not going to.
+///
+/// Counted from the last bytes that came, not over the whole chunk: a slow
+/// link still gets there, and one that has gone quiet does not.
 const CHUNK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long looking a track up, or finding where its file is, may take.
+///
+/// Neither had a limit, and the queue does one track at a time: an answer that
+/// never came, on a connection that had died without saying so, left the whole
+/// playlist at 0% under the first song's name for good (#403). Generous,
+/// because Spotify may ask for a few seconds' wait inside it.
+const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// What a download says when Spotify is refusing to hand out audio keys.
 ///
@@ -559,6 +570,19 @@ pub fn cancel(uri: &str) -> EngineResult<()> {
 
 // ------------------------------------------------------------------ the fetch
 
+/// Waits for `work`, but no longer than [LOOKUP_TIMEOUT].
+///
+/// Running out is this track's failure and not a reason for the queue to wait:
+/// it goes through the queue's backoff, and the next track gets its turn.
+async fn in_time<T, E: std::fmt::Display>(
+    work: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(LOOKUP_TIMEOUT, work).await {
+        Ok(answer) => answer.map_err(|e| e.to_string()),
+        Err(_) => Err("Spotify did not answer in time".to_string()),
+    }
+}
+
 /// One ranged request against the CDN: the bytes, and the size of the whole
 /// file as the response reports it.
 async fn get_range(
@@ -598,14 +622,19 @@ async fn get_range(
         .and_then(|size| size.parse().ok())
         .ok_or_else(|| format!("could not read the file size out of {range:?}"))?;
 
-    let body = response
-        .into_body()
-        .collect()
+    let mut body = response.into_body();
+    let mut received = Vec::with_capacity(length);
+    while let Some(frame) = tokio::time::timeout(CHUNK_TIMEOUT, body.frame())
         .await
-        .map_err(|e| format!("CDN body failed: {e}"))?
-        .to_bytes();
+        .map_err(|_| "the CDN went quiet part way".to_string())?
+    {
+        let frame = frame.map_err(|e| format!("CDN body failed: {e}"))?;
+        if let Some(data) = frame.data_ref() {
+            received.extend_from_slice(data);
+        }
+    }
 
-    Ok((body, total))
+    Ok((bytes::Bytes::from(received), total))
 }
 
 /// The track to actually download, following Spotify's relinking if the one
@@ -615,7 +644,7 @@ async fn get_range(
 /// are silently swapped on playback would be the tracks that refuse to
 /// download, which is a difference the listener would have no way to explain.
 async fn resolve_item(session: &Session, uri: SpotifyUri) -> Result<AudioItem, String> {
-    let item = AudioItem::get_file(session, uri)
+    let item = in_time(AudioItem::get_file(session, uri))
         .await
         .map_err(|e| format!("metadata failed: {e}"))?;
 
@@ -631,7 +660,7 @@ async fn resolve_item(session: &Session, uri: SpotifyUri) -> Result<AudioItem, S
     };
 
     for alternative in alternatives {
-        if let Ok(other) = AudioItem::get_file(session, alternative).await {
+        if let Ok(other) = in_time(AudioItem::get_file(session, alternative)).await {
             if other.availability.is_ok() && !other.files.is_empty() {
                 return Ok(other);
             }
@@ -734,15 +763,19 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
             key
         }
         Err(e) => {
-            let refused = matches!(
-                e.error
-                    .downcast_ref::<librespot_core::audio_key::AudioKeyError>(),
-                Some(librespot_core::audio_key::AudioKeyError::AesKey)
-                    | Some(librespot_core::audio_key::AudioKeyError::Timeout)
-            );
+            let (refused, unanswered) = match e
+                .error
+                .downcast_ref::<librespot_core::audio_key::AudioKeyError>()
+            {
+                Some(librespot_core::audio_key::AudioKeyError::AesKey) => (true, false),
+                Some(librespot_core::audio_key::AudioKeyError::Timeout) => (false, true),
+                _ => (false, false),
+            };
+            // Only a refusal says anything about the account. No answer is the
+            // connection, and the app remembers the verdict.
             return Err(if refused && refused_to_account() {
                 format!("{KEY_ACCOUNT_REFUSED}: {e}")
-            } else if refused {
+            } else if refused || unanswered {
                 format!("{KEY_THROTTLED}: {e}")
             } else {
                 format!("no key for this track: {e}")
@@ -767,8 +800,7 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
         .open(&part)
         .map_err(|e| format!("could not open the download: {e}"))?;
 
-    let mut cdn = CdnUrl::new(file_id)
-        .resolve_audio(&session)
+    let mut cdn = in_time(CdnUrl::new(file_id).resolve_audio(&session))
         .await
         .map_err(|e| format!("could not find the file: {e}"))?;
 
@@ -817,8 +849,7 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
             // A fresh set of URLs, not a fresh wait: a signed URL that expired
             // while the queue worked through a long playlist is the common
             // failure here, and sleeping does not fix it.
-            cdn = CdnUrl::new(file_id)
-                .resolve_audio(&session)
+            cdn = in_time(CdnUrl::new(file_id).resolve_audio(&session))
                 .await
                 .map_err(|e| format!("could not find the file again: {e}"))?;
         };

@@ -2717,7 +2717,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.webApi.disconnect()
         container.spotifySdkAccount.disconnect()
         getApplication<android.app.Application>().getSharedPreferences("square_keys", android.content.Context.MODE_PRIVATE)
-            .edit().remove("account_refused").apply()
+            .edit().remove("account_refused").remove("downloads_refused").apply()
         dev.lelonio.square.playback.websdk.WebSdkRecovery.refresh(getApplication())
         // The engine's own credential too, or the next launch would log itself
         // back in with it and signing out would mean nothing.

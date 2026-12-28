@@ -231,7 +231,13 @@ class DownloadQueue(
                 youTubeOffline = false
                 val batch = pending.take(PARALLEL)
                 val currentUri = batch.firstOrNull()
-                publish(waiting = null, currentTrackUri = currentUri)
+                // While Spotify is refusing, the asking is part of the wait:
+                // it takes most of a minute, and shown as a song under way it
+                // read as a download stuck at 0% (#403).
+                publish(
+                    waiting = if (coolOff > COOL_OFF_MS) Waiting.ENGINE else null,
+                    currentTrackUri = currentUri,
+                )
                 val outcomes = batch
                     .map { uri -> async { attempt(uri) } }
                     .awaitAll()
@@ -522,6 +528,8 @@ class DownloadQueue(
             // [gap].
             noteKeyWait(runCatching { JSONObject(sidecar).optLong("keyWaitMs", 0L) }.getOrDefault(0L))
             store.onCompleted(trackUri, recordOf(sidecar, kbps))
+            // A song arriving is the account being given keys after all.
+            if (keyNotes.contains(DOWNLOADS_REFUSED)) keyNotes.edit().remove(DOWNLOADS_REFUSED).apply()
 
             // Essential cover kept immediately for thumbnail (lightweight, ~30KB)
             val cover = runCatching { JSONObject(sidecar).optString("coverUrl") }
@@ -548,6 +556,8 @@ class DownloadQueue(
         // queue started after it does not spend minutes finding out again.
         if (reason.isAccountRefused() || (reason.isThrottled() && accountKnownRefused())) {
             store.clearProgress(trackUri)
+            // Only what the engine found out itself: playback has its own note.
+            if (reason.isAccountRefused()) keyNotes.edit().putBoolean(DOWNLOADS_REFUSED, true).apply()
             return Outcome.ACCOUNT
         }
         // Not the track's fault, so nothing is held against it: the pump will
@@ -790,15 +800,24 @@ class DownloadQueue(
     /** The engine's verdict that no key will come; `KEY_ACCOUNT_REFUSED` in downloads.rs. */
     private fun String.isAccountRefused(): Boolean = contains("this account is refused every audio key")
 
+    /** Shared with LibrespotPlayer; signing out forgets all of it. */
+    private val keyNotes by lazy {
+        appContext.getSharedPreferences("square_keys", Context.MODE_PRIVATE)
+    }
+
     /**
-     * Whether playback already found Spotify refusing this account every key.
+     * Whether Spotify was already found refusing this account every key.
      *
-     * The note LibrespotPlayer keeps for the same reason (its ACCOUNT_REFUSED),
-     * forgotten there as soon as a song plays.
+     * By playback, in the note LibrespotPlayer keeps for the same reason (its
+     * ACCOUNT_REFUSED), forgotten there as soon as a song plays; or by an
+     * earlier run of this queue. The engine takes over five minutes to be sure
+     * and forgets when the app closes, and with Soloist playing nothing else
+     * asks for a key, so every start sat at 0% for those minutes again (#403).
+     *
+     * A note of its own: playback's also decides what plays the music.
      */
     private fun accountKnownRefused(): Boolean =
-        appContext.getSharedPreferences("square_keys", Context.MODE_PRIVATE)
-            .getBoolean("account_refused", false)
+        keyNotes.getBoolean("account_refused", false) || keyNotes.getBoolean(DOWNLOADS_REFUSED, false)
 
     private fun recordOf(sidecar: String, requestedKbps: Int): DownloadStore.FileRecord {
         val json = runCatching { JSONObject(sidecar) }.getOrNull()
@@ -956,6 +975,9 @@ class DownloadQueue(
         /** Covers are small, so more of them fit in a turn. */
         const val COVER_BATCH = 12
         const val COVER_GAP_MS = 80L
+
+        /** Set once this queue finds the account refused; see accountKnownRefused. */
+        const val DOWNLOADS_REFUSED = "downloads_refused"
 
         /** The first wait after a refusal, and the longest it grows to. */
         const val COOL_OFF_MS = 60_000L
