@@ -109,6 +109,7 @@
     <string name="search_in_tracks">Buscar entre as faixas</string>
     <string name="no_tracks">Nenhuma faixa</string>
     <string name="no_results_for">Nenhum resultado para “%1$s”</string>
+    <string name="search_unanswered">O YouTube não respondeu a esta busca. Ele limita quantas aceita de uma mesma conexão, então espere um minuto e tente de novo.</string>
     <string name="more_tracks_coming">Mais faixas a caminho</string>
     <string name="track_count_and_length"> · %1$d faixas · %2$s</string>
     <string name="hours_minutes">%1$dh %2$dmin</string>

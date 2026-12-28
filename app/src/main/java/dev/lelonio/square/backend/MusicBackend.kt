@@ -96,6 +96,9 @@ data class PlaylistDetails(
     val artworkUrl: String?,
 )
 
+/** A search that got no answer, as opposed to one that found nothing. */
+class SearchUnanswered(cause: Throwable) : Exception("the search was not answered", cause)
+
 interface MusicBackend {
 
     val id: BackendId

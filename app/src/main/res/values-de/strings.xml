@@ -109,6 +109,7 @@
     <string name="search_in_tracks">In den Titeln suchen</string>
     <string name="no_tracks">Keine Titel</string>
     <string name="no_results_for">Keine Treffer für „%1$s“</string>
+    <string name="search_unanswered">YouTube hat auf diese Suche nicht geantwortet. Pro Verbindung ist nur eine begrenzte Zahl erlaubt. Warte eine Minute und versuche es erneut.</string>
     <string name="more_tracks_coming">Weitere Titel folgen</string>
     <string name="track_count_and_length"> · %1$d Titel · %2$s</string>
     <string name="hours_minutes">%1$d Std. %2$d Min.</string>

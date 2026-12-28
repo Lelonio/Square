@@ -110,6 +110,7 @@
     <string name="search_in_tracks">Tìm trong danh sách bài hát</string>
     <string name="no_tracks">Không có bài hát</string>
     <string name="no_results_for">Không có kết quả cho “%1$s”</string>
+    <string name="search_unanswered">YouTube không trả lời tìm kiếm này. YouTube giới hạn số lượt tìm kiếm từ một kết nối, hãy đợi một phút rồi thử lại.</string>
     <string name="more_tracks_coming">Đang tải thêm bài hát…</string>
     <string name="track_count_and_length"> · %1$d bài hát · %2$s</string>
     <string name="hours_minutes">%1$d giờ %2$d phút</string>

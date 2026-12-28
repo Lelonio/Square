@@ -109,6 +109,7 @@
     <string name="search_in_tracks">Bu şarkılarda ara</string>
     <string name="no_tracks">Şarkı yok</string>
     <string name="no_results_for">“%1$s” için sonuç yok</string>
+    <string name="search_unanswered">YouTube bu aramaya yanıt vermedi. Tek bir bağlantıdan kabul ettiği arama sayısı sınırlı; bir dakika bekleyip tekrar deneyin.</string>
     <string name="more_tracks_coming">Diğer şarkılar yükleniyor</string>
     <string name="track_count_and_length"> · %1$d şarkı · %2$s</string>
     <string name="hours_minutes">%1$d sa %2$d dk</string>

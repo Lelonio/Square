@@ -109,6 +109,7 @@
     <string name="search_in_tracks">इन गानों में खोजें</string>
     <string name="no_tracks">कोई गाना नहीं</string>
     <string name="no_results_for">“%1$s” के लिए कोई परिणाम नहीं</string>
+    <string name="search_unanswered">YouTube ने इस खोज का जवाब नहीं दिया। वह एक कनेक्शन से सीमित खोजें ही लेता है, इसलिए एक मिनट रुककर फिर कोशिश करें।</string>
     <string name="more_tracks_coming">और गाने आ रहे हैं</string>
     <string name="track_count_and_length"> · %1$d गाने · %2$s</string>
     <string name="hours_minutes">%1$d घं %2$d मि</string>

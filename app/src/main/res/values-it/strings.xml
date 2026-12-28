@@ -109,6 +109,7 @@
     <string name="search_in_tracks">Cerca fra i brani</string>
     <string name="no_tracks">Nessun brano</string>
     <string name="no_results_for">Nessun risultato per “%1$s”</string>
+    <string name="search_unanswered">YouTube non ha risposto a questa ricerca. Ne accetta un numero limitato per connessione: attendi un minuto e riprova.</string>
     <string name="more_tracks_coming">Altri brani in arrivo</string>
     <string name="track_count_and_length"> · %1$d brani · %2$s</string>
     <string name="hours_minutes">%1$dh %2$dmin</string>

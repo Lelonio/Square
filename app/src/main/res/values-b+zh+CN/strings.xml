@@ -110,6 +110,7 @@
     <string name="search_in_tracks">搜索这些歌曲</string>
     <string name="no_tracks">无歌曲</string>
     <string name="no_results_for">未找到“%1$s”的结果</string>
+    <string name="search_unanswered">YouTube 没有响应此次搜索。它会限制同一网络连接的搜索次数，请稍等一分钟再试。</string>
     <string name="more_tracks_coming">更多歌曲即将推出</string>
     <string name="track_count_and_length">· %1$d 首歌曲 · %2$s</string>
     <string name="hours_minutes">%1$d小时 %2$d分钟</string>
