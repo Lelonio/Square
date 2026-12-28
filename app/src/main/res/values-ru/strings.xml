@@ -110,6 +110,7 @@
     <string name="search_in_tracks">Искать в этих треках</string>
     <string name="no_tracks">Треков нет</string>
     <string name="no_results_for">Ничего не найдено по запросу «%1$s»</string>
+    <string name="search_unanswered">YouTube не ответил на этот поиск. Число запросов с одного подключения ограничено, поэтому подождите минуту и попробуйте снова.</string>
     <string name="more_tracks_coming">Загружаются другие треки</string>
     <string name="track_count_and_length"> · %1$d треков · %2$s</string>
     <string name="hours_minutes">%1$d ч %2$d мин</string>

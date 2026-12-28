@@ -110,6 +110,7 @@
     <string name="search_in_tracks">이 곡들에서 검색</string>
     <string name="no_tracks">곡 없음</string>
     <string name="no_results_for">“%1$s”에 대한 결과 없음</string>
+    <string name="search_unanswered">YouTube가 이 검색에 응답하지 않았습니다. 한 연결에서 받는 검색 수가 제한되어 있으니 1분 후 다시 시도하세요.</string>
     <string name="more_tracks_coming">곡을 더 불러오는 중</string>
     <string name="track_count_and_length"> · %1$d곡 · %2$s</string>
     <string name="hours_minutes">%1$d시간 %2$d분</string>

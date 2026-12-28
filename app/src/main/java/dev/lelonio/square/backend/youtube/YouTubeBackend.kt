@@ -110,7 +110,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             val trimmed = query.trim()
 
             coroutineScope {
-                val songs = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_SONG) }
+                val songsFirst = if (account.isSignedIn) null else signedOutSongs(trimmed)
+                val songs = async { songsFirst ?: searchItems(trimmed, YouTube.SearchFilter.FILTER_SONG) }
                 val albums = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ALBUM) }
                 val artists = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ARTIST) }
                 val playlists = async {
@@ -163,6 +164,27 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                 )
             }
         }
+
+    /**
+     * The songs of a search with nobody signed in, asked for before the rest.
+     *
+     * YouTube counts searches without an account against the address they come
+     * from, and refuses them all for a while past some number. Seven went out
+     * at every pause in the typing, most for words not finished yet. Asked on
+     * their own, the songs of such a word are all it costs: the next letter
+     * cancels the search before the other six are sent.
+     *
+     * A failure is said rather than taken for "nothing found", which is what a
+     * refused search read as (#404), and the other six are not sent after it.
+     */
+    private suspend fun signedOutSongs(query: String): List<YTItem> =
+        YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
+            .getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                android.util.Log.w(LOG_TAG, "signed-out search not answered: $it")
+                throw SearchUnanswered(it)
+            }
+            .items
 
     /** One filtered search, with a failure treated as "nothing of this kind". */
     private suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =

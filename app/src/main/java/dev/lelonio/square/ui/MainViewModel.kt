@@ -7801,6 +7801,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (error is java.net.BindException || error.message?.contains("EADDRINUSE") == true) {
             return string(R.string.cannot_connect)
         }
+        if (error is dev.lelonio.square.backend.SearchUnanswered) {
+            return string(R.string.search_unanswered)
+        }
         val parts = generateSequence(error, Throwable::cause)
             .mapNotNull { it.message?.takeIf(String::isNotBlank) }
             .toList()

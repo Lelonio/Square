@@ -112,6 +112,7 @@
     <string name="search_in_tracks">Rechercher dans ces titres</string>
     <string name="no_tracks">Aucun titre</string>
     <string name="no_results_for">Aucun résultat pour « %1$s »</string>
+    <string name="search_unanswered">YouTube n\'a pas répondu à cette recherche. Leur nombre est limité par connexion : attendez une minute et réessayez.</string>
     <string name="more_tracks_coming">D\'autres titres arrivent bientôt</string>
     <string name="track_count_and_length"> · %1$d titres · %2$s</string>
     <string name="hours_minutes">%1$dh %2$dmin</string>

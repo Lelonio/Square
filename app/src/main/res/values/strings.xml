@@ -114,6 +114,7 @@
     <string name="search_in_tracks">Search these songs</string>
     <string name="no_tracks">No songs</string>
     <string name="no_results_for">No results for “%1$s”</string>
+    <string name="search_unanswered">YouTube didn\'t answer this search. It limits how many it takes from one connection, so wait a minute and try again.</string>
     <string name="more_tracks_coming">More songs on the way</string>
     <string name="track_count_and_length"> · %1$d songs · %2$s</string>
     <string name="hours_minutes">%1$dh %2$dmin</string>
