@@ -35,7 +35,7 @@ class AudioOutput {
     fun stop() {
         line?.run {
             stop()
-            flush()
+            discard()
         }
     }
 
@@ -49,30 +49,48 @@ class AudioOutput {
         if (chunk.size < sizeInBytes) chunk = ByteArray(sizeInBytes)
         data.duplicate().get(chunk, 0, sizeInBytes)
         if (!output.isRunning) output.start()
-        output.write(chunk, 0, sizeInBytes)
+        given += output.write(chunk, 0, sizeInBytes) / output.format.frameSize
     }
 
     fun writeVoice(data: ByteBuffer, sizeInBytes: Int, sampleRate: Int, channels: Int) =
         write(data, sizeInBytes, sampleRate, channels)
 
-    /** Where the engine says the music it sends next is from; the last word is enough here. */
-    @Volatile private var said: Triple<String, Long, Long>? = null
+    /** Frames handed to the line that have been or will be heard. */
+    @Volatile private var given = 0L
 
-    fun place(uri: String, positionMs: Double, seeked: Boolean) {
-        said = Triple(uri, positionMs.toLong(), lastPlace() + 1)
+    private fun pending(): Long = line?.let { ((it.bufferSize - it.available()) / it.format.frameSize).toLong() } ?: 0L
+
+    /** Throws away what waits to be heard, so that it is not counted as played. */
+    private fun SourceDataLine.discard() {
+        given -= pending()
+        flush()
     }
 
-    fun lastPlace(): Long = said?.third ?: 0L
+    /** From frame [frame] on, the music is [uri]'s from [positionMs] into it. */
+    private class Place(val uri: String, val positionMs: Long, val frame: Long, val number: Long)
 
-    /** Where in [uri] the music heard is, if the engine has said since [since]. */
-    fun placeIn(uri: String, since: Long = 0): Long? =
-        said?.takeIf { it.first == uri && it.third > since }?.let { (it.second - bufferedMediaLatencyMs()).coerceAtLeast(0) }
+    @Volatile private var said: Place? = null
+
+    /** The engine says where the music it sends next is from: at a start, a new song or a seek. */
+    fun place(uri: String, positionMs: Double, seeked: Boolean) {
+        if (seeked) line?.discard()
+        said = Place(uri, positionMs.toLong(), given, lastPlace() + 1)
+    }
+
+    fun lastPlace(): Long = said?.number ?: 0L
+
+    /** Where in [uri] the music heard is, counted on from what the engine said since [since]. */
+    fun placeIn(uri: String, since: Long = 0): Long? {
+        val place = said?.takeIf { it.uri == uri && it.number > since } ?: return null
+        val rate = line?.format?.frameRate ?: return place.positionMs
+        return (place.positionMs + ((given - pending() - place.frame) * 1000 / rate).toLong()).coerceAtLeast(0)
+    }
 
     /** Music given and not heard yet. */
-    fun bufferedMediaLatencyMs(): Long = line?.let { ((it.bufferSize - it.available()) / it.format.frameSize * 1000L / it.format.frameRate).toLong() } ?: 0L
+    fun bufferedMediaLatencyMs(): Long = line?.let { (pending() * 1000 / it.format.frameRate).toLong() } ?: 0L
 
     fun flushForSeek() {
-        line?.flush()
+        line?.discard()
     }
 
     fun finishTrackChange() = Unit

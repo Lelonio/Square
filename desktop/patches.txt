@@ -14,3 +14,12 @@ ui/player/JamSection.kt ||| com.google.mlkit.vision.codescanner.GmsBarcodeScanni
 ui/onboarding/SetupPieces.kt ||| (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ||| null
 ui/onboarding/SoloistGuide.kt ||| , decorFitsSystemWindows = false) ||| )
 nativecore/NativeBridge.kt ||| System.loadLibrary("squarecore") ||| System.load(java.io.File(System.getProperty("compose.application.resources.dir"), "squarecore.dll").absolutePath)
+# Windows will not rename over a file that exists.
+backend/youtube/SongCounterparts.kt ||| temp.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(temp, target)
+data/DownloadStore.kt ||| tmp.renameTo(indexFile) ||| dev.lelonio.square.desktop.moveOver(tmp, indexFile)
+data/FollowedReleases.kt ||| temp.renameTo(File(directory, SAVED)) ||| dev.lelonio.square.desktop.moveOver(temp, File(directory, SAVED))
+data/FollowedReleases.kt ||| temp.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(temp, target)
+data/ListeningStore.kt ||| partial.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(partial, target)
+download/DownloadExtras.kt ||| kept.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(kept, target)
+download/DownloadExtras.kt ||| old.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(old, file)
+download/DownloadExtras.kt ||| part.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(part, file)
