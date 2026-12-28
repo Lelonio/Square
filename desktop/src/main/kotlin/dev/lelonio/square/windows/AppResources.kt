@@ -13,26 +13,40 @@ object AppResources {
             .associate { it.substringBefore(' ').toInt() to it.substringAfter(' ') }
     }
 
-    private val document by lazy {
-        open("strings.xml")?.use { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it) }
-    }
-
-    private fun elements(tag: String): List<Element> {
+    private fun elements(file: String, tag: String): List<Element> {
+        val document = open(file)?.use { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it) }
         val found = document?.getElementsByTagName(tag) ?: return emptyList()
         return (0 until found.length).map { found.item(it) as Element }
     }
 
-    private val strings by lazy { elements("string").associate { it.getAttribute("name") to unescape(it.textContent) } }
+    /** One language's text over the English, which fills whatever it has not translated. */
+    private class Table(val strings: Map<String, String>, val plurals: Map<String, Map<String, String>>)
 
-    private val plurals by lazy {
-        elements("plurals").associate { plural ->
+    private fun read(file: String) = Table(
+        elements(file, "string").associate { it.getAttribute("name") to unescape(it.textContent) },
+        elements(file, "plurals").associate { plural ->
             val items = plural.getElementsByTagName("item")
             plural.getAttribute("name") to (0 until items.length).associate {
                 val item = items.item(it) as Element
                 item.getAttribute("quantity") to unescape(item.textContent)
             }
-        }
+        },
+    )
+
+    private val english by lazy { read("strings.xml") }
+
+    @Volatile private var table: Table? = null
+
+    /** "it", "zh-CN", or empty for the computer's own. */
+    fun setLanguage(tag: String) {
+        val wanted = tag.ifEmpty { java.util.Locale.getDefault().toLanguageTag() }
+        val name = if (wanted.startsWith("zh")) "zh" else wanted.substringBefore('-')
+        val other = read("strings-$name.xml")
+        table = Table(english.strings + other.strings, english.plurals + other.plurals)
     }
+
+    private val strings get() = (table ?: english).strings
+    private val plurals get() = (table ?: english).plurals
 
     /** Android's own escapes and the quotes it uses to keep spaces. */
     private fun unescape(raw: String): String {

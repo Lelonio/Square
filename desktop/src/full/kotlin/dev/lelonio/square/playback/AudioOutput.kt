@@ -7,6 +7,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.FloatControl
+import kotlin.math.log10
 import javax.sound.sampled.SourceDataLine
 
 /**
@@ -56,6 +58,7 @@ class AudioOutput {
         if (chunk.size < size) chunk = ByteArray(size)
         changed.get(chunk, 0, size)
         reverb(sampleRate, channels).apply(chunk, size, reverbAmount)
+        turn(size, sampleRate, channels)
         given += sizeInBytes / output.format.frameSize
         if (!output.isRunning) output.start()
         output.write(chunk, 0, size)
@@ -155,9 +158,62 @@ class AudioOutput {
 
     fun finishTrackChange() = Unit
 
-    // Fades and ducking are not done on Windows yet; what a fade leads to still happens.
-    fun fadeOutThen(action: () -> Unit) = action()
-    fun fadeIn() = Unit
+    // The phone's own "8D", which is plain arithmetic.
+    private val eightD = EightD()
+    private var turned = ByteBuffer.allocateDirect(0)
+
+    private fun turn(size: Int, sampleRate: Int, channels: Int) {
+        if (AudioEffects.eightD.value == 0f) return
+        if (turned.capacity() < size) turned = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN)
+        turned.clear()
+        turned.put(chunk, 0, size).flip()
+        eightD.apply(turned, size, channels, sampleRate, AudioEffects.eightD.value)
+        turned.position(0)
+        turned.get(chunk, 0, size)
+    }
+
+    // Fades, on the line's own volume so that what already waits in it fades too.
+    private val fader = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "SquareFade").apply { isDaemon = true }
+    }
+    @Volatile private var loudness = 1f
+    @Volatile private var fade = 0
+
+    private fun level(value: Float) {
+        loudness = value
+        val gain = runCatching { line?.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl }.getOrNull() ?: return
+        gain.value = (20 * log10(value.coerceAtLeast(0.0001f))).coerceIn(gain.minimum, gain.maximum)
+    }
+
+    private fun ramp(to: Float, durationMs: Long, turn: Int) {
+        val from = loudness
+        val steps = (durationMs / 10).toInt().coerceAtLeast(1)
+        for (step in 1..steps) {
+            if (turn != fade) return
+            level(from + (to - from) * step / steps)
+            Thread.sleep(10)
+        }
+    }
+
+    fun fadeOutThen(action: () -> Unit) = fadeOutThen(25, action)
+
+    /** Waits for the fade, as on the phone: what follows throws the sound away. */
+    fun fadeOutThen(durationMs: Long, action: () -> Unit) {
+        ramp(0f, durationMs, ++fade)
+        action()
+        // Loud again even if no fade in follows, or the next song would be silent.
+        val turn = fade
+        fader.execute {
+            Thread.sleep(400)
+            if (turn == fade) level(1f)
+        }
+    }
+
+    fun fadeIn() {
+        val turn = ++fade
+        fader.execute { ramp(1f, 260, turn) }
+    }
+
     fun setPlaybackActive(active: Boolean) = Unit
     fun duck(ducked: Boolean) = Unit
 }

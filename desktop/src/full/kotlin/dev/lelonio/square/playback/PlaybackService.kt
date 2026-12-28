@@ -40,6 +40,7 @@ object PlaybackService {
     private val askedNext = mutableSetOf<String>()
 
     private val queue get() = container.spotifyBackend.queue
+    private val store by lazy { dev.lelonio.square.data.PlaybackStore(container) }
     private var adoptedContext: String? = null
 
     /** Called first on the window's thread. */
@@ -52,7 +53,10 @@ object PlaybackService {
         (app.spotifyBackend.createPlayer(host) as LibrespotPlayer).also {
             librespot = it
             NativeBridge.setAudioOutput(app.spotifyBackend.audioOutput)
+            // Back on screen, paused, before anything is signed in to.
+            restore(it, handOver = false)
             apply(app, it)
+            keepSaving(it)
         }
     }
 
@@ -114,6 +118,72 @@ object PlaybackService {
         engine.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = autoplay(engine)
         })
+    }
+
+    private fun restore(engine: LibrespotPlayer, handOver: Boolean) {
+        if (engine.mediaItemCount > 0) {
+            if (handOver) engine.handOverToEngine()
+            return
+        }
+        val saved = store.load() ?: return
+        if (saved.tracks.none { it.uri.startsWith("spotify:") }) return
+        engine.restore(
+            tracks = saved.tracks.map(::toQueueTrack),
+            shuffleOrder = saved.shuffleOrder,
+            index = saved.index,
+            positionMs = saved.positionMs,
+            repeatMode = saved.repeatMode,
+            contextUri = saved.contextUri,
+            contextIsOrdered = saved.contextOrdered,
+            contextLabel = saved.contextLabel,
+            handOverNow = handOver,
+            smartShuffle = saved.smartShuffle,
+        )
+    }
+
+    /** Written as the queue changes, and now and then so that the place in the song is kept. */
+    private fun keepSaving(engine: LibrespotPlayer) {
+        engine.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                ) {
+                    save()
+                }
+            }
+        })
+        scope.launch {
+            while (true) {
+                delay(10_000)
+                if (engine.isPlaying) save()
+            }
+        }
+    }
+
+    /** Also asked as the window closes. */
+    fun save() {
+        val engine = librespot ?: return
+        val queue = queue
+        // An empty queue at start is one not restored yet, not one cleared.
+        if (queue.items.isEmpty()) return
+        store.save(
+            dev.lelonio.square.data.SavedPlayback(
+                tracks = queue.originalTracks.map(::toCatalogTrack),
+                shuffleOrder = queue.shuffleOrder?.toList(),
+                smartShuffle = queue.smartShuffle,
+                index = queue.currentIndex,
+                positionMs = engine.currentPosition.coerceAtLeast(0),
+                repeatMode = engine.repeatMode,
+                contextUri = queue.contextUri,
+                contextOrdered = queue.contextIsOrdered,
+                contextLabel = queue.contextLabel,
+            ),
+        )
     }
 
     private var autoplayedFrom: String? = null
@@ -203,6 +273,7 @@ object PlaybackService {
                 }
             }.onSuccess {
                 OfflineMode.setNoSession(runCatching { NativeBridge.isOffline }.getOrDefault(false))
+                restore(engine, handOver = true)
             }.onFailure {
                 android.util.Log.e(TAG, "engine start failed", it)
                 OfflineMode.setNoSession(true)
@@ -388,6 +459,17 @@ object PlaybackService {
         artworkUri = track.artworkUrl?.let(android.net.Uri::parse),
         explicit = track.explicit,
         recommended = track.smartRecommended,
+    )
+
+    private fun toCatalogTrack(track: PlayQueue.Track) = CatalogTrack(
+        uri = track.uri,
+        name = track.title,
+        artist = track.artist,
+        artistUri = track.artistUri,
+        artists = track.artists,
+        durationMs = track.durationMs,
+        artworkUrl = track.artworkUri?.toString(),
+        smartRecommended = track.recommended,
     )
 
     private suspend fun fadeEngineOutAndPause(durationMs: Long, mediaId: String?): Boolean {

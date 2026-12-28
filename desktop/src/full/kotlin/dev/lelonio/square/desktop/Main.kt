@@ -89,6 +89,7 @@ fun main() {
     application {
         Window(
             onCloseRequest = {
+                PlaybackService.save()
                 // Told to Spotify, so the account stops listing this computer.
                 runBlocking(Dispatchers.IO) { runCatching { NativeBridge.shutdown() } }
                 exitApplication()
@@ -118,6 +119,8 @@ fun main() {
                     val model: MainViewModel = viewModel(factory = factory)
                     val player = remember { PlaybackService.player(app) }
                     val actions = remember { PlayActions(app, player) }
+                    val language by app.language.tag.collectAsState()
+                    androidx.compose.runtime.key(language) {
                     ChosenTheme {
                         Box(Modifier.fillMaxSize()) {
                         SquareApp(
@@ -129,6 +132,7 @@ fun main() {
                         )
                         Toasts(Modifier.align(Alignment.BottomCenter))
                         }
+                    }
                     }
                 }
             }

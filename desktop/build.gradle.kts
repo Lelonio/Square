@@ -187,6 +187,12 @@ if (fullPort) {
     sourceSets.main { resources.srcDir(generateR.map { it.outputs.files.singleFile.resolve("resources") }) }
     tasks.processResources {
         from(rootDir.resolve("../app/src/main/res/values/strings.xml"))
+        rootDir.resolve("../app/src/main/res").listFiles().orEmpty()
+            .filter { it.name.startsWith("values-") && it.resolve("strings.xml").exists() }
+            .forEach { folder ->
+                val language = folder.name.removePrefix("values-").removePrefix("b+").substringBefore('+')
+                from(folder.resolve("strings.xml")) { rename { "strings-$language.xml" } }
+            }
         from(rootDir.resolve("../app/src/main/res/drawable")) { into("drawable") }
         from(rootDir.resolve("../app/src/main/res/mipmap-xxxhdpi")) { into("mipmap") }
     }
