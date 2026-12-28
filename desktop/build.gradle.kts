@@ -4,6 +4,7 @@ plugins {
     kotlin("jvm") version "2.3.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
     id("org.jetbrains.compose") version "1.10.3"
+    kotlin("plugin.serialization") version "2.3.21"
 }
 
 kotlin { jvmToolchain(21) }
@@ -13,19 +14,76 @@ kotlin { jvmToolchain(21) }
  * that there is one copy of each. A file Windows cannot run as it is has a
  * desktop version under src/main/kotlin and is left out here.
  */
+// `-PfullPort` compiles the whole phone app. Without it, the small app in src/mini.
+val fullPort = providers.gradleProperty("fullPort").isPresent
+
 val portScreens by tasks.registering(Sync::class) {
-    from(rootDir.resolve("../app/src/main/java")) {
-        include("dev/lelonio/square/ui/glass/**", "dev/lelonio/square/data/SpotifyHome.kt")
-        include("dev/lelonio/square/ui/theme/Theme.kt", "dev/lelonio/square/ui/theme/Fonts.kt")
-        exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
-        exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
-        exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
-        exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")
-        exclude("dev/lelonio/square/ui/glass/backdrop/internal/RenderEffect.kt")
+    if (fullPort) {
+        from(rootDir.resolve("../app/src/main/java")) {
+            exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/internal/RenderEffect.kt")
+        }
+        from(rootDir.resolve("../innertube/src/main/kotlin"))
+    } else {
+        from(rootDir.resolve("../app/src/main/java")) {
+            include("dev/lelonio/square/ui/glass/**", "dev/lelonio/square/data/SpotifyHome.kt")
+            include("dev/lelonio/square/ui/theme/Theme.kt", "dev/lelonio/square/ui/theme/Fonts.kt")
+            exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")
+            exclude("dev/lelonio/square/ui/glass/backdrop/internal/RenderEffect.kt")
+        }
     }
     into(layout.buildDirectory.dir("ported"))
 }
-kotlin.sourceSets.main { kotlin.srcDir(portScreens) }
+/** The app's R class, from its own resource files. */
+val generateR by tasks.registering {
+    val res = rootDir.resolve("../app/src/main/res")
+    val out = layout.buildDirectory.dir("generatedR")
+    inputs.dir(res)
+    outputs.dir(out)
+    doLast {
+        val ids = sortedMapOf<String, MutableSet<String>>()
+        fun add(type: String, name: String) = ids.getOrPut(type) { sortedSetOf() }.add(name.replace('.', '_'))
+        res.listFiles()!!.filter { it.isDirectory }.forEach { dir ->
+            val type = dir.name.substringBefore('-')
+            dir.listFiles()!!.forEach { file ->
+                if (type != "values") {
+                    add(type, file.nameWithoutExtension)
+                } else {
+                    Regex("<(string|plurals|color|string-array|integer|bool|dimen|style)\\s[^>]*?name=\"([^\"]+)\"")
+                        .findAll(file.readText())
+                        .forEach { add(if (it.groupValues[1] == "string-array") "array" else it.groupValues[1], it.groupValues[2]) }
+                }
+            }
+        }
+        var next = 0
+        val body = ids.entries.joinToString("") { (type, names) ->
+            "    object $type {\n" + names.joinToString("") { "        const val $it = ${++next}\n" } + "    }\n"
+        }
+        val file = out.get().file("dev/lelonio/square/R.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText("package dev.lelonio.square\n\nobject R {\n$body}\n")
+        // The ids again, for looking a string up by one at run time.
+        var id = 0
+        out.get().file("resources/resource-ids.txt").asFile.apply { parentFile.mkdirs() }
+            .writeText(ids.entries.joinToString("") { (type, names) -> names.joinToString("") { "${++id} $type $it\n" } })
+    }
+}
+
+kotlin.sourceSets.main {
+    kotlin.srcDir(portScreens)
+    if (fullPort) {
+        kotlin.srcDir(generateR)
+        kotlin.srcDir("src/full/kotlin")
+    } else {
+        kotlin.srcDir("src/mini/kotlin")
+    }
+}
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -34,6 +92,27 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.json:json:20240303")
     implementation("com.adamglin:phosphor-icon:1.0.0")
+    if (fullPort) {
+        implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.9.6")
+        implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.6")
+        implementation("org.jetbrains.androidx.navigation:navigation-compose:2.9.1")
+        implementation("sh.calvin.reorderable:reorderable:3.1.0")
+        implementation("io.github.kyant0:shapes:1.2.0")
+        implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+        implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
+        implementation("com.squareup.okhttp3:okhttp:4.12.0")
+        implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+        implementation("com.squareup.retrofit2:retrofit:2.11.0")
+        implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
+        implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.4")
+        implementation("com.google.zxing:core:3.5.3")
+        implementation("io.ktor:ktor-client-core:3.5.2")
+        implementation("io.ktor:ktor-client-okhttp:3.5.2")
+        implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
+        implementation("io.ktor:ktor-client-encoding:3.5.2")
+        implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
+        implementation("org.brotli:dec:0.1.2")
+    }
 }
 
 val nativeDir = rootDir.resolve("../native")
@@ -53,6 +132,11 @@ val copyNative by tasks.registering(Copy::class) {
 }
 
 // Spotify's query identifiers, shared with the Android app.
+if (fullPort) {
+    sourceSets.main { resources.srcDir(generateR.map { it.outputs.files.singleFile.resolve("resources") }) }
+    tasks.processResources { from(rootDir.resolve("../app/src/main/res/values/strings.xml")) }
+}
+
 tasks.processResources {
     from(rootDir.resolve("../pathfinder.json"))
     from(rootDir.resolve("../app/src/main/res/font"))
