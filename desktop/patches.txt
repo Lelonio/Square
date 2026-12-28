@@ -23,3 +23,10 @@ data/ListeningStore.kt ||| partial.renameTo(target) ||| dev.lelonio.square.deskt
 download/DownloadExtras.kt ||| kept.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(kept, target)
 download/DownloadExtras.kt ||| old.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(old, file)
 download/DownloadExtras.kt ||| part.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(part, file)
+# The theme setting, not the one Windows is in.
+ui/glass/backdrop/catalog/components/LiquidBottomTabs.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/backdrop/catalog/components/LiquidSlider.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/backdrop/catalog/components/LiquidToggle.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/LiquidBottomTabs.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/LiquidToggle.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/theme/Theme.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
