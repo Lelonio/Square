@@ -18,6 +18,8 @@ playback/LocalPlayerFactory.kt
 playback/AudioOutput.kt
 playback/BungeeAudioProcessor.kt
 auth/LoginKeepAlive.kt
+backend/lyrics/LocalLyrics.kt
+data/LanguageStore.kt
 ProfileReport.kt
 backend/spotify/SpotifyWebPlayback.kt
 ui/player/LyricCard.kt

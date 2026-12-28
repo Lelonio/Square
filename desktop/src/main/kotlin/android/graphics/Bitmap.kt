@@ -64,6 +64,15 @@ class Bitmap(val skia: org.jetbrains.skia.Bitmap) {
         fun createBitmap(width: Int, height: Int, config: Config): Bitmap =
             Bitmap(org.jetbrains.skia.Bitmap().apply { allocN32Pixels(width, height); erase(0) })
 
+        fun createBitmap(source: Bitmap, x: Int, y: Int, width: Int, height: Int): Bitmap {
+            val pixels = IntArray(width * height)
+            source.getPixels(pixels, 0, width, x, y, width, height)
+            return createBitmap(pixels, width, height, Config.ARGB_8888)
+        }
+
+        fun createBitmap(pixels: IntArray, width: Int, height: Int, config: Config): Bitmap =
+            createBitmap(width, height, config).apply { setPixels(pixels, 0, width, 0, 0, width, height) }
+
         fun createScaledBitmap(source: Bitmap, width: Int, height: Int, filter: Boolean): Bitmap =
             of(Image.makeFromBitmap(source.skia), width, height, filter)
 
