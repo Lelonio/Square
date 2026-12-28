@@ -3,7 +3,9 @@ package androidx.compose.ui.graphics
 /** The Android conversions the shared glass code calls, onto Skia. */
 fun android.graphics.RenderEffect.asComposeRenderEffect(): RenderEffect = skia.asComposeRenderEffect()
 
-fun ImageBitmap.asAndroidBitmap(): Any = this
+fun ImageBitmap.asAndroidBitmap(): android.graphics.Bitmap = android.graphics.Bitmap(asSkiaBitmap())
+
+fun android.graphics.Bitmap.asImageBitmap(): ImageBitmap = skia.asComposeImageBitmap()
 
 class AndroidPathView(private val path: Path) {
     fun arcTo(oval: android.graphics.RectF, startAngle: Float, sweepAngle: Float) {
