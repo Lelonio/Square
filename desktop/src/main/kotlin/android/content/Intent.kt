@@ -5,12 +5,17 @@ import android.os.Bundle
 
 /** A request to open or share something; see Context.startActivity. */
 class Intent(var action: String? = null, var data: Uri? = null) {
+    /** Starting a screen of the app by its class: there are none to start here. */
+    constructor(context: Context, screen: Class<*>) : this()
+
     val extras = Bundle()
+    @set:JvmName("assignType")
     var type: String? = null
     var flags = 0
 
     val dataString: String? get() = data?.toString()
 
+    fun setType(mime: String?) = apply { type = mime }
     fun addFlags(more: Int) = apply { flags = flags or more }
     fun setPackage(@Suppress("UNUSED_PARAMETER") name: String?) = this
     fun putExtra(key: String, value: String?) = apply { extras.putString(key, value) }

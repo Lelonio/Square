@@ -6,4 +6,6 @@ class ActivityManager {
 
 class Activity : android.content.Context() {
     val window: Any = Any()
+    val isChangingConfigurations = false
+    fun recreate() = Unit
 }

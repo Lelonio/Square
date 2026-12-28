@@ -20,7 +20,7 @@ val fullPort = providers.gradleProperty("fullPort").isPresent
 val portScreens by tasks.registering(Sync::class) {
     if (fullPort) {
         from(rootDir.resolve("../app/src/main/java")) {
-            exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
+            exclude("dev/lelonio/square/ui/glass/Coroutines.kt")
             exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
             exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
             exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")

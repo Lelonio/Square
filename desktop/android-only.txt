@@ -18,6 +18,7 @@ playback/LocalPlayerFactory.kt
 playback/AudioOutput.kt
 playback/BungeeAudioProcessor.kt
 auth/LoginKeepAlive.kt
+ui/DownloadHandoff.kt
 backend/youtube/SponsorBlock.kt
 ui/player/FullScreenVideo.kt
 playback/ReverbTuning.kt

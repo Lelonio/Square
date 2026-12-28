@@ -1,6 +1,7 @@
 package android.content.res
 
 class Configuration(other: Configuration? = null) {
+    val locales = android.os.LocaleList(java.util.Locale.getDefault())
     var uiMode: Int = other?.uiMode ?: UI_MODE_NIGHT_YES
     var orientation: Int = other?.orientation ?: ORIENTATION_PORTRAIT
     var screenWidthDp: Int = other?.screenWidthDp ?: 420

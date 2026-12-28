@@ -16,5 +16,7 @@ fun MotionCover(
 internal suspend fun android.view.TextureView.copyFrame(width: Int, height: Int): android.graphics.Bitmap? = null
 
 internal object DrawnCover {
+    class Factory
+
     fun draw(url: String, canvas: Any, side: Float): Boolean = false
 }

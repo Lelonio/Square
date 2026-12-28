@@ -76,4 +76,11 @@ class AudioOutput {
     }
 
     fun finishTrackChange() = Unit
+
+    // Speed, fades and ducking are not done on Windows yet; what a fade leads to still happens.
+    fun setSpeedAndPitch(speed: Float, pitch: Float) = Unit
+    fun fadeOutThen(action: () -> Unit) = action()
+    fun fadeIn() = Unit
+    fun setPlaybackActive(active: Boolean) = Unit
+    fun duck(ducked: Boolean) = Unit
 }

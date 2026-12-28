@@ -8,4 +8,9 @@ object YouTubeDownloads {
     fun forget(context: android.content.Context, trackUri: String) = Unit
     fun keptIds(): Set<String> = emptySet()
     fun stop(trackUri: String) = Unit
+    suspend fun download(
+        context: android.content.Context,
+        trackUri: String,
+        onProgress: (Float) -> Unit,
+    ): dev.lelonio.square.data.DownloadStore.FileRecord = throw java.io.IOException("YouTube downloads are not on Windows")
 }

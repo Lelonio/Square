@@ -4,6 +4,13 @@ import dev.lelonio.square.windows.AppResources
 import java.io.File
 
 open class Context {
+    open val resources: android.content.res.Resources get() = android.content.res.Resources.getSystem()
+    val contentResolver = ContentResolver()
+
+    @Suppress("UNUSED_PARAMETER")
+    fun getColor(id: Int): Int = 0xFF1ED760.toInt()
+
+    fun getSystemService(name: String): Any? = null
     open val applicationContext: Context get() = this
     val packageName = "dev.lelonio.square"
     val filesDir: File get() = folder("files")
@@ -32,12 +39,16 @@ open class Context {
     }
 
     @Suppress("UNUSED_PARAMETER")
-    fun <T> getSystemService(type: Class<T>): T? = null
+    fun <T> getSystemService(type: Class<T>): T? =
+        if (type == android.net.ConnectivityManager::class.java) type.cast(android.net.ConnectivityManager()) else null
 
     private fun folder(name: String) =
         File(System.getProperty("user.home"), ".square-desktop/$name").apply { mkdirs() }
 
     companion object {
         const val MODE_PRIVATE = 0
+        const val ACTIVITY_SERVICE = "activity"
+        const val POWER_SERVICE = "power"
+        const val AUDIO_SERVICE = "audio"
     }
 }

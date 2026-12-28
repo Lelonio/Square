@@ -22,6 +22,7 @@ class Updater(context: android.content.Context) {
     suspend fun checkAndInstall(): State.Available? = null
     fun install(update: State.Available) = Unit
     fun canInstall() = false
+    fun permissionIntent() = android.content.Intent()
     fun dismiss() = Unit
     fun confirmShown() = Unit
     fun installAbandoned() = Unit
@@ -29,6 +30,7 @@ class Updater(context: android.content.Context) {
     fun allowInstalls() = Unit
 
     companion object {
+        const val REPO = "Lelonio/Square"
         const val REASON_PERMISSION = "permission"
         const val REASON_SIGNED_DIFFERENTLY = "signed-differently"
         const val REASON_STORAGE = "storage"

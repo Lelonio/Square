@@ -3,6 +3,11 @@ package dev.lelonio.square.diagnostics
 import java.io.File
 
 /** The phone's crash and problem report; errors here go to the console. */
+object WidevineProbe {
+    fun register(context: android.content.Context) = Unit
+}
+
+/** The phone's crash and problem report; errors here go to the console. */
 object Report {
     fun install(context: android.content.Context) = Unit
     suspend fun build(context: android.content.Context, names: List<String>): File =

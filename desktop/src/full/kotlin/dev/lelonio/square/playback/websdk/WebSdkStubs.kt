@@ -18,6 +18,8 @@ object WebSdkRecovery {
     fun consume(request: Int) = Unit
 }
 
+class WebSdkActivity
+
 class WebSdkAccount(context: android.content.Context) {
     val configured = false
     fun enable() = Unit

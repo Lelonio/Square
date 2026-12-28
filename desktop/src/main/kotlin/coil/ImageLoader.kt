@@ -21,6 +21,17 @@ import java.security.MessageDigest
 
 /** Pictures from the web or this computer, kept decoded in memory and as files on disk. */
 class ImageLoader internal constructor(private val cache: File) {
+    class Builder(private val context: Context) {
+        fun okHttpClient(client: () -> Any) = this
+        fun components(add: ComponentRegistry.() -> Unit) = this
+        fun memoryCache(build: () -> coil.memory.MemoryCache) = this
+        fun diskCache(build: () -> coil.disk.DiskCache) = this
+        fun allowRgb565(allow: Boolean) = this
+        fun allowHardware(allow: Boolean) = this
+        fun respectCacheHeaders(respect: Boolean) = this
+        fun build(): ImageLoader = context.imageLoader
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val memory = object : LinkedHashMap<ImageRequest, Bitmap>(64, 0.75f, true) {

@@ -67,6 +67,7 @@ object SoloistEngine {
     fun setQuality(context: Context, level: Int) = Unit
     fun setNormalisation(context: Context, db: Int) = Unit
     fun start(context: Context) = Unit
+    fun seek(positionMs: Long) = Unit
     fun stop() = Unit
     fun restart(context: Context) = Unit
     fun dropHandQueueSoon() = Unit

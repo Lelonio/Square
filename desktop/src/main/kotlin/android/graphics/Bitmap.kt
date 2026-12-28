@@ -92,6 +92,13 @@ class Bitmap(val skia: org.jetbrains.skia.Bitmap) {
 }
 
 object BitmapFactory {
+    class Options {
+        var inJustDecodeBounds = false
+    }
+
+    fun decodeByteArray(data: ByteArray, offset: Int, length: Int, options: Options): Bitmap? =
+        decodeByteArray(data, offset, length)
+
     fun decodeByteArray(data: ByteArray, offset: Int, length: Int): Bitmap? =
         runCatching { Bitmap.of(Image.makeFromEncoded(data.copyOfRange(offset, offset + length))) }.getOrNull()
 

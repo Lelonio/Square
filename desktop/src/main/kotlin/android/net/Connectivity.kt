@@ -19,6 +19,15 @@ class NetworkCapabilities {
 }
 
 class ConnectivityManager {
+    /** A PC's connection does not come and go with the pocket it is in; nothing is reported. */
+    abstract class NetworkCallback {
+        open fun onAvailable(network: Network) = Unit
+        open fun onLost(network: Network) = Unit
+        open fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = Unit
+    }
+
+    fun registerDefaultNetworkCallback(callback: NetworkCallback) = Unit
+    fun unregisterNetworkCallback(callback: NetworkCallback) = Unit
     val activeNetwork: Network? = Network()
     val isActiveNetworkMetered = false
     fun getNetworkCapabilities(network: Network?): NetworkCapabilities? = network?.let { NetworkCapabilities() }
