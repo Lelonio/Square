@@ -1,0 +1,32 @@
+# file ||| text in it ||| what the desktop copy has instead (one line each)
+data/PathfinderKeys.kt ||| const val URL = ||| val URL =
+ui/player/LyricsView.kt ||| setAlpha((255 * 0.75f * glowIntensity * glowEntrance * pulse).toInt().coerceIn(0, 255)) ||| setAlphaf((0.75f * glowIntensity * glowEntrance * pulse).coerceIn(0f, 1f))
+ui/player/LyricsView.kt ||| maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL) ||| maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL).skia
+ui/SquareApp.kt ||| player is androidx.media3.session.MediaController) { ||| false) {
+ui/SquareApp.kt ||| player.sendCustomCommand(androidx.media3.session.SessionCommand(dev.lelonio.square.data.SmartShuffle.COMMAND, android.os.Bundle.EMPTY), android.os.Bundle.EMPTY) ||| Unit
+playback/PlayNextPlayer.kt ||| import androidx.media3.exoplayer.ExoPlayer ||| 
+playback/PlayNextPlayer.kt ||| import androidx.media3.exoplayer.source.ShuffleOrder ||| 
+playback/PlayNextPlayer.kt ||| val exo = wrappedPlayer as? ExoPlayer ?: return ||| return
+playback/PlayNextPlayer.kt ||| exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount)) ||| 
+ui/player/PlayerMorph.kt ||| paint.shader.setLocalMatrix( ||| paint.shader!!.setLocalMatrix(
+ui/components/MixRing.kt ||| ShaderBrush(shader) ||| ShaderBrush(shader.skia)
+ui/player/JamSection.kt ||| com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context) ||| NoScanner
+ui/onboarding/SetupPieces.kt ||| (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ||| null
+ui/onboarding/SoloistGuide.kt ||| , decorFitsSystemWindows = false) ||| )
+nativecore/NativeBridge.kt ||| System.loadLibrary("squarecore") ||| System.load(java.io.File(System.getProperty("compose.application.resources.dir"), "squarecore.dll").absolutePath)
+# Windows will not rename over a file that exists.
+backend/youtube/SongCounterparts.kt ||| temp.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(temp, target)
+data/DownloadStore.kt ||| tmp.renameTo(indexFile) ||| dev.lelonio.square.desktop.moveOver(tmp, indexFile)
+data/FollowedReleases.kt ||| temp.renameTo(File(directory, SAVED)) ||| dev.lelonio.square.desktop.moveOver(temp, File(directory, SAVED))
+data/FollowedReleases.kt ||| temp.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(temp, target)
+data/ListeningStore.kt ||| partial.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(partial, target)
+download/DownloadExtras.kt ||| kept.renameTo(target) ||| dev.lelonio.square.desktop.moveOver(kept, target)
+download/DownloadExtras.kt ||| old.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(old, file)
+download/DownloadExtras.kt ||| part.renameTo(file) ||| dev.lelonio.square.desktop.moveOver(part, file)
+# The theme setting, not the one Windows is in.
+ui/glass/backdrop/catalog/components/LiquidBottomTabs.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/backdrop/catalog/components/LiquidSlider.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/backdrop/catalog/components/LiquidToggle.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/LiquidBottomTabs.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/glass/LiquidToggle.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
+ui/theme/Theme.kt ||| isSystemInDarkTheme() ||| dev.lelonio.square.desktop.isAppInDarkTheme()
