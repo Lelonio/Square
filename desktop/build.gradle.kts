@@ -31,6 +31,8 @@ val portScreens by tasks.registering(Sync::class) {
             exclude("dev/lelonio/square/playback/PlaybackService.kt", "dev/lelonio/square/playback/MediaBrowseTree.kt")
             exclude("dev/lelonio/square/playback/CarArtworkPlayer.kt", "dev/lelonio/square/playback/websdk/**")
             exclude("dev/lelonio/square/ui/MainActivity.kt", "dev/lelonio/square/download/DownloadService.kt")
+            rootDir.resolve("android-only.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+                .forEach { exclude("dev/lelonio/square/$it") }
         }
         from(rootDir.resolve("../innertube/src/main/kotlin"))
     } else {

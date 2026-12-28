@@ -1,0 +1,30 @@
+# Files of the phone app that the full port leaves out: each is either something only
+# Android does, or has a Windows stand-in of the same name under src/full/kotlin.
+playback/soloist/SoloistAudio.kt
+playback/soloist/SoloistDownload.kt
+playback/soloist/SoloistEngine.kt
+playback/soloist/SoloistPlayer.kt
+playback/soloist/SoloistRuntime.kt
+playback/soloist/ZeroConf.kt
+playback/stems/**
+update/**
+playback/CarArtwork.kt
+playback/NetworkWatch.kt
+playback/AudioRoute.kt
+playback/HiFi.kt
+playback/AudioFocusController.kt
+playback/PlayerReverb.kt
+playback/LocalPlayerFactory.kt
+playback/AudioOutput.kt
+auth/LoginKeepAlive.kt
+data/UploadService.kt
+download/YouTubeDownloads.kt
+backend/youtube/YouTubePlayerFactory.kt
+backend/youtube/YouTubeFadeController.kt
+backend/youtube/YouTubeLoginScreen.kt
+backend/youtube/YouTubeVideoMode.kt
+backend/youtube/PcmMixer.kt
+backend/youtube/ChunkedDataSource.kt
+backend/youtube/PlayerChallenges.kt
+backend/youtube/MixerRateProcessor.kt
+backend/youtube/SkipFadePlayer.kt
