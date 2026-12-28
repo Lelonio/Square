@@ -50,6 +50,8 @@ object AppResources {
 
     private fun name(id: Int) = names[id]?.substringAfter(' ').orEmpty()
 
+    fun entry(id: Int) = name(id)
+
     fun string(id: Int, vararg args: Any?): String {
         val text = strings[name(id)] ?: name(id)
         return if (args.isEmpty()) text else text.format(*args)

@@ -47,6 +47,23 @@ val portScreens by tasks.registering(Sync::class) {
         }
     }
     into(layout.buildDirectory.dir("ported"))
+
+    // One-off Android lines in files that are otherwise used as they are: the
+    // copies are changed, never the originals. See patches.txt.
+    if (fullPort) {
+        val list = rootDir.resolve("patches.txt")
+        inputs.file(list)
+        val ported = layout.buildDirectory.dir("ported")
+        doLast {
+            list.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+                val (path, from, to) = line.split(" ||| ")
+                val file = ported.get().file("dev/lelonio/square/$path").asFile
+                val text = file.readText()
+                check(from in text) { "patches.txt no longer matches $path: $from" }
+                file.writeText(text.replace(from, to))
+            }
+        }
+    }
 }
 /** The app's R class, from its own resource files. */
 val generateR by tasks.registering {
@@ -168,7 +185,10 @@ val copyNative by tasks.registering(Copy::class) {
 // Spotify's query identifiers, shared with the Android app.
 if (fullPort) {
     sourceSets.main { resources.srcDir(generateR.map { it.outputs.files.singleFile.resolve("resources") }) }
-    tasks.processResources { from(rootDir.resolve("../app/src/main/res/values/strings.xml")) }
+    tasks.processResources {
+        from(rootDir.resolve("../app/src/main/res/values/strings.xml"))
+        from(rootDir.resolve("../app/src/main/res/drawable")) { into("drawable") }
+    }
 }
 
 tasks.processResources {

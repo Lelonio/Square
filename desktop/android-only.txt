@@ -18,6 +18,10 @@ playback/LocalPlayerFactory.kt
 playback/AudioOutput.kt
 playback/BungeeAudioProcessor.kt
 auth/LoginKeepAlive.kt
+backend/youtube/SponsorBlock.kt
+ui/player/FullScreenVideo.kt
+playback/ReverbTuning.kt
+data/SpotifyUploads.kt
 backend/lyrics/LocalLyrics.kt
 data/LanguageStore.kt
 ProfileReport.kt

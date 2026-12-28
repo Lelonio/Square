@@ -27,7 +27,23 @@ object SoloistDownload {
 }
 
 object SoloistEngine {
-    data class State(val running: Boolean = false, val loggedIn: Boolean = false, val active: Boolean = false)
+    data class Song(val uri: String)
+    data class QueueEntry(val song: Song)
+    data class Anchor(val positionMs: Long) {
+        fun now(): Long = positionMs
+    }
+
+    data class State(
+        val running: Boolean = false,
+        val loggedIn: Boolean = false,
+        val active: Boolean = false,
+        val uri: String? = null,
+        val contextUri: String? = null,
+        val anchor: Anchor? = null,
+        val song: Song? = null,
+        val upcoming: List<QueueEntry> = emptyList(),
+        val playing: Boolean = false,
+    )
     data class Setup(
         val account: String? = null,
         val expiresInDays: Int? = null,

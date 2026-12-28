@@ -2,6 +2,12 @@ package android.graphics
 
 /** Just enough of android.graphics for the files shared with the phone app. */
 object Color {
+    const val BLACK = -0x1000000
+    const val WHITE = -1
+    fun red(color: Int) = color shr 16 and 0xFF
+    fun green(color: Int) = color shr 8 and 0xFF
+    fun blue(color: Int) = color and 0xFF
+
     fun colorToHSV(color: Int, hsv: FloatArray) {
         java.awt.Color.RGBtoHSB(color shr 16 and 0xFF, color shr 8 and 0xFF, color and 0xFF, hsv)
         hsv[0] *= 360f
@@ -19,15 +25,88 @@ object Color {
     fun HSVToColor(hsv: FloatArray): Int = java.awt.Color.HSBtoRGB(hsv[0] / 360f, hsv[1], hsv[2])
 }
 
-open class Shader(val skia: org.jetbrains.skia.Shader) {
-    enum class TileMode { CLAMP, MIRROR, DECAL }
+/** Where a shader's picture is placed; Android's matrix, as much of it as the app uses. */
+class Matrix {
+    enum class ScaleToFit { FILL }
+
+    private var sx = 1f
+    private var sy = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private var degrees = 0f
+    private var px = 0f
+    private var py = 0f
+
+    fun setScale(x: Float, y: Float) {
+        sx = x; sy = y; tx = 0f; ty = 0f; degrees = 0f
+    }
+
+    fun postTranslate(dx: Float, dy: Float) {
+        tx += dx; ty += dy
+    }
+
+    fun setRotate(degrees: Float, px: Float, py: Float) {
+        setScale(1f, 1f)
+        this.degrees = degrees; this.px = px; this.py = py
+    }
+
+    fun setRectToRect(from: RectF, to: RectF, @Suppress("UNUSED_PARAMETER") fit: ScaleToFit) {
+        setScale((to.right - to.left) / (from.right - from.left), (to.bottom - to.top) / (from.bottom - from.top))
+        postTranslate(to.left - from.left * sx, to.top - from.top * sy)
+    }
+
+    internal val skia: org.jetbrains.skia.Matrix33
+        get() = if (degrees == 0f) {
+            org.jetbrains.skia.Matrix33(sx, 0f, tx, 0f, sy, ty, 0f, 0f, 1f)
+        } else {
+            org.jetbrains.skia.Matrix33.makeRotate(degrees, px, py)
+        }
 }
 
+/** A Skia shader cannot be moved once made, so it is made again when its matrix changes. */
+open class Shader(private val make: (org.jetbrains.skia.Matrix33?) -> org.jetbrains.skia.Shader) {
+    enum class TileMode { CLAMP, MIRROR, DECAL }
+
+    var skia: org.jetbrains.skia.Shader = make(null)
+        private set
+
+    fun setLocalMatrix(matrix: Matrix) {
+        skia = make(matrix.skia)
+    }
+}
+
+internal val Shader.TileMode.skiaTile
+    get() = when (this) {
+        Shader.TileMode.CLAMP -> org.jetbrains.skia.FilterTileMode.CLAMP
+        Shader.TileMode.MIRROR -> org.jetbrains.skia.FilterTileMode.MIRROR
+        Shader.TileMode.DECAL -> org.jetbrains.skia.FilterTileMode.DECAL
+    }
+
+private fun gradient(tile: Shader.TileMode, matrix: org.jetbrains.skia.Matrix33?) =
+    org.jetbrains.skia.GradientStyle(tile.skiaTile, true, matrix)
+
 class RadialGradient(x: Float, y: Float, radius: Float, colors: IntArray, stops: FloatArray, tile: Shader.TileMode) :
-    Shader(org.jetbrains.skia.Shader.makeRadialGradient(x, y, radius, colors, stops))
+    Shader({ org.jetbrains.skia.Shader.makeRadialGradient(x, y, radius, colors, stops, gradient(tile, it)) })
+
+class LinearGradient(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray?, tile: Shader.TileMode) :
+    Shader({ org.jetbrains.skia.Shader.makeLinearGradient(x0, y0, x1, y1, colors, stops, gradient(tile, it)) })
+
+class SweepGradient(x: Float, y: Float, colors: IntArray, stops: FloatArray?) :
+    Shader({ org.jetbrains.skia.Shader.makeSweepGradient(x, y, 0f, 360f, colors, stops, gradient(Shader.TileMode.CLAMP, it)) })
+
+class BitmapShader(bitmap: Bitmap, x: Shader.TileMode, y: Shader.TileMode) :
+    Shader({ bitmap.skia.makeShader(x.skiaTile, y.skiaTile, it) })
+
+/** Returns Skia's own shader, which is what Compose's ShaderBrush takes on a desktop. */
+fun ComposeShader(under: Shader, over: Shader, mode: PorterDuff.Mode): org.jetbrains.skia.Shader =
+    org.jetbrains.skia.Shader.makeBlend(mode.skia, under.skia, over.skia)
 
 class PorterDuff {
-    enum class Mode { ADD }
+    enum class Mode(val skia: org.jetbrains.skia.BlendMode) {
+        ADD(org.jetbrains.skia.BlendMode.PLUS),
+        DST_IN(org.jetbrains.skia.BlendMode.DST_IN),
+        DST_OVER(org.jetbrains.skia.BlendMode.DST_OVER),
+    }
 }
 
 class PorterDuffXfermode(val mode: PorterDuff.Mode)
@@ -42,9 +121,11 @@ class Paint(@Suppress("UNUSED_PARAMETER") flags: Int = 0) {
     var shader: Shader? = null
     var xfermode: PorterDuffXfermode? = null
     var maskFilter: BlurMaskFilter? = null
+    var alpha = 255
 
     companion object {
         const val ANTI_ALIAS_FLAG = 1
+        const val FILTER_BITMAP_FLAG = 2
     }
 }
 

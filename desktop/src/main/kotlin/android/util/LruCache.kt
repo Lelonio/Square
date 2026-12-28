@@ -3,7 +3,7 @@ package android.util
 open class LruCache<K : Any, V : Any>(private val max: Int) {
     private val entries = LinkedHashMap<K, V>(16, 0.75f, true)
 
-    @Synchronized fun get(key: K): V? = entries[key]
+    @Synchronized operator fun get(key: K): V? = entries[key]
 
     @Synchronized fun put(key: K, value: V): V? {
         val old = entries.put(key, value)

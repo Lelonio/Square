@@ -1,5 +1,7 @@
 package dev.lelonio.square.backend.lyrics
 
+import dev.lelonio.square.data.Lyrics
+
 /** Lyrics kept beside the phone's own music files, which Windows does not read yet. */
 object LocalLyrics {
     val folder = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)

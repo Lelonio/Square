@@ -5,7 +5,7 @@ fun org.jetbrains.skia.Canvas.drawCircle(x: Float, y: Float, radius: Float, pain
     val skia = org.jetbrains.skia.Paint()
     skia.isAntiAlias = true
     skia.shader = paint.shader?.skia
-    skia.blendMode = if (paint.xfermode != null) org.jetbrains.skia.BlendMode.PLUS else org.jetbrains.skia.BlendMode.SRC_OVER
+    skia.blendMode = paint.xfermode?.mode?.skia ?: org.jetbrains.skia.BlendMode.SRC_OVER
     paint.maskFilter?.let { skia.maskFilter = it.skia }
     drawCircle(x, y, radius, skia)
 }

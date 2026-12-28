@@ -1,0 +1,4 @@
+# file ||| text in it ||| what the desktop copy has instead (one line each)
+data/PathfinderKeys.kt ||| const val URL = ||| val URL =
+ui/player/LyricsView.kt ||| setAlpha((255 * 0.75f * glowIntensity * glowEntrance * pulse).toInt().coerceIn(0, 255)) ||| setAlphaf((0.75f * glowIntensity * glowEntrance * pulse).coerceIn(0f, 1f))
+ui/player/LyricsView.kt ||| maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL) ||| maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL).skia
