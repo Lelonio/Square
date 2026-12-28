@@ -1,6 +1,6 @@
 package dev.lelonio.square.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -46,35 +46,36 @@ fun SquareTitle(
     // 3 units over them for the accents, and the Q's tail below.
     val unit = height / 10f
     val width = unit * (letters.length * ADVANCE - (ADVANCE - 6f) + STROKE)
-    Canvas(
+    Spacer(
         modifier
             .semantics {
                 heading()
                 contentDescription = text
             }
             .height(unit * (ABOVE + 12f))
-            .width(width),
-    ) {
-        val u = size.height / (ABOVE + 12f)
-        val stroke = u * STROKE
-        val path = Path()
-        letters.forEachIndexed { index, char ->
-            val glyph = TITLE_GLYPHS[char] ?: return@forEachIndexed
-            val originX = index * ADVANCE * u + stroke / 2f
-            glyph.forEach { points ->
-                points.forEachIndexed { at, (gx, gy) ->
-                    val x = originX + gx * u
-                    val y = (gy + ABOVE) * u
-                    if (at == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            .width(width)
+            .drawnOnce {
+                val u = it.height / (ABOVE + 12f)
+                val stroke = u * STROKE
+                val path = Path()
+                letters.forEachIndexed { index, char ->
+                    val glyph = TITLE_GLYPHS[char] ?: return@forEachIndexed
+                    val originX = index * ADVANCE * u + stroke / 2f
+                    glyph.forEach { points ->
+                        points.forEachIndexed { at, (gx, gy) ->
+                            val x = originX + gx * u
+                            val y = (gy + ABOVE) * u
+                            if (at == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                    }
                 }
-            }
-        }
-        drawPath(
-            path,
-            color = color,
-            style = Stroke(width = stroke, cap = StrokeCap.Square, join = StrokeJoin.Miter),
-        )
-    }
+                drawPath(
+                    path,
+                    color = color,
+                    style = Stroke(width = stroke, cap = StrokeCap.Square, join = StrokeJoin.Miter),
+                )
+            },
+    )
 }
 
 /** The wordmark's advance and stroke, in grid units. */

@@ -18,7 +18,15 @@ import android.os.Build
  * mid-range, which costs a flagship nobody has heard of only the frost.
  */
 object DeviceTier {
-    val midRange: Boolean by lazy { forced() ?: !flagship() }
+    /**
+     * Whether this device runs an Imagination PowerVR GPU (such as the Pixel 10
+     * series' Tensor G5 / PowerVR DXT-48-1536), where multi-pass AGSL blurs,
+     * software bilinear taps, and full-density (~3.5x) runtime shaders cause
+     * frame drops compared to Adreno/Mali flagships.
+     */
+    val isPowerVr: Boolean by lazy { forcedPowerVr() ?: detectPowerVr() }
+
+    val midRange: Boolean by lazy { forced() ?: (isPowerVr || !flagship()) }
 
     /**
      * Dev builds: the tier forced from adb, to measure one phone as the other,
@@ -33,10 +41,57 @@ object DeviceTier {
         }
     }
 
-    /** A system property set from adb, for dev builds to be tried with. */
+    /**
+     * Dev builds: force the PowerVR path from adb on any phone, from the app's
+     * next start: `setprop debug.square.powervr 1` or `0`.
+     */
+    private fun forcedPowerVr(): Boolean? {
+        if (!dev.lelonio.square.BuildConfig.GLASS_FLAGS) return null
+        return when (prop("debug.square.powervr")?.lowercase()) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> null
+        }
+    }
+
+    /**
+     * Reads a system property via `android.os.SystemProperties` to avoid forking
+     * a `getprop` subprocess during startup, falling back to `getprop` only if
+     * reflection fails.
+     */
     private fun prop(name: String): String? = runCatching {
-        Runtime.getRuntime().exec(arrayOf("getprop", name)).inputStream.bufferedReader().use { it.readText().trim() }
-    }.getOrNull()
+        val cls = Class.forName("android.os.SystemProperties")
+        val getter = cls.getMethod("get", String::class.java, String::class.java)
+        (getter.invoke(null, name, "") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrElse {
+        runCatching {
+            Runtime.getRuntime().exec(arrayOf("getprop", name)).inputStream.bufferedReader().use { it.readText().trim() }
+                .takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private fun detectPowerVr(): Boolean {
+        val gpuProps = listOf("ro.hardware.vulkan", "ro.hardware.egl", "ro.gfx.driver.0")
+        if (gpuProps.any { key ->
+                val value = prop(key)?.lowercase().orEmpty()
+                POWERVR_TOKENS.any { token -> value.contains(token) }
+            }
+        ) {
+            return true
+        }
+        val platformProps = listOf("ro.boot.hardware.platform", "ro.board.platform")
+        if (platformProps.any { key -> prop(key)?.lowercase() == "laguna" }) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val soc = Build.SOC_MODEL.orEmpty().uppercase()
+            if (soc.contains("TENSOR G5") || soc.startsWith("GS5") || soc.startsWith("LGA")) {
+                return true
+            }
+        }
+        val boardFields = listOf(Build.DEVICE, Build.BOARD, Build.HARDWARE)
+        return boardFields.any { it.orEmpty().lowercase() in PIXEL_10_CODENAMES }
+    }
 
     private fun flagship(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -50,6 +105,10 @@ object DeviceTier {
             // Older Snapdragons report their platform rather than the part.
             model in setOf("KONA", "LAHAINA", "TARO", "KALAMA", "PINEAPPLE", "SUN", "CANOE")
     }
+
+    private val POWERVR_TOKENS = listOf("powervr", "pvr", "rogue", "img")
+
+    private val PIXEL_10_CODENAMES = setOf("mustang", "blazer", "frankel", "rango", "laguna")
 
     /**
      * Snapdragon 8 series, Dimensity 9000 and later, Google's Tensor, and

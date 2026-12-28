@@ -46,8 +46,12 @@ import dev.lelonio.square.ui.glass.liquidGlass
  * into glass a frame after the player stopped. Holding the recording gets the
  * saving without the change of material — what is behind the player barely
  * moves anyway, being the artwork it is opening over.
+ *
+ * Not a static one: it changes as the player starts to close, and a static one
+ * has everything under it composed again when it does. That was the whole
+ * player, in the first frames of the movement, where it was seen to hang.
  */
-val LocalGlassEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
+val LocalGlassEnabled = androidx.compose.runtime.compositionLocalOf { true }
 
 /**
  * Whether the player is standing still.
@@ -63,7 +67,7 @@ val LocalGlassEnabled = androidx.compose.runtime.staticCompositionLocalOf { true
  * player with the glass turned off had no moving cover either — two unrelated
  * things behind one flag.
  */
-val LocalPlayerSettled = androidx.compose.runtime.staticCompositionLocalOf { true }
+val LocalPlayerSettled = androidx.compose.runtime.compositionLocalOf { true }
 
 @Composable
 fun GlassSurface(
@@ -136,18 +140,24 @@ fun GlassSurface(
         return
     }
 
-    // Held rather than dropped while the player travels; see LocalGlassEnabled.
-    val moving = !LocalGlassEnabled.current
-    if (moving && dev.lelonio.square.ui.perf.FrameRate.diag == "panesflat") {
+    if (dev.lelonio.square.ui.perf.FrameRate.diag == "panesflat" && !LocalGlassEnabled.current) {
         Box(modifier.background(FallbackFilm, shape)) { content() }
         return
     }
 
     // Kept in its group on the way too where the panes look at a picture of
-    // what is behind them (see FreezeBackdrop): the group's glass is then made
-    // once and kept, and the panes do not change material as they arrive.
-    val stillGroup = dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
-    val group = if (blend && (!moving || stillGroup)) dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current else null
+    // what is behind them (see FreezeBackdrop, and SharedCapture from Android
+    // 13 on): the group's glass is then made once and kept, and the panes do
+    // not change material as they arrive. Changing it, the group learned of a
+    // pane a frame after the pane had given its own glass up, and the title
+    // stood bare for that frame.
+    val stillGroup = android.os.Build.VERSION.SDK_INT >= 33 ||
+        dev.lelonio.square.ui.perf.DeviceTier.midRange && dev.lelonio.square.ui.perf.FrameRate.cacheLayers
+    val group = if (blend && (stillGroup || LocalGlassEnabled.current)) {
+        dev.lelonio.square.ui.glass.LocalGlassBlendGroup.current
+    } else {
+        null
+    }
     if (group != null) {
         val member = remember(group) { dev.lelonio.square.ui.glass.GlassGroupMember(null) }
         DisposableEffect(group, member) {
@@ -158,10 +168,13 @@ fun GlassSurface(
             val density = LocalDensity.current
             Box(
                 modifier.onGloballyPositioned {
-                    member.coordinates = it
-                    member.cornerRadiusPx = cornerShape.topStart.toPx(
-                        androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
-                        density,
+                    member.placed(
+                        at = it,
+                        within = group.surface,
+                        cornerRadius = cornerShape.topStart.toPx(
+                            androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                            density,
+                        ),
                     )
                 },
             ) {
@@ -171,6 +184,8 @@ fun GlassSurface(
         }
     }
 
+    // Held rather than dropped while the player travels; see LocalGlassEnabled.
+    val moving = !LocalGlassEnabled.current
     Box(
         modifier.liquidGlass(
             config = config,

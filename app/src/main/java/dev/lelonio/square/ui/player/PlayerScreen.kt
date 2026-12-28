@@ -20,6 +20,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -87,9 +89,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -208,6 +212,12 @@ private val PANEL_BLUR = 26.dp
 
 private const val CANVAS_HANDOVER = 500
 
+/** How long after a change of song its picture and its colours have all come; see rememberCalm. */
+internal const val SONG_SETTLES_MS = 3_500L
+
+/** The same for a panel opening or the song being paused. */
+private const val VIEW_SETTLES_MS = 700L
+
 /** The shape the catalogue files an extended cover in: three by four. */
 private const val DETAIL_ASPECT = 3f / 4f
 
@@ -217,6 +227,17 @@ private const val DETAIL_ASPECT = 3f / 4f
  * ramp has a corner at each end, and a corner across a moving picture is a band.
  */
 private val CLIP_FOOT_EDGE = 72.dp
+
+/**
+ * [spec], or no time at all while the player is shut. It can stay made then, and
+ * what it is put back to, the cover in the clip's place, nobody sees: eased, the
+ * page under it was drawn again for half a second after every closing.
+ */
+private fun <T> seen(spec: androidx.compose.animation.core.FiniteAnimationSpec<T>) =
+    if (Snapshot.withoutReadObservation { PlayerMorph.open() }) spec else snap()
+
+/** How long after its first frame a clip has faded in, crossfade and all. */
+private const val CLIP_WHOLE_AFTER_MS = 600L
 
 /** How dark a Canvas is at the foot of the screen, under the controls. */
 private const val CLIP_FOOT_SHADE = 0.62f
@@ -235,6 +256,24 @@ private const val CLIP_FADE_MS = 460
 
 /** From where the player's opening counts as done. */
 private const val ARRIVED = 0.995f
+
+/**
+ * Says where the player's glass may go clear; see PlayerGlass. By itself, as
+ * the answer changes with the player leaving and arriving, and asked in the
+ * player's own body the whole of it was composed again for that.
+ */
+@Composable
+private fun ClearWhere(wanted: Boolean, panelOpen: Boolean, stillCover: Boolean) {
+    // On the way open or shut a moving cover stands still too, so the glass is
+    // clear over it until the player has arrived.
+    val travelling by remember { derivedStateOf { PlayerMorph.progress() < ARRIVED } }
+    val clear = wanted && (panelOpen || stillCover || travelling)
+    androidx.compose.runtime.SideEffect {
+        dev.lelonio.square.ui.glass.PlayerGlass.steady = wanted && (panelOpen || stillCover)
+        dev.lelonio.square.ui.glass.PlayerGlass.clear = clear
+        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
+    }
+}
 
 /**
  * The song, on one line across the top while its lyrics are read alone: the
@@ -559,23 +598,35 @@ fun PlayerScreen(
     // frame of its opening: inflating it, with its decoder, was 20 ms of a
     // frame that already had the whole player to compose. The cover stands
     // until then, as it does until the clip's first frame anyway.
-    val opened by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() >= 0.999f }
-    }
     var clipAllowed by remember { mutableStateOf(false) }
+    // Its view goes when the player shuts and starts from nothing when it is
+    // made again: the cover stands in for it on the way, as on the first one.
+    LaunchedEffect(clipAllowed) { if (!clipAllowed) canvasReady = false }
+    // How often its colours have been read. Kept while the player is shut:
+    // they are still there when it opens again on the same song.
+    val clipReads = remember(canvas?.url, state.mediaId) { mutableIntStateOf(0) }
     // Let go again once shut: the player can stay made while it is (see
     // NowPlayingSheet), and the clip must not play on where nobody sees it.
-    val shut by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() <= 0.001f }
-    }
-    LaunchedEffect(opened, shut) {
-        if (shut) {
-            clipAllowed = false
-        } else if (opened) {
-            // A moment after landing, so the last frame of the opening does
-            // not wait on the decoder and its surface being set up.
-            kotlinx.coroutines.delay(140)
-            clipAllowed = true
+    // Watched from an effect: asked for here, the whole player was composed
+    // again as it set off and as it arrived.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow {
+            val at = PlayerMorph.progress()
+            if (at <= 0.001f) false else if (at >= 0.999f) true else null
+        }.collectLatest { open ->
+            if (open == false) {
+                clipAllowed = false
+                // And no panel: it opens on the song, and lyrics left open
+                // would run on out of sight. A moment later, for the pill
+                // swings a little as it lands.
+                kotlinx.coroutines.delay(LINGER_MS)
+                panel = PlayerPanel.NONE
+            } else if (open == true) {
+                // A moment after landing, so the last frame of the opening does
+                // not wait on the decoder and its surface being set up.
+                kotlinx.coroutines.delay(140)
+                clipAllowed = true
+            }
         }
     }
 
@@ -678,19 +729,7 @@ fun PlayerScreen(
     // PlayerGlass.
     val stillCover = !showingClip && !coverMoving
     val wantsClear = dev.lelonio.square.ui.glass.LocalGlassEffectConfig.current.clearPlayer
-    // On the way open or shut a moving cover stands still too, so the glass is
-    // clear over it until the player has arrived.
-    val travelling by remember {
-        androidx.compose.runtime.derivedStateOf { PlayerMorph.progress() < ARRIVED }
-    }
-    androidx.compose.runtime.SideEffect {
-        dev.lelonio.square.ui.glass.PlayerGlass.steady =
-            wantsClear && (panelOpen || stillCover)
-        dev.lelonio.square.ui.glass.PlayerGlass.clear =
-            wantsClear &&
-                (panelOpen || stillCover || travelling)
-        dev.lelonio.square.ui.glass.PlayerGlass.panelOpen = panelOpen
-    }
+    ClearWhere(wanted = wantsClear, panelOpen = panelOpen, stillCover = stillCover)
 
     // On its side: the stage and the controls side by side; see stageBlock.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -752,6 +791,11 @@ fun PlayerScreen(
         label = "canvasBlur",
     )
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val panelSoftness = remember(density) {
+        { with(density) { canvasBlur.toPx() } * PlayerMorph.lastStretch() }
+    }
+
     // And a little darker with it. Blur takes the detail out of what is behind
     // a panel but not the light: on a bright sleeve the words of a lyric sat on
     // a white glow. A clip has a dimmer of its own below, for the same reason
@@ -797,6 +841,55 @@ fun PlayerScreen(
     val coverAccent by dev.lelonio.square.ui.theme.rememberArtworkColor(state.artworkUrl)
     val coverTone = dev.lelonio.square.ui.theme.pageColorFor(coverAccent)
 
+    // When nothing behind the glass moves: the panes then keep what they show of
+    // it while the words run, the seek bar moves or a list is scrolled over it.
+    // A clip and a moving cover play on while no panel is open and stand still
+    // behind one; the DJ's light never does. The sleeve's stand-in moves too.
+    val songCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
+        SONG_SETTLES_MS,
+        state.artworkUrl, coverHeroUrl, coverSquareUrl, coverMotionUrl, coverPending, coverTone, auraColors,
+        canvas?.url, videoOn, ambient, djSpeaking, sideways,
+    )
+    // A clip takes no longer than its fade: it starts anew every time the
+    // player opens, on a song whose picture and colours have long been there.
+    val clipCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(CLIP_WHOLE_AFTER_MS, canvasReady)
+    val viewCalm = dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCalm(
+        VIEW_SETTLES_MS, panelOpen, state.isPlaying,
+    )
+    val pictureMoves = androidx.compose.runtime.rememberUpdatedState(
+        djSpeaking ||
+            (canvas?.isVideo == true || coverMotionUrl != null) && !panelOpen ||
+            canvas == null && coverHeroUrl == null && coverSquareUrl == null && state.artworkUrl == null,
+    )
+    val clipPlays = androidx.compose.runtime.rememberUpdatedState(
+        showingClip && canvas?.isVideo == true && !panelOpen && !djSpeaking && !videoOn,
+    )
+    val settledBefore = remember(songCalm, viewCalm) {
+        {
+            songCalm() && viewCalm() &&
+                PlayerMorph.progress() == 1f && PlayerMorph.ownCover() >= 1f &&
+                coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
+        }
+    }
+    val settled = remember(settledBefore, clipCalm) { { settledBefore() && clipCalm() } }
+    lightBackdrop.rests = remember(songCalm, clipCalm) { { !pictureMoves.value && songCalm() && clipCalm() } }
+    canvasBackdrop.rests = remember(settled) { { !pictureMoves.value && settled() } }
+    // Under a clip the light stands still, but for the first moments of a song.
+    // On a mid-range phone the panes do not follow the clip's fade frame by
+    // frame either: with both, it was the heaviest part of the opening.
+    val clipRuns = remember(settled, settledBefore) {
+        val calm = if (dev.lelonio.square.ui.perf.DeviceTier.midRange) settledBefore else settled
+        val runs = { clipPlays.value && calm() }
+        runs
+    }
+    lightBackdrop.plays = clipRuns
+    canvasBackdrop.plays = clipRuns
+    // And the room behind both, which the clip covers from edge to edge.
+    DisposableEffect(clipRuns) {
+        PlayerMorph.clipRuns = clipRuns
+        onDispose { if (PlayerMorph.clipRuns === clipRuns) PlayerMorph.clipRuns = { false } }
+    }
+
     // The glass keeps its frost under a panel too. It used to give way as
     // the room behind blurred, and the transport, the title and the tab bar
     // turned from the cover's tinted glass to a pale grey one at every
@@ -831,7 +924,7 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djShown",
             )
-            val djShownOn by remember { derivedStateOf { djShown > 0f } }
+            val djShownOn by remember { derivedStateOf { djShown > 0f && PlayerMorph.open() } }
             if (djShownOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djShown })
             }
@@ -839,23 +932,9 @@ fun PlayerScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                // As Modifier.blur does it, its radius read while drawing.
-                .graphicsLayer {
-                    // Sharpening as the player closes, so that the cover going
-                    // back into the pill is a cover and not a smear.
-                    val radius = canvasBlur.toPx() * PlayerMorph.lastStretch()
-                    if (radius > 0f) {
-                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                            radius,
-                            radius,
-                            androidx.compose.ui.graphics.TileMode.Clamp,
-                        )
-                        clip = true
-                    } else {
-                        renderEffect = null
-                        clip = false
-                    }
-                }
+                // Sharpening as the player closes, so that the cover going back
+                // into the pill is a cover and not a smear.
+                .softened(panelSoftness)
                 // The clip follows a track-change swipe, since with a Canvas
                 // playing it is the only thing on screen the gesture could be
                 // about. Damped, because the clip is the backdrop of everything
@@ -897,7 +976,7 @@ fun PlayerScreen(
                 // stand-in is the record's extended artwork, often another
                 // picture, and it was what showed behind the sleeve.
                 targetValue = if (!sideways && !videoOn && (canvas == null || !canvasReady)) 1f else 0f,
-                animationSpec = tween(CANVAS_HANDOVER),
+                animationSpec = seen(tween(CANVAS_HANDOVER)),
                 label = "coverFade",
             )
 
@@ -910,6 +989,40 @@ fun PlayerScreen(
                 label = "coverPausedDim",
             )
             val coverFadeOn by remember { derivedStateOf { coverFade > 0f } }
+            // Whether it covers the room behind it, asked as that is drawn.
+            val coverThere = remember { mutableStateOf(false) }
+            val coverWhole = remember { mutableStateOf(false) }
+            val coming = rememberUpdatedState(
+                !coverPending && !djSpeaking && (coverHeroUrl ?: coverSquareUrl ?: state.artworkUrl) != null,
+            )
+            // A clip covers it just as well, once it has faded in.
+            val clipUp = canvas?.url.takeIf { canvas?.isVideo == true && canvasReady && clipAllowed }
+            val clipOn = rememberUpdatedState(clipUp)
+            val clipWhole = remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(clipUp) {
+                clipWhole.value = null
+                if (clipUp == null) return@LaunchedEffect
+                kotlinx.coroutines.delay(CLIP_WHOLE_AFTER_MS)
+                clipWhole.value = clipUp
+            }
+            DisposableEffect(Unit) {
+                val hides = {
+                    // On the way there is a plain ground under it, one colour,
+                    // for as long as it takes to come on.
+                    ((coverWhole.value || coverThere.value && PlayerMorph.progress() < 0.999f) &&
+                        (coverFade >= 1f || clipOn.value != null && coverFadeOn) ||
+                        clipOn.value != null && clipWhole.value == clipOn.value &&
+                        PlayerMorph.progress() >= 0.999f) &&
+                        coverSwipe.floatValue == 0f && canvasShift.floatValue == 0f
+                }
+                val comes = { coming.value && coverFade >= 1f }
+                PlayerMorph.coverHides = hides
+                PlayerMorph.coverComes = comes
+                onDispose {
+                    if (PlayerMorph.coverHides === hides) PlayerMorph.coverHides = { false }
+                    if (PlayerMorph.coverComes === comes) PlayerMorph.coverComes = { false }
+                }
+            }
             // The cover travelling here from the pill, or back: upright only,
             // where the picture it is bound for is this one. Under the picture,
             // and under a Canvas, so either takes over from it where it lands.
@@ -933,7 +1046,10 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = coverFade }
+                        // Whole for as long as a clip fades in over it, which
+                        // hides it then: no room to be drawn behind the two,
+                        // and no buffer of the window's size for this one.
+                        .graphicsLayer { alpha = if (clipOn.value != null) 1f else coverFade }
                         .drawWithContent {
                             drawContent()
                             // One shade over the picture and, while it is on its
@@ -957,13 +1073,7 @@ fun PlayerScreen(
                     artworkUrl = coverHeroUrl
                         ?: coverSquareUrl
                         ?: state.artworkUrl.takeIf { !coverPending },
-                    // The moving cover only while the player is standing
-                    // still. Otherwise its TextureView goes black for the
-                    // length of the closing animation and is the last thing
-                    // left on screen — see LocalPlayerSettled. The still
-                    // picture underneath is what the travel shows instead, and
-                    // at that size and speed the swap is invisible.
-                    motionUrl = coverMotionUrl.takeIf { LocalPlayerSettled.current },
+                    motionUrl = coverMotionUrl,
                     // And still behind a panel, as a Canvas is, where it stands
                     // rather than taken away; see MotionCover's playing.
                     motionPlaying = !panelOpen,
@@ -1025,10 +1135,15 @@ fun PlayerScreen(
                     } else {
                         1f
                     },
+                    onCovers = { there, whole ->
+                        coverThere.value = there
+                        coverWhole.value = whole
+                    },
+                    onTheWay = { coverFlies && PlayerMorph.progress() < 0.999f },
                     // Held back while its copy is still on the way.
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .morphPicture(coverFlies),
+                    modifier = Modifier.fillMaxSize(),
+                    ground = Modifier.morphGround(coverFlies),
+                    pictureShown = { if (coverFlies) PlayerMorph.ownCover() else 1f },
                 )
                 if (coverHeroUrl == null && coverSquareUrl == null &&
                     state.artworkUrl == null
@@ -1056,7 +1171,8 @@ fun PlayerScreen(
                                 )
                             },
                     ) {
-                        CoverAura(colors = auraColors, playing = state.isPlaying)
+                        val open by remember { derivedStateOf { PlayerMorph.open() } }
+                        if (open) CoverAura(colors = auraColors, playing = state.isPlaying)
                     }
                 }
                 }
@@ -1068,7 +1184,7 @@ fun PlayerScreen(
             // to a cover crossfading out reads as two separate events.
             val clipAlpha by animateFloatAsState(
                 targetValue = if (canvasReady) 1f else 0f,
-                animationSpec = tween(420),
+                animationSpec = seen(tween(420)),
                 label = "clipAlpha",
             )
 
@@ -1092,6 +1208,11 @@ fun PlayerScreen(
                         // the pill.
                         alpha = (if (canvas?.isVideo == true) clipAlpha else 1f) *
                             PlayerMorph.ground()
+                        // A buffer of the window's size only where the video is
+                        // drawn, which is at rest.
+                        if (canvas?.isVideo != true || PlayerMorph.progress() < 0.999f) {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                     },
             ) { clip ->
                 when {
@@ -1118,6 +1239,7 @@ fun PlayerScreen(
                         // stutter. A still frame is blurred once.
                         isPlaying = state.isPlaying && !panelOpen && !light && dev.lelonio.square.ui.perf.FrameRate.diag != "nocanvas",
                         onFirstFrame = { canvasReady = true },
+                        reads = clipReads,
                         // Only while this clip is still the one playing.
                         //
                         // A Crossfade keeps the outgoing content alive for the
@@ -1175,7 +1297,10 @@ fun PlayerScreen(
                         .fillMaxSize()
                         // With the clip it shades: on the way out of the pill
                         // it lay on the pill's glass and turned it dark.
-                        .graphicsLayer { alpha = PlayerMorph.ground() }
+                        .graphicsLayer {
+                            alpha = PlayerMorph.ground()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -1206,7 +1331,10 @@ fun PlayerScreen(
                     Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { shadeTop = it.positionInWindow().y }
-                        .graphicsLayer { alpha = PlayerMorph.ground() }
+                        .graphicsLayer {
+                            alpha = PlayerMorph.ground()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .drawBehind {
                             val shown = footShade
                             if (shown <= 0f) return@drawBehind
@@ -1223,7 +1351,14 @@ fun PlayerScreen(
                                     y.coerceIn(0f, 1f) to Color.Black.copy(alpha = CLIP_FOOT_SHADE * 0.8f * eased * shown)
                                 }
                             }
-                            drawRect(Brush.verticalGradient(*stops))
+                            // Only where there is any: above it the shade was
+                            // worked out for the rest of the screen as well.
+                            val top = from.coerceIn(0f, size.height)
+                            drawRect(
+                                Brush.verticalGradient(*stops, startY = 0f, endY = size.height),
+                                topLeft = Offset(0f, top),
+                                size = Size(size.width, size.height - top),
+                            )
                         },
                 )
             }
@@ -1249,7 +1384,7 @@ fun PlayerScreen(
                 animationSpec = tween(if (djSpeaking) 450 else 700),
                 label = "djOver",
             )
-            val djOverOn by remember { derivedStateOf { djOver > 0f } }
+            val djOverOn by remember { derivedStateOf { djOver > 0f && PlayerMorph.open() } }
             if (djOverOn) {
                 DjVoice(Modifier.fillMaxSize().graphicsLayer { alpha = djOver })
             }
@@ -1441,8 +1576,8 @@ fun PlayerScreen(
                         val toClip = panel == PlayerPanel.NONE
                         val phase by animateFloatAsState(
                             targetValue = if (coverShowing) 0f else 1f,
-                            animationSpec = tween(
-                                if (toClip) CLIP_FADE_MS else STAGE_FADE_MS * 2,
+                            animationSpec = seen(
+                                tween(if (toClip) CLIP_FADE_MS else STAGE_FADE_MS * 2),
                             ),
                             label = "stageFade",
                         )
@@ -1555,8 +1690,8 @@ fun PlayerScreen(
                             // or from the cover it is held at nothing until its
                             // turn: the second half of `phase`, below.
                             transitionSpec = {
-                                fadeIn(tween(STAGE_FADE_MS)) togetherWith
-                                    fadeOut(tween(STAGE_FADE_MS)) using null
+                                fadeIn(seen(tween(STAGE_FADE_MS))) togetherWith
+                                    fadeOut(seen(tween(STAGE_FADE_MS))) using null
                             },
                             label = "stage",
                             modifier = Modifier
@@ -2336,7 +2471,26 @@ private fun AmbientLight(edges: AmbientEdges?) {
         edges?.bottomRight ?: Color.Transparent, tween(AMBIENT_FADE_MS), label = "br",
     )
 
+    // Read as it is drawn, and only while there is a colour to show. The four
+    // gradients cover the whole screen each, and with no video there is nothing
+    // in them: drawn all the same, they were a sixth of the player's opening.
+    val glow = remember {
+        if (android.os.Build.VERSION.SDK_INT >= 33) android.graphics.RuntimeShader(AMBIENT_GLOW) else null
+    }
     Canvas(Modifier.fillMaxSize()) {
+        val corners = listOf(topLeft, topRight, bottomLeft, bottomRight)
+        if (corners.all { it.alpha <= 0f }) return@Canvas
+        if (glow != null && android.os.Build.VERSION.SDK_INT >= 33) {
+            // The four laid over each other in one go, not one after another.
+            glow.setFloatUniform("size", size.width, size.height)
+            glow.setFloatUniform("reach", size.maxDimension * 0.9f)
+            glow.setColorUniform("a", topLeft.toArgb())
+            glow.setColorUniform("b", topRight.toArgb())
+            glow.setColorUniform("c", bottomLeft.toArgb())
+            glow.setColorUniform("d", bottomRight.toArgb())
+            drawRect(androidx.compose.ui.graphics.ShaderBrush(glow))
+            return@Canvas
+        }
         // One soft glow per corner rather than two bands across the screen.
         //
         // Bands meet along a line, and a line is exactly what light does not
@@ -2361,6 +2515,26 @@ private fun AmbientLight(edges: AmbientEdges?) {
         }
     }
 }
+
+/** [AmbientLight]'s four corner glows in one pass, in the order they are laid over each other. */
+private const val AMBIENT_GLOW = """
+uniform float2 size;
+uniform float reach;
+layout(color) uniform half4 a;
+layout(color) uniform half4 b;
+layout(color) uniform half4 c;
+layout(color) uniform half4 d;
+half4 over(half4 under, half4 color, float2 p, float2 corner) {
+    half k = color.a * half(1.0 - clamp(distance(p, corner) / reach, 0.0, 1.0));
+    return half4(color.rgb * k, k) + under * (1.0 - k);
+}
+half4 main(float2 p) {
+    half4 o = over(half4(0.0), a, p, float2(0.0));
+    o = over(o, b, p, float2(size.x, 0.0));
+    o = over(o, c, p, float2(0.0, size.y));
+    return over(o, d, p, size);
+}
+"""
 
 /** The colour of each corner of a frame, which is what the glow is made of. */
 private data class AmbientEdges(
@@ -2955,6 +3129,8 @@ internal fun Controls(
             // Ringed while a playlist plays as a Spotify Mix, as the official
             // player's button is; see Mixes.playing.
             val mixPlaying by dev.lelonio.square.playback.Mixes.playing.collectAsStateWithLifecycle()
+            // Neither light nor ring turns while the player is shut.
+            val open by remember { derivedStateOf { PlayerMorph.open() } }
             Box {
             RoundGlassButton(backdrop = backdrop, size = 76.dp, onClick = onTogglePlay) {
                 // A ring around the icon while the track is still being fetched.
@@ -2968,8 +3144,8 @@ internal fun Controls(
                 // ring belongs *around* the icon rather than beside it.
                 Box(contentAlignment = Alignment.Center) {
                     // A Mix playing: light moving inside the glass, with the music.
-                    if (mixPlaying) MixAurora(Modifier.size(76.dp))
-                    if (state.isBuffering) {
+                    if (mixPlaying && open) MixAurora(Modifier.size(76.dp))
+                    if (state.isBuffering && open) {
                         CircularProgressIndicator(
                             color = LocalContentColor.current.copy(alpha = 0.5f),
                             strokeWidth = 2.dp,

@@ -102,6 +102,155 @@ internal object LiquidGlassShader {
             )
     }
 
+    /**
+     * [SOURCE_SINGLE] over a SharedCapture: the page, small and blurred already,
+     * in a buffer the pane finds itself in by uPageMap. The buffer is read
+     * smoothed, so what took four taps takes one, and the frost's cloud is a
+     * picture of its own in it rather than every other row of one.
+     */
+    val SOURCE_SHARED: String by lazy { shared(SOURCE_SINGLE) }
+
+    /** [SOURCE_SINGLE_ONE] over a SharedCapture; see [SOURCE_SHARED]. */
+    val SOURCE_SHARED_ONE: String by lazy {
+        // One outline has its normal in closed form, so the four taps round
+        // the pixel that measure it are not needed.
+        replaceBetween(
+            shared(SOURCE_SINGLE_ONE),
+            "        float sdPX = sceneSDF(",
+            "        // In a group the blend's necks flatten the field",
+            """        float3 outline = grad0(fragCoord);
+        gdx = outline.y;
+        gdy = outline.z;
+        gradMag = 1.0;
+""",
+        )
+    }
+
+    private fun shared(single: String): String {
+        val read = single
+            .replace("uniform shader content;", SHARED_PAGE)
+            .replace("float4(content.eval(p)); }", "pageAt(p); }")
+        val smooth = replaceBetween(
+            read,
+            "float4 textureBilinear(float2 uv, float2 size, float2 invSize) {",
+            "// Nearest texel at pixel [p] (whole pixels) as straight RGB.",
+            "float4 textureBilinear(float2 uv, float2 size, float2 invSize) { return pageAt(uv * size); }\n",
+        )
+        return replaceBetween(
+            smooth,
+            "    float2 qb = floor(q);",
+            "    float k = uFrost.y;",
+            SHARED_FROST,
+        )
+    }
+
+    private val fixedSources = HashMap<String, String>()
+
+    /**
+     * [source], named [name], with what [settings] never uses taken out of it.
+     *
+     * The program holds every material there is, and asks at every pixel which
+     * parts of it this one has. Those are the same for as long as the pane is
+     * there, so they are written in, and the compiler drops the rest. Only what
+     * is off altogether counts: a pane that fades in passes through no other
+     * program on the way.
+     */
+    fun fixed(name: String, source: String, settings: LiquidGlassSettings): String {
+        val off = ArrayList<Pair<String, String>>()
+        off += "uNumShapes" to "1.0"
+        off += "uBlend" to "0.0"
+        off += "uShadowA.x" to "0.0"
+        off += "uShadowB.x" to "0.0"
+        off += "uClear" to if (settings.clear) "1.0" else "0.0"
+        off += "uLensModel" to if (settings.lensModel == GlassLensModel.Paraxial) "1.0" else "0.0"
+        off += "uBodyMode" to if (settings.bodyMode == GlassBodyMode.Clear) "1.0" else "0.0"
+        if (settings.pinchStrength == 0f) off += "uPinchStrength" to "0.0"
+        if (settings.frost <= 0f) {
+            off += "uFrost.x" to "0.0"
+            off += "uNativeEdge" to if (settings.nativeEdge(frosted = false) > 1.5f) "2.0" else "0.0"
+        }
+        if (settings.chromaticAberration < 0.01f) off += "uOpticalProps.y" to "0.0"
+        if (settings.lightIntensity == 0f) off += "uLightConfig.x" to "0.0"
+        if (settings.ambientStrength == 0f) off += "uLightConfig.y" to "0.0"
+        if (settings.whitenStrength == 0f) off += "uWhiten" to "0.0"
+        if (settings.bodyShade == 0f) off += "uBodyShade" to "0.0"
+        if (settings.ambientRim == 0f) off += "uEdgeConfig.x" to "0.0"
+        if (settings.fresnelStrength == 0f) off += "uEdgeConfig.y" to "0.0"
+        if (settings.edgeAbsorption == 0f) off += "uEdgeConfig.w" to "0.0"
+        if (settings.rimShade == 0f) off += "uRimConfig.x" to "0.0"
+        if (settings.rimLight == 0f) off += "uRimConfig.y" to "0.0"
+        if (!settings.sizeAdaptive || settings.clear) {
+            off += "uFace.x" to "0.0"
+            off += "uFace.y" to "0.0"
+            off += "uFaceExtra.w" to "0.0"
+        }
+        val key = off.joinToString(",", name + ":") { it.first + it.second }
+        return fixedSources.getOrPut(key) {
+            off.fold(light(source)) { text, (uniform, value) ->
+                // Not where it is declared: it is still set, and read by nobody.
+                text.replace(Regex("(?<!uniform float )\\b" + Regex.escape(uniform) + "\\b"), value)
+            }
+        }
+    }
+
+    /**
+     * [source] with its colours worked out in half precision, which a phone's
+     * GPU does two at a time. They are eight bits going in and coming out.
+     * Places on the screen stay as they are: those do not fit in it.
+     */
+    private fun light(source: String): String {
+        val number = Regex("\\bfloat([34]?)\\b")
+        fun halve(text: String, from: String, to: String): String {
+            val a = text.indexOf(from)
+            val b = text.indexOf(to, a)
+            require(a >= 0 && b > a) { "markers not found" }
+            return text.substring(0, a) + number.replace(text.substring(a, b), "half$1") + text.substring(b)
+        }
+        var text = source
+            .replace("const float3 LUMA_WEIGHTS = float3(", "const half3 LUMA_WEIGHTS = half3(")
+            .replace("float4 pageAt(float2 p) {\n    return float4(", "half4 pageAt(float2 p) {\n    return half4(")
+            .replace("float4 cloudAt(float2 p) {\n    return float4(", "half4 cloudAt(float2 p) {\n    return half4(")
+            .replace("float4 textureBilinear(", "half4 textureBilinear(")
+        text = halve(text, "float3 getHighlightColor(", "float hairlineCoverage(")
+        text = halve(text, "    float4 refractColor;", "    float effectiveTouchLight")
+        return halve(text, "    float rimBase = ", "    float outA = ")
+    }
+
+    private const val SHARED_PAGE = """uniform shader content;
+// The pane's pixels to the picture's: scale, then offset.
+uniform float4 uPageMap;
+// The picture's own part of the buffer, half a pixel in.
+uniform float4 uPageClip;
+// How far below it the frost's cloud is.
+uniform float uCloudTop;
+float4 pageAt(float2 p) {
+    return float4(content.eval(clamp(p * uPageMap.xy + uPageMap.zw, uPageClip.xy, uPageClip.zw)));
+}
+float4 cloudAt(float2 p) {
+    return float4(content.eval(clamp(p * uPageMap.xy + uPageMap.zw, uPageClip.xy, uPageClip.zw) + float2(0.0, uCloudTop)));
+}
+"""
+
+    /** A blur and nothing else, over a SharedCapture: frosted glass that does not bend. */
+    const val SOURCE_SHARED_PLAIN = SHARED_PAGE + """uniform float uSaturation;
+uniform float uOpacity;
+half4 main(float2 p) {
+    float4 c = pageAt(p);
+    float grey = dot(c.rgb, float3(0.213, 0.715, 0.072));
+    c.rgb = clamp(mix(float3(grey), c.rgb, uSaturation), 0.0, c.a);
+    return half4(c * uOpacity);
+}
+"""
+
+    private const val SHARED_FROST = """    float4 c = cloudAt(q);
+    float3 cloud = c.a > 0.001 ? c.rgb / c.a : c.rgb;
+    if (uFrost.x >= 1.0) {
+        return cloud;
+    }
+    float4 g = pageAt(p);
+    float3 ghost = g.a > 0.001 ? g.rgb / g.a : g.rgb;
+"""
+
     /** Between [from] and [to], exclusive of [to], [with] in place. */
     private fun replaceBetween(text: String, from: String, to: String, with: String): String {
         val a = text.indexOf(from)
@@ -110,40 +259,13 @@ internal object LiquidGlassShader {
         return text.substring(0, a) + with + text.substring(b)
     }
 
-    /** The bilinear sample, over one picture: four taps and no coverage. */
+    /** Single hardware-filtered lookup over the RenderEffect input shader. */
     private const val TEXTURE_BILINEAR_SINGLE = """
 float4 textureBilinear(float2 uv, float2 size, float2 invSize) {
-    float2 px = uv * size - 0.5;
-    float2 f = fract(px);
-    float2 p0 = floor(px);
-    float4 c0 = float4(content.eval(p0 + 0.5));
-    float4 c1 = float4(content.eval(p0 + float2(1.5, 0.5)));
-    float4 c2 = float4(content.eval(p0 + float2(0.5, 1.5)));
-    float4 c3 = float4(content.eval(p0 + 1.5));
-    return mix(mix(c0, c1, f.x), mix(c2, c3, f.x), f.y);
+    return float4(content.eval(uv * size));
 }
 
 """
-
-    /**
-     * Upstream's frost rows: what the frost pass leaves in the backdrop the
-     * render pass reads. [uRowsCloud] 1 keeps the cloud on the odd rows
-     * inside the shapes' outlines; 0 keeps the sharp backdrop everywhere
-     * else. The two are added together, which is upstream's frost pass
-     * clipped to the shapes and to alternate rows.
-     */
-    val SOURCE_ROWS: String by lazy {
-        SOURCE_SINGLE.substringBefore("half4 main(float2 fragCoord) {") + """
-uniform float uRowsCloud;
-
-half4 main(float2 fragCoord) {
-    float inside = clamp(0.5 - clipSDF(fragCoord), 0.0, 1.0);
-    float cloud = inside * mod(floor(fragCoord.y), 2.0);
-    float keep = uRowsCloud > 0.5 ? cloud : 1.0 - cloud;
-    return content.eval(fragCoord) * half(keep);
-}
-"""
-    }
 
     const val SOURCE = """
 uniform shader sharpBackdrop;

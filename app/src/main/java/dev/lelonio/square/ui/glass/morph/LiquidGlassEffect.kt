@@ -44,6 +44,12 @@ fun BackdropEffectScope.liquidGlassMaterial(
      * own shadow is drawn outside it.
      */
     groupShadow: Boolean = false,
+    /**
+     * The page's blur, as the platform's radius in the surface's pixels, where
+     * the surface shares its picture of the page (see SharedCapture) and has
+     * not blurred it itself.
+     */
+    sharedBlurPx: Float = 0f,
 ) {
     if (!isRuntimeShaderSupported() || !LiquidGlassRenderer.enabled) return
     if (size.width <= 0f || size.height <= 0f) return
@@ -56,7 +62,9 @@ fun BackdropEffectScope.liquidGlassMaterial(
     // surface's layer by its radius on each side, nearly four times the
     // pixels on a chip, for an edge that reads the same.
     val frostRadius = if (settings.effectiveFrost > 0f) blurRadiusForSigma(settings.effectiveFrost * dpr) else 0f
-    if (frostRadius * FROST_REACH > padding) padding = frostRadius * FROST_REACH
+    // Sharp glass is not shared: the picture is small, and only its blur hides it.
+    val shares = sharesCapture && (settings.clear || sharedBlurPx > 0f || frostRadius > 0f)
+    if (!shares && frostRadius * FROST_REACH > padding) padding = frostRadius * FROST_REACH
     // Under a frost the page shows only as its colours, which move slowly
     // however fast the page does: a capture held while it scrolls is taken
     // again less often, and each taking costs the frost's whole chain.
@@ -73,7 +81,13 @@ fun BackdropEffectScope.liquidGlassMaterial(
         ?: (size.minDimension / 2f)
 
     val shader = runCatching {
-        if (groupShapes == null) obtainRuntimeShader("LiquidGlassOne", LiquidGlassShader.SOURCE_SINGLE_ONE) else obtainRuntimeShader("LiquidGlassSingle", LiquidGlassShader.SOURCE_SINGLE)
+        when {
+            // Said once, in the program itself: see LiquidGlassShader.fixed.
+            shares && groupShapes == null -> LiquidGlassShader.fixed("one", LiquidGlassShader.SOURCE_SHARED_ONE, settings).let { obtainRuntimeShader(it, it) }
+            shares -> obtainRuntimeShader("LiquidGlassShared", LiquidGlassShader.SOURCE_SHARED)
+            groupShapes == null -> obtainRuntimeShader("LiquidGlassOne", LiquidGlassShader.SOURCE_SINGLE_ONE)
+            else -> obtainRuntimeShader("LiquidGlassSingle", LiquidGlassShader.SOURCE_SINGLE)
+        }
     }.onFailure(LiquidGlassRenderer::unavailable).getOrNull() ?: return
 
     // The surface, as it sits in the recorded layer: inset by the padding
@@ -235,96 +249,24 @@ fun BackdropEffectScope.liquidGlassMaterial(
         shader.setFloatUniform("uShadowB", 0f, 0f, 0f, 0f)
     }
 
-    if (frostRadius > 0f && android.os.Build.VERSION.SDK_INT >= 33) {
-        val rows = frostRows(settings, frostRadius, shapes?.size ?: 1, shapeData, blendPx * contentScale) ?: return
-        renderEffect = rows
+    if (shares) {
+        shared = dev.lelonio.square.ui.glass.backdrop.SharedGlass(
+            shader = shader,
+            radius = if (frostRadius > 0f) ghostRadius(frostRadius) else sharedBlurPx,
+            cloudRadius = frostRadius,
+            weight = if (frostRadius > 0f) settings.frostWeight else 1f,
+            clear = settings.clear,
+        )
+        return
     }
     effect(RuntimeShaderEffect(shader, "content"))
 }
 
-/**
- * Upstream's frost pass, as a RenderEffect graph over the backdrop recorded
- * so far: the backdrop weighted by its luminance (frostWeight), blurred at
- * the frost's sigma into the odd rows inside the shapes, and left sharp
- * everywhere else, for the render pass to make the ghost, the clamp and the
- * mix from.
- */
-@androidx.annotation.RequiresApi(33)
-private fun BackdropEffectScope.frostRows(
-    settings: LiquidGlassSettings,
-    radius: Float,
-    shapeCount: Int,
-    shapeData: FloatArray,
-    blend: Float,
-): androidx.compose.ui.graphics.RenderEffect? {
-    val cloudShader = runCatching { obtainRuntimeShader("LiquidGlassRowsCloud", LiquidGlassShader.SOURCE_ROWS) }
-        .onFailure(LiquidGlassRenderer::unavailable).getOrNull() ?: return null
-    val sharpShader = obtainRuntimeShader("LiquidGlassRowsSharp", LiquidGlassShader.SOURCE_ROWS)
-    for ((s, cloud) in listOf(cloudShader to 1f, sharpShader to 0f)) {
-        s.setFloatUniform("uRowsCloud", cloud)
-        s.setFloatUniform("uNumShapes", shapeCount.toFloat())
-        s.setFloatUniform("uShapeData", shapeData)
-        s.setFloatUniform("uBlend", blend)
-    }
-    val input = renderEffect?.asAndroidRenderEffect()
-    val weight = settings.frostWeight
-    val base = if (weight > 1f) 1f / weight else 1f
-    val slope = if (weight > 1f) 1f - 1f / weight else weight - 1f
-    val weighted = if (weight != 1f && weight > 0f) {
-        val filter = android.graphics.ColorMatrixColorFilter(
-            floatArrayOf(
-                1f, 0f, 0f, 0f, 0f,
-                0f, 1f, 0f, 0f, 0f,
-                0f, 0f, 1f, 0f, 0f,
-                slope * 0.2126f, slope * 0.7152f, slope * 0.0722f, base, 0f,
-            ),
-        )
-        if (input == null) {
-            android.graphics.RenderEffect.createColorFilterEffect(filter)
-        } else {
-            android.graphics.RenderEffect.createColorFilterEffect(filter, input)
-        }
-    } else {
-        input
-    }
-    val cloud = if (weighted == null) {
-        android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.MIRROR)
-    } else {
-        android.graphics.RenderEffect.createBlurEffect(radius, radius, weighted, android.graphics.Shader.TileMode.MIRROR)
-    }
-    fun rows(shader: dev.lelonio.square.ui.glass.backdrop.RuntimeShader, inner: android.graphics.RenderEffect?): android.graphics.RenderEffect {
-        val e = android.graphics.RenderEffect.createRuntimeShaderEffect(shader.asAndroidRuntimeShader(), "content")
-        return if (inner == null) e else android.graphics.RenderEffect.createChainEffect(e, inner)
-    }
-    // The ghost's rows, softened. Upstream reads them nearly sharp (a sigma
-    // of the material's blur, 1.6 px here) and at 15-27 % of the frost they
-    // left every hard edge of the page standing in the glass: over a cover
-    // with text on it the frost read as no frost at all, and switching it
-    // off, which puts a plain blur in its place, looked frostier. A blur of
-    // the platform's keeps the page's shapes and colours in the glass
-    // without its edges, for about what one more blur pass costs. Its sigma
-    // is a little over the quarter of the frost's that stands in for the
-    // frost when it is off, so the frost is never the less blurred of the
-    // two; at a sixth, text behind a dark bar still showed through.
-    val sigma = radius * 0.57735f + 0.5f
-    val ghostRadius = blurRadiusForSigma(sigma * GHOST_SHARE)
-    val ghost = when {
-        ghostRadius <= 0f -> weighted
-        weighted == null -> android.graphics.RenderEffect.createBlurEffect(
-            ghostRadius, ghostRadius, android.graphics.Shader.TileMode.MIRROR,
-        )
-        else -> android.graphics.RenderEffect.createBlurEffect(
-            ghostRadius, ghostRadius, weighted, android.graphics.Shader.TileMode.MIRROR,
-        )
-    }
-    return android.graphics.RenderEffect.createBlendModeEffect(
-        rows(sharpShader, ghost),
-        rows(cloudShader, cloud),
-        android.graphics.BlendMode.PLUS,
-    ).asComposeRenderEffect()
-}
+/** The ghost's radius under a frost of [radius]; used by SharedCapture. */
+private fun ghostRadius(radius: Float): Float =
+    blurRadiusForSigma((radius * 0.57735f + 0.5f) * GHOST_SHARE)
 
-/** The ghost's blur, as a share of the frost's sigma; see frostRows. */
+/** The ghost's blur, as a share of the frost's sigma. */
 private const val GHOST_SHARE = 0.3f
 
 /** How long a frosted surface holds its capture while the page under it moves. */
@@ -370,6 +312,14 @@ fun BackdropEffectScope.liquidGlassIndicator(
     val stablePinch = 1f - (1f - fade) * (1f - fade)
     liquidGlassMaterial(settings.copy(visibility = fade, pinchStrength = stablePinch * pinchStrength))
 }
+
+/**
+ * Whether an indicator pressed by [progress] has no glass to draw: from
+ * Android 13 on [liquidGlassIndicator] does nothing at rest, where the chains
+ * before it are frosted.
+ */
+fun glassAsleep(progress: Float): Boolean =
+    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && progress <= 0f
 
 /**
  * How much of the resting indicator — the plain filled pill — still shows at

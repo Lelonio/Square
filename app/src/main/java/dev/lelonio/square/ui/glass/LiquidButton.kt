@@ -140,42 +140,45 @@ fun LiquidButton(
     val config = if (flat) configured.copy(style = GlassStyle.TRANSPARENT) else configured
     // The shared film is drawn first; these are only what this particular
     // control adds to it, then the ambient lift.
-    val drawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
-        // Read while drawing, so it can come and go without the button being
-        // made again or its glass recorded again.
-        val shaded = shade()
-        if (shaded > 0f) drawRect(Color.Black.copy(alpha = shaded))
-        if (tint.isSpecified) {
-            drawRect(tint, blendMode = BlendMode.Hue)
-            drawRect(tint.copy(alpha = 0.75f))
+    val drawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit =
+        remember(shade, tint, surfaceColor, wash, isInteractive, press, lightPage) {
+            {
+                // Read while drawing, so it can come and go without the button being
+                // made again or its glass recorded again.
+                val shaded = shade()
+                if (shaded > 0f) drawRect(Color.Black.copy(alpha = shaded))
+                if (tint.isSpecified) {
+                    drawRect(tint, blendMode = BlendMode.Hue)
+                    drawRect(tint.copy(alpha = 0.75f))
+                }
+                if (surfaceColor.isSpecified) {
+                    drawRect(surfaceColor)
+                }
+                if (wash.isSpecified) {
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            0f to wash,
+                            0.55f to wash.copy(alpha = wash.alpha * 0.34f),
+                            1f to Color.Transparent,
+                            start = androidx.compose.ui.geometry.Offset.Zero,
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height),
+                        ),
+                    )
+                    // The light along the top, which is what says the
+                    // surface is curved rather than printed.
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.14f),
+                                Color.Transparent,
+                            ),
+                            endY = size.height * 0.6f,
+                        ),
+                    )
+                }
+                if (isInteractive) with(press) { drawAmbientLift(lightPage) }
+            }
         }
-        if (surfaceColor.isSpecified) {
-            drawRect(surfaceColor)
-        }
-        if (wash.isSpecified) {
-            drawRect(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    0f to wash,
-                    0.55f to wash.copy(alpha = wash.alpha * 0.34f),
-                    1f to Color.Transparent,
-                    start = androidx.compose.ui.geometry.Offset.Zero,
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height),
-                ),
-            )
-            // The light along the top, which is what says the
-            // surface is curved rather than printed.
-            drawRect(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.14f),
-                        Color.Transparent,
-                    ),
-                    endY = size.height * 0.6f,
-                ),
-            )
-        }
-        if (isInteractive) with(press) { drawAmbientLift(lightPage) }
-    }
 
     // Upstream's LiquidGlassBlendGroup: inside one, the group draws this
     // button's glass together with its neighbours', so they melt into one
@@ -224,10 +227,13 @@ fun LiquidButton(
                 if (grouped) {
                     Modifier
                         .onGloballyPositioned {
-                            member.coordinates = it
-                            member.cornerRadiusPx = shape.topStart.toPx(
-                                androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
-                                density,
+                            member.placed(
+                                at = it,
+                                within = group?.surface,
+                                cornerRadius = shape.topStart.toPx(
+                                    androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                                    density,
+                                ),
                             )
                         }
                         .graphicsLayer {

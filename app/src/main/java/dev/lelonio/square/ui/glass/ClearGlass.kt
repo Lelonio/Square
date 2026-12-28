@@ -92,6 +92,7 @@ fun keepsOwnGlass(): Boolean =
  * it. The one all but invisible dot keeps the layer from being left out.
  */
 internal object ClearBackdrop : Backdrop {
+    override val captureSources = emptyList<dev.lelonio.square.ui.glass.backdrop.backdrops.LayerBackdrop>()
     override val isCoordinatesDependent: Boolean = false
 
     override fun DrawScope.drawBackdrop(

@@ -139,7 +139,31 @@ fun HeroBackdrop(
      * same one.
      */
     zoom: Float = 1f,
+    /**
+     * Told whether the picture and what runs on below it are there, and whether
+     * they cover all of this area, with nothing of what is behind showing. They
+     * do not while one picture gives way to the next: both are see-through then.
+     */
+    onCovers: ((there: Boolean, whole: Boolean) -> Unit)? = null,
+    /**
+     * Whether this is still travelling to its place, with the picture itself
+     * standing in for it; see [pictureShown].
+     */
+    onTheWay: () -> Boolean = { false },
+    /** Put on what runs on below the picture, and on the shade over both. */
+    ground: Modifier = Modifier,
+    /** How much of the picture itself to show, asked as it is drawn. */
+    pictureShown: () -> Float = { 1f },
 ) {
+    // The moving cover only while the player is standing still. Otherwise its
+    // TextureView goes black for the length of the closing animation and is the
+    // last thing left on screen; see LocalPlayerSettled, which outside the
+    // player always says yes. The still picture underneath is what the travel
+    // shows instead, and at that size and speed the swap is invisible. Asked
+    // here, and only with such a cover, so that what changes with the answer
+    // is this and not the whole player.
+    @Suppress("NAME_SHADOWING")
+    val motionUrl = motionUrl?.takeIf { dev.lelonio.square.ui.player.LocalPlayerSettled.current }
     // Black over a dark page and white over a light one; see scrimColor.
     val scrim = dev.lelonio.square.ui.theme.scrimColor()
     // What the moving cover is showing now, for the blur and the extension;
@@ -221,8 +245,19 @@ fun HeroBackdrop(
                 "${android.os.SystemClock.elapsedRealtime() - coverAt} ms, $artworkUrl",
         )
     }
+    if (onCovers != null) {
+        LaunchedEffect(art, extended, artworkUrl == null) {
+            val there = extended && artworkUrl != null && art?.edge != null
+            onCovers(there, false)
+            if (there) {
+                kotlinx.coroutines.delay(SWAP_MS + SWAP_ROOM_MS)
+                onCovers(true, true)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onCovers(false, false) } }
+    }
     Box(modifier) {
-        if (extended && artworkUrl != null) {
+        if (extended && artworkUrl != null) Box(Modifier.fillMaxSize().then(ground)) {
             PictureExtension(
                 art = art,
                 motion = motion,
@@ -269,6 +304,8 @@ fun HeroBackdrop(
                         Modifier
                             .graphicsLayer {
                                 compositingStrategy = CompositingStrategy.Offscreen
+                                // At nothing it is not drawn at all.
+                                alpha = pictureShown()
                             }
                             .drawWithContent {
                                 drawContent()
@@ -286,7 +323,12 @@ fun HeroBackdrop(
                     },
                 ),
         ) {
-        CoverFill(art = art, instant = from != null, modifier = Modifier.fillMaxSize())
+        // At once where the picture is not to be seen yet: fading in under its
+        // own copy, it was drawn again on every frame of the player opening.
+        val unseen = remember(art) {
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { onTheWay() && pictureShown() <= 0f }
+        }
+        CoverFill(art = art, instant = from != null || unseen, modifier = Modifier.fillMaxSize())
 
         // The moving cover over the still one, which stays underneath as what is
         // shown until the first frame arrives.
@@ -450,6 +492,7 @@ fun HeroBackdrop(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .then(ground)
                     .drawWithContent {
                         val ends = imageAspect
                             ?.let { (size.width / it / size.height).coerceIn(0f, 1f) }
@@ -1169,6 +1212,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCropped(
     )
 }
 
+/** Frames enough past the end of a swap for it to be over for certain. */
+private const val SWAP_ROOM_MS = 80L
+
 /**
  * How wide the copy the extension is read from is decoded.
  *
@@ -1253,7 +1299,7 @@ private fun Modifier.pictureSlot(aspect: Float): Modifier =
  * shape on every song, so every cover fades at the same height whatever shape
  * it arrived in.
  */
-private const val SLOT_FADE = 0.10f
+internal const val SLOT_FADE = 0.10f
 private const val SLOT_BLUR_LEAD = 0.03f
 private const val SLOT_BLUR_TAIL = 0.05f
 

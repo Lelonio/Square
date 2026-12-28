@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,10 +61,39 @@ class GlassGroupFrame(
 class GlassGroupMember internal constructor(
     internal val press: GlassPressState?,
 ) {
-    internal var coordinates: LayoutCoordinates? by mutableStateOf(null, androidx.compose.runtime.neverEqualPolicy())
+    private var latest: LayoutCoordinates? = null
+
+    /** Where it was in its group when that was last told of a change. */
+    private var spot: Rect? = null
+
+    /** Counts its moves inside the group, for the drawing that reads them. */
+    private var moves by mutableIntStateOf(0)
+
+    internal val coordinates: LayoutCoordinates?
+        get() {
+            moves
+            return latest
+        }
 
     /** Its own corner radius in pixels; a capsule's is half its short side. */
     internal var cornerRadiusPx: Float? = null
+        private set
+
+    /**
+     * Told of every layout around it, most of which leave it where it was: a
+     * list scrolling under a heading laid the heading's buttons out again on
+     * every other frame, and their glass was drawn again each time.
+     */
+    internal fun placed(at: LayoutCoordinates, within: LayoutCoordinates?, cornerRadius: Float) {
+        val now = within?.takeIf { it.isAttached }?.let {
+            Rect(it.localPositionOf(at, Offset.Zero), androidx.compose.ui.geometry.Size(at.size.width.toFloat(), at.size.height.toFloat()))
+        }
+        val same = now != null && now == spot && at === latest && cornerRadius == cornerRadiusPx
+        latest = at
+        spot = now
+        cornerRadiusPx = cornerRadius
+        if (!same) moves++
+    }
 }
 
 @Stable
