@@ -90,9 +90,13 @@ object Lossless {
      * Word timing wins ties: a release timed to the word is what this source is
      * asked for in the first place, and a line-timed one is no better than what
      * the caller already had.
+     *
+     * A release of another length is left out altogether: the nearest of them
+     * was taken however far it was, and its words ran off the music (#268).
      */
-    private fun pick(results: List<JSONObject>, durationMs: Long): String? = results
+    internal fun pick(results: List<JSONObject>, durationMs: Long): String? = results
         .filter { it.optString("lyricsUrl").startsWith("http") }
+        .filter { sameLength(it.optLong("duration") * 1000, durationMs) }
         .minByOrNull { result ->
             val byWord = if (result.optString("timing_type") == "word") 0 else 1
             val drift = if (durationMs > 0) {
