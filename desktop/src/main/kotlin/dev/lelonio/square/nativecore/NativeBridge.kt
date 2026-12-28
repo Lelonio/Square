@@ -50,6 +50,8 @@ object NativeBridge {
     external fun nativePrevious()
     external fun nativeSeek(positionMs: Long)
     external fun nativeSetShuffle(shuffle: Boolean)
+    external fun nativeSetRepeat(repeatContext: Boolean, repeatTrack: Boolean)
+    external fun nativeLyrics(trackUri: String): String
     external fun nativeSetVolume(volume: Int)
     external fun nativeShutdown()
 

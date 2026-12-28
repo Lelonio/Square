@@ -73,6 +73,8 @@ class AppState(private val scope: CoroutineScope) {
     var playing by mutableStateOf(false)
     var positionMs by mutableStateOf(0L)
     var shuffle by mutableStateOf(false)
+    var repeat by mutableStateOf(Repeat.OFF)
+    var expanded by mutableStateOf(false)
     var volume by mutableStateOf(1f)
 
     private val events = NativeEvents { kind, uri, position ->
@@ -155,6 +157,12 @@ class AppState(private val scope: CoroutineScope) {
         run(null, { NativeBridge.nativeSetShuffle(on) })
     }
 
+    fun cycleRepeat() {
+        repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]
+        val mode = repeat
+        run(null, { NativeBridge.nativeSetRepeat(mode == Repeat.ALL, mode == Repeat.ONE) })
+    }
+
     fun applyVolume() {
         val level = (volume * 65535).toInt()
         run(null, { NativeBridge.nativeSetVolume(level) })
@@ -167,6 +175,7 @@ class AppState(private val scope: CoroutineScope) {
         shown = emptyList()
         current = null
         playing = false
+        expanded = false
     }
 }
 
@@ -180,6 +189,11 @@ fun main() = application {
             exitApplication()
         },
         title = "Square",
+        onKeyEvent = {
+            val close = it.key == Key.Escape && state.expanded
+            if (close) state.expanded = false
+            close
+        },
         state = rememberWindowState(size = DpSize(1100.dp, 750.dp)),
     ) {
         SquareTheme(darkTheme = true) {
@@ -252,6 +266,7 @@ private fun App(state: AppState) {
                 }
             }
         }
+        if (state.expanded) PlayerScreen(state, onClose = { state.expanded = false })
     }
 }
 
@@ -364,8 +379,11 @@ private fun PlayerBar(state: AppState, backdrop: Backdrop) {
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Cover(track.artworkUrl, Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Cover(
+                track.artworkUrl,
+                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).clickable { state.expanded = true },
+            )
+            Column(Modifier.weight(1f).clickable { state.expanded = true }.padding(horizontal = 12.dp)) {
                 Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
             }
@@ -421,4 +439,4 @@ internal fun Cover(url: String?, modifier: Modifier) {
         ?: Box(modifier.background(Color.White.copy(alpha = 0.08f)))
 }
 
-private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+internal fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)

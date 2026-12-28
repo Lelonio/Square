@@ -19,6 +19,10 @@ data class Track(
     val artworkUrl: String?,
 )
 
+data class LyricLine(val startMs: Long, val words: String)
+
+enum class Repeat { OFF, ALL, ONE }
+
 data class Playlist(val uri: String, val name: String, val artworkUrl: String? = null)
 
 /** The account, its catalogue and its player, all through the engine. Every call blocks. */
@@ -96,6 +100,14 @@ object Spotify {
             keys.getString("appVersion"),
         ),
     )
+
+    /** Spotify's own lyrics; empty when it has none. */
+    fun lyrics(trackUri: String): List<LyricLine> {
+        val answer = NativeBridge.nativeLyrics(trackUri)
+        if (answer.isBlank()) return emptyList()
+        val lines = JSONObject(answer).optJSONObject("lyrics")?.optJSONArray("lines") ?: return emptyList()
+        return lines.objects().map { LyricLine(it.optString("startTimeMs").toLongOrNull() ?: 0L, it.optString("words")) }
+    }
 
     fun tracks(playlist: Playlist): List<Track> {
         if (playlist.uri == NativeBridge.nativeCollectionUri()) return likedSongs()

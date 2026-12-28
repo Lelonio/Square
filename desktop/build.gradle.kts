@@ -33,6 +33,7 @@ dependencies {
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.json:json:20240303")
+    implementation("com.adamglin:phosphor-icon:1.0.0")
 }
 
 val nativeDir = rootDir.resolve("../native")
