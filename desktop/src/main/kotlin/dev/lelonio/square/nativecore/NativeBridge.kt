@@ -58,6 +58,7 @@ object NativeBridge {
     external fun nativeRootlist(): String
     external fun nativeContextTracks(contextUri: String): String
     external fun nativeTracksMetadata(urisJson: String): String
+    external fun nativeHomeFeed(timeZone: String, language: String, hash: String, appVersion: String): String
     external fun nativeGatewayQuery(
         operation: String,
         hash: String,

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.lelonio.square.data.HomeShelf
 import dev.lelonio.square.nativecore.NativeBridge
 import dev.lelonio.square.nativecore.NativeEvents
 import kotlinx.coroutines.CancellationException
@@ -62,6 +63,7 @@ class AppState(private val scope: CoroutineScope) {
     var busy by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
     var playlists by mutableStateOf(listOf<Playlist>())
+    var shelves by mutableStateOf(listOf<HomeShelf>())
     var shown by mutableStateOf(listOf<Track>())
     var title by mutableStateOf("Choose a playlist, or search")
     private var shownContext = ""
@@ -112,6 +114,8 @@ class AppState(private val scope: CoroutineScope) {
     }) {
         playlists = it
         signedIn = true
+        // Extra to the account's own lists: without it, Home still shows those.
+        run(null, { Spotify.home() }) { found -> shelves = found }
     }
 
     fun open(playlist: Playlist) = run("Loading ${playlist.name}…", { Spotify.tracks(playlist) }) {
@@ -159,6 +163,7 @@ class AppState(private val scope: CoroutineScope) {
     fun signOut() = run("Signing out…", { Spotify.signOut() }) {
         signedIn = false
         playlists = emptyList()
+        shelves = emptyList()
         shown = emptyList()
         current = null
         playing = false
@@ -208,8 +213,9 @@ private fun App(state: AppState) {
             state.current?.artworkUrl?.let { Cover(it, Modifier.fillMaxSize().blur(90.dp).alpha(0.35f)) }
             when {
                 !state.signedIn -> SignIn(state)
-                tab == 1 -> SearchPage(state)
+                tab == 2 -> SearchPage(state)
                 opened != null -> TrackPage(state, onBack = { opened = null })
+                tab == 0 -> HomeScreen(state, onOpen = { opened = it; state.open(it) })
                 else -> LibraryPage(state, onOpen = { opened = it; state.open(it) })
             }
         }
@@ -224,18 +230,22 @@ private fun App(state: AppState) {
             if (state.signedIn) {
                 LiquidBottomTabs(
                     selectedTabIndex = { tab },
-                    onTabSelected = { tab = it },
+                    onTabSelected = { tab = it; opened = null },
                     backdrop = backdrop,
-                    tabsCount = 2,
-                    modifier = Modifier.width(280.dp),
+                    tabsCount = 3,
+                    modifier = Modifier.width(390.dp),
                     accentColor = Color(0xFFF7F8FA),
                     indicatorColor = Color.Black.copy(alpha = 0.3f),
                 ) {
                     LiquidBottomTab({ tab = 0; opened = null }) {
+                        Icon(Icons.Default.Home, null)
+                        Text("Home", fontSize = 11.sp)
+                    }
+                    LiquidBottomTab({ tab = 1; opened = null }) {
                         Icon(Icons.Default.LibraryMusic, null)
                         Text("Library", fontSize = 11.sp)
                     }
-                    LiquidBottomTab({ tab = 1 }) {
+                    LiquidBottomTab({ tab = 2; opened = null }) {
                         Icon(Icons.Default.Search, null)
                         Text("Search", fontSize = 11.sp)
                     }
@@ -395,7 +405,7 @@ private fun PlayerBar(state: AppState, backdrop: Backdrop) {
 private val covers = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
-private fun Cover(url: String?, modifier: Modifier) {
+internal fun Cover(url: String?, modifier: Modifier) {
     val image by produceState(url?.let(covers::get), url) {
         value = url?.let(covers::get)
         if (value == null && url != null) {

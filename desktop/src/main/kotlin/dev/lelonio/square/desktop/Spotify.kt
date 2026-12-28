@@ -1,11 +1,14 @@
 package dev.lelonio.square.desktop
 
+import dev.lelonio.square.data.HomeShelf
+import dev.lelonio.square.data.SpotifyHome
 import dev.lelonio.square.nativecore.NativeBridge
 import dev.lelonio.square.nativecore.NativeEvents
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 data class Track(
@@ -83,6 +86,16 @@ object Spotify {
             }
             .filter { it.uri.startsWith("spotify:playlist:") && it.uri != liked.uri && it.uri != DJ_URI }
     }
+
+    /** Spotify's own shelves for this account, read by the phone app's parser. */
+    fun home(): List<HomeShelf> = SpotifyHome.parse(
+        NativeBridge.nativeHomeFeed(
+            TimeZone.getDefault().id,
+            Locale.getDefault().language,
+            keys.getString("home"),
+            keys.getString("appVersion"),
+        ),
+    )
 
     fun tracks(playlist: Playlist): List<Track> {
         if (playlist.uri == NativeBridge.nativeCollectionUri()) return likedSongs()

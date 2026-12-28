@@ -15,7 +15,7 @@ kotlin { jvmToolchain(21) }
  */
 val portScreens by tasks.registering(Sync::class) {
     from(rootDir.resolve("../app/src/main/java")) {
-        include("dev/lelonio/square/ui/glass/**")
+        include("dev/lelonio/square/ui/glass/**", "dev/lelonio/square/data/SpotifyHome.kt")
         include("dev/lelonio/square/ui/theme/Theme.kt", "dev/lelonio/square/ui/theme/Fonts.kt")
         exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
         exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
