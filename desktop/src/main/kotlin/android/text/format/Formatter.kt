@@ -2,6 +2,7 @@ package android.text.format
 
 object Formatter {
     @Suppress("UNUSED_PARAMETER")
+    @JvmStatic
     fun formatShortFileSize(context: android.content.Context, bytes: Long): String {
         var value = bytes.toDouble()
         val units = listOf("B", "kB", "MB", "GB", "TB")

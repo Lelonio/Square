@@ -7,6 +7,7 @@ object Settings {
 
     object Global {
         /** The computer's name, which is what "device name" means here. */
+        @JvmStatic
         fun getString(resolver: android.content.ContentResolver, name: String): String? =
             if (name == "device_name") System.getenv("COMPUTERNAME") else null
     }

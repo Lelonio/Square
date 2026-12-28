@@ -6,6 +6,13 @@ import java.io.File
 open class Context {
     open val resources: android.content.res.Resources get() = android.content.res.Resources.getSystem()
     val contentResolver = ContentResolver()
+    val packageManager = android.content.pm.PackageManager()
+    val applicationInfo = android.content.pm.ApplicationInfo()
+
+    fun checkSelfPermission(permission: String): Int = android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent? = null
+    fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, flags: Int): Intent? = null
+    fun unregisterReceiver(receiver: BroadcastReceiver) = Unit
 
     @Suppress("UNUSED_PARAMETER")
     fun getColor(id: Int): Int = 0xFF1ED760.toInt()

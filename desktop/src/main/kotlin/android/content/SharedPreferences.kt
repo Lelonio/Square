@@ -97,6 +97,7 @@ internal class FilePreferences private constructor(private val file: File, priva
     companion object {
         private val open = ConcurrentHashMap<String, FilePreferences>()
         private val plain = Codec({ it.toString(Charsets.UTF_8) }, { it.toByteArray() })
+        @JvmStatic
         fun of(file: File, codec: Codec = plain) = open.getOrPut(file.absolutePath) { FilePreferences(file, codec) }
     }
 }

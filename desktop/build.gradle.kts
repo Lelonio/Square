@@ -188,6 +188,7 @@ if (fullPort) {
     tasks.processResources {
         from(rootDir.resolve("../app/src/main/res/values/strings.xml"))
         from(rootDir.resolve("../app/src/main/res/drawable")) { into("drawable") }
+        from(rootDir.resolve("../app/src/main/res/mipmap-xxxhdpi")) { into("mipmap") }
     }
 }
 

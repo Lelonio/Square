@@ -4,24 +4,37 @@ package android.graphics
 object Color {
     const val BLACK = -0x1000000
     const val WHITE = -1
+
+    @JvmStatic
+    fun argb(alpha: Int, red: Int, green: Int, blue: Int) = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+
+    @JvmStatic
+    fun rgb(red: Int, green: Int, blue: Int) = argb(255, red, green, blue)
+    @JvmStatic
     fun red(color: Int) = color shr 16 and 0xFF
+    @JvmStatic
     fun green(color: Int) = color shr 8 and 0xFF
+    @JvmStatic
     fun blue(color: Int) = color and 0xFF
 
+    @JvmStatic
     fun colorToHSV(color: Int, hsv: FloatArray) {
         java.awt.Color.RGBtoHSB(color shr 16 and 0xFF, color shr 8 and 0xFF, color and 0xFF, hsv)
         hsv[0] *= 360f
     }
 
+    @JvmStatic
     fun parseColor(text: String): Int {
         require(text.startsWith("#")) { "Unknown color" }
         val value = text.drop(1).toLong(16)
         return (if (text.length == 7) value or 0xFF000000 else value).toInt()
     }
 
+    @JvmStatic
     fun RGBToHSV(red: Int, green: Int, blue: Int, hsv: FloatArray) =
         colorToHSV((red shl 16) or (green shl 8) or blue, hsv)
 
+    @JvmStatic
     fun HSVToColor(hsv: FloatArray): Int = java.awt.Color.HSBtoRGB(hsv[0] / 360f, hsv[1], hsv[2])
 }
 
@@ -164,25 +177,32 @@ class RenderEffect(val skia: org.jetbrains.skia.ImageFilter) {
             Shader.TileMode.DECAL -> org.jetbrains.skia.FilterTileMode.DECAL
         }
 
+        @JvmStatic
         fun createBlurEffect(x: Float, y: Float, tile: Shader.TileMode) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeBlur(sigma(x), sigma(y), mode(tile)))
 
+        @JvmStatic
         fun createBlurEffect(x: Float, y: Float, input: RenderEffect, tile: Shader.TileMode) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeBlur(sigma(x), sigma(y), mode(tile), input.skia))
 
+        @JvmStatic
         fun createColorFilterEffect(filter: ColorMatrixColorFilter) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeColorFilter(filter.skia, null, null))
 
+        @JvmStatic
         fun createColorFilterEffect(filter: ColorMatrixColorFilter, input: RenderEffect) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeColorFilter(filter.skia, input.skia, null))
 
+        @JvmStatic
         fun createChainEffect(outer: RenderEffect, inner: RenderEffect) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeCompose(outer.skia, inner.skia))
 
+        @JvmStatic
         fun createRuntimeShaderEffect(shader: RuntimeShader, uniform: String) =
             RenderEffect(org.jetbrains.skia.ImageFilter.makeRuntimeShader(shader.builder, uniform, null))
 
         @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
         fun createBlendModeEffect(background: RenderEffect, foreground: RenderEffect, mode: BlendMode) =
             RenderEffect(
                 org.jetbrains.skia.ImageFilter.makeBlend(

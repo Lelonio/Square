@@ -6,6 +6,7 @@ object Html {
     const val FROM_HTML_MODE_COMPACT = 63
 
     @Suppress("UNUSED_PARAMETER")
+    @JvmStatic
     fun fromHtml(source: String, flags: Int): CharSequence =
         source.replace(Regex("(?i)<br\\s*/?>"), "\n")
             .replace(Regex("<[^>]*>"), "")

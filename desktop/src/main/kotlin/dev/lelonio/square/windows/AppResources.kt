@@ -50,7 +50,13 @@ object AppResources {
 
     private fun name(id: Int) = names[id]?.substringAfter(' ').orEmpty()
 
-    fun entry(id: Int) = name(id)
+    /** The bundled file of a picture resource: "drawable/name.xml", "mipmap/name.webp". */
+    fun picture(id: Int): String {
+        val (type, name) = names[id].orEmpty().split(' ', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        return listOf("xml", "png", "webp", "jpg").map { "$type/$name.$it" }
+            .firstOrNull { javaClass.getResource("/$it") != null }
+            ?: error("No picture for $type/$name")
+    }
 
     fun string(id: Int, vararg args: Any?): String {
         val text = strings[name(id)] ?: name(id)

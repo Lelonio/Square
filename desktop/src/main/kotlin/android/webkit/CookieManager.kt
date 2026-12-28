@@ -7,6 +7,7 @@ class CookieManager private constructor() {
 
     companion object {
         private val instance = CookieManager()
+        @JvmStatic
         fun getInstance() = instance
     }
 }

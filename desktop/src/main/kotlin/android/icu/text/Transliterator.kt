@@ -5,6 +5,7 @@ class Transliterator private constructor() {
     fun transliterate(text: String): String = text
 
     companion object {
+        @JvmStatic
         fun getInstance(id: String) = Transliterator()
     }
 }

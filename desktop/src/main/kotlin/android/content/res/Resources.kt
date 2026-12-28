@@ -12,6 +12,7 @@ class Resources private constructor() {
 
     companion object {
         private val system = Resources()
+        @JvmStatic
         fun getSystem() = system
     }
 }

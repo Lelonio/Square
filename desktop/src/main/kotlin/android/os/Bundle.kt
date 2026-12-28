@@ -15,6 +15,79 @@ class Bundle(initial: Bundle? = null) {
         initial?.let { values.putAll(it.values) }
     }
 
+    fun putCharSequence(key: String, value: CharSequence?) {
+        values[key] = value
+    }
+
+    fun getCharSequence(key: String): CharSequence? = values[key] as? CharSequence?
+
+    fun putBinder(key: String, value: IBinder?) {
+        values[key] = value
+    }
+
+    fun getBinder(key: String): IBinder? = values[key] as? IBinder?
+
+    fun putBooleanArray(key: String, value: BooleanArray?) {
+        values[key] = value
+    }
+
+    fun getBooleanArray(key: String): BooleanArray? = values[key] as? BooleanArray?
+
+    fun putByteArray(key: String, value: ByteArray?) {
+        values[key] = value
+    }
+
+    fun getByteArray(key: String): ByteArray? = values[key] as? ByteArray?
+
+    fun putIntArray(key: String, value: IntArray?) {
+        values[key] = value
+    }
+
+    fun getIntArray(key: String): IntArray? = values[key] as? IntArray?
+
+    fun putLongArray(key: String, value: LongArray?) {
+        values[key] = value
+    }
+
+    fun getLongArray(key: String): LongArray? = values[key] as? LongArray?
+
+    fun putIntegerArrayList(key: String, value: ArrayList<Int>?) {
+        values[key] = value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun getIntegerArrayList(key: String): ArrayList<Int>? = values[key] as? ArrayList<Int>?
+
+    fun putParcelableArrayList(key: String, value: ArrayList<out Parcelable>?) {
+        values[key] = value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Parcelable> getParcelableArrayList(key: String): ArrayList<T>? = values[key] as? ArrayList<T>
+
+    fun putSerializable(key: String, value: java.io.Serializable?) {
+        values[key] = value
+    }
+
+    fun getSerializable(key: String): java.io.Serializable? = values[key] as? java.io.Serializable?
+
+    fun putParcelable(key: String, value: Parcelable?) {
+        values[key] = value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Parcelable> getParcelable(key: String): T? = values[key] as? T
+
+    fun getBoolean(key: String): Boolean = values[key] as? Boolean ?: false
+
+    fun getInt(key: String): Int = values[key] as? Int ?: 0
+
+    fun getLong(key: String): Long = values[key] as? Long ?: 0L
+
+    fun getFloat(key: String): Float = values[key] as? Float ?: 0f
+
+    fun setClassLoader(loader: ClassLoader?) = Unit
+
     fun containsKey(key: String) = values.containsKey(key)
     fun keySet(): Set<String> = values.keys
     val isEmpty: Boolean get() = values.isEmpty()

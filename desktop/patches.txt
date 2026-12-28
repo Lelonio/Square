@@ -13,3 +13,4 @@ ui/components/MixRing.kt ||| ShaderBrush(shader) ||| ShaderBrush(shader.skia)
 ui/player/JamSection.kt ||| com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context) ||| NoScanner
 ui/onboarding/SetupPieces.kt ||| (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ||| null
 ui/onboarding/SoloistGuide.kt ||| , decorFitsSystemWindows = false) ||| )
+nativecore/NativeBridge.kt ||| System.loadLibrary("squarecore") ||| System.load(java.io.File(System.getProperty("compose.application.resources.dir"), "squarecore.dll").absolutePath)

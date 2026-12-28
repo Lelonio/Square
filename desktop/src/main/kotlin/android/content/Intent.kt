@@ -40,6 +40,7 @@ class Intent(var action: String? = null, var data: Uri? = null) {
         const val FLAG_ACTIVITY_NEW_TASK = 0x10000000
         const val FLAG_GRANT_READ_URI_PERMISSION = 1
 
+        @JvmStatic
         fun createChooser(target: Intent, title: CharSequence?): Intent = target
     }
 }
