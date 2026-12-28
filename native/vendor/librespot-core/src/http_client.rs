@@ -15,7 +15,7 @@ use hyper::{HeaderMap, Request, Response, StatusCode, body::Incoming, header::US
 use hyper_proxy2::{Intercept, Proxy, ProxyConnector};
 use hyper_util::{
     client::legacy::{Client, ResponseFuture, connect::HttpConnector},
-    rt::TokioExecutor,
+    rt::{TokioExecutor, TokioTimer},
 };
 use nonzero_ext::nonzero;
 use thiserror::Error;
@@ -39,6 +39,16 @@ use crate::{
 pub const RATE_LIMIT_INTERVAL: Duration = Duration::from_secs(30);
 pub const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(10);
 pub const RATE_LIMIT_CALLS_PER_INTERVAL: u32 = 300;
+
+// LOCAL PATCH: how often a connection with a request waiting on it is checked,
+// and how long it has to answer.
+//
+// A phone changing network leaves its connections open and dead. HTTP/2 puts
+// every request to a host on the one connection, so each new request joined the
+// dead one and waited too. Unanswered, the check closes the connection, the
+// requests on it fail, and the next one opens another.
+const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(15);
+const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Error)]
 pub enum HttpClientError {
@@ -169,6 +179,9 @@ impl HttpClient {
 
         let client = Client::builder(TokioExecutor::new())
             .http2_adaptive_window(true)
+            .timer(TokioTimer::new())
+            .http2_keep_alive_interval(KEEP_ALIVE_INTERVAL)
+            .http2_keep_alive_timeout(KEEP_ALIVE_TIMEOUT)
             .build(proxy_connector);
         Ok(client)
     }
