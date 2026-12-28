@@ -97,8 +97,6 @@ internal object SharedCaptures {
     /** Whether a pane in [view]'s window can read a shared picture. */
     fun availableTo(view: View): Boolean {
         if (!possible || broken) return false
-        // Dev builds, from adb: every pane from a layer of its own, as below Android 13.
-        if (dev.lelonio.square.ui.perf.FrameRate.diag == "oldglass") return false
         val host = host?.get() ?: return false
         return host.rootView === view.rootView && view.isHardwareAccelerated
     }

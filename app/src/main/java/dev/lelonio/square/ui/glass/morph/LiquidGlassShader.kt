@@ -259,40 +259,13 @@ half4 main(float2 p) {
         return text.substring(0, a) + with + text.substring(b)
     }
 
-    /** The bilinear sample, over one picture: four taps and no coverage. */
+    /** Single hardware-filtered lookup over the RenderEffect input shader. */
     private const val TEXTURE_BILINEAR_SINGLE = """
 float4 textureBilinear(float2 uv, float2 size, float2 invSize) {
-    float2 px = uv * size - 0.5;
-    float2 f = fract(px);
-    float2 p0 = floor(px);
-    float4 c0 = float4(content.eval(p0 + 0.5));
-    float4 c1 = float4(content.eval(p0 + float2(1.5, 0.5)));
-    float4 c2 = float4(content.eval(p0 + float2(0.5, 1.5)));
-    float4 c3 = float4(content.eval(p0 + 1.5));
-    return mix(mix(c0, c1, f.x), mix(c2, c3, f.x), f.y);
+    return float4(content.eval(uv * size));
 }
 
 """
-
-    /**
-     * Upstream's frost rows: what the frost pass leaves in the backdrop the
-     * render pass reads. [uRowsCloud] 1 keeps the cloud on the odd rows
-     * inside the shapes' outlines; 0 keeps the sharp backdrop everywhere
-     * else. The two are added together, which is upstream's frost pass
-     * clipped to the shapes and to alternate rows.
-     */
-    val SOURCE_ROWS: String by lazy {
-        SOURCE_SINGLE.substringBefore("half4 main(float2 fragCoord) {") + """
-uniform float uRowsCloud;
-
-half4 main(float2 fragCoord) {
-    float inside = clamp(0.5 - clipSDF(fragCoord), 0.0, 1.0);
-    float cloud = inside * mod(floor(fragCoord.y), 2.0);
-    float keep = uRowsCloud > 0.5 ? cloud : 1.0 - cloud;
-    return content.eval(fragCoord) * half(keep);
-}
-"""
-    }
 
     const val SOURCE = """
 uniform shader sharpBackdrop;
