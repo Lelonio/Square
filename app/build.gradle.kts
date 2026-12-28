@@ -50,7 +50,11 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "dev.lelonio.square"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 0
+        }
+    }
     ndkVersion = ndkVersionForCargo
     // Pack startup-prof.txt classes into the primary classes.dex so cold start
     // touches fewer DEX pages (Android DEX layout optimizations).
@@ -387,7 +391,8 @@ val cargoBuild by tasks.registering(Exec::class) {
     // A Homebrew rust earlier on PATH has neither the Android targets nor a new
     // enough rustc for the dependency tree, and the failure it produces
     // ("requires rustc 1.88") points at the crates rather than at the toolchain.
-    val cargo = File(System.getProperty("user.home"), ".cargo/bin/cargo")
+    val cargoName = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "cargo.exe" else "cargo"
+    val cargo = File(System.getProperty("user.home"), ".cargo/bin/$cargoName")
         .takeIf { it.canExecute() }?.absolutePath ?: "cargo"
     // A dev build takes the crate's quick profile: seconds for a change in the
     // engine where the release takes over two minutes. Only when every task
@@ -420,7 +425,7 @@ val cargoBuild by tasks.registering(Exec::class) {
     // up a Homebrew rust earlier on PATH, which has neither the Android targets
     // nor a new enough rustc, and reports it as "requires rustc 1.88".
     File(System.getProperty("user.home"), ".cargo/bin").takeIf { it.isDirectory }?.let {
-        environment("PATH", "${it.absolutePath}:${System.getenv("PATH")}")
+        environment("PATH", "${it.absolutePath}${File.pathSeparator}${System.getenv("PATH")}")
     }
 }
 
