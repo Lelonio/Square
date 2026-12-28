@@ -51,6 +51,7 @@ val generateR by tasks.registering {
     val res = rootDir.resolve("../app/src/main/res")
     val out = layout.buildDirectory.dir("generatedR")
     inputs.dir(res)
+    inputs.file(rootDir.resolve("../app/build.gradle.kts"))
     outputs.dir(out)
     doLast {
         val ids = sortedMapOf<String, MutableSet<String>>()
@@ -74,6 +75,16 @@ val generateR by tasks.registering {
         val file = out.get().file("dev/lelonio/square/R.kt").asFile
         file.parentFile.mkdirs()
         file.writeText("package dev.lelonio.square\n\nobject R {\n$body}\n")
+        // What Android's build writes from the app's own build file.
+        val android = rootDir.resolve("../app/build.gradle.kts").readText()
+        fun value(key: String) = Regex("$key\\s*=\\s*\"?([\\w.]+)").find(android)!!.groupValues[1]
+        file.resolveSibling("BuildConfig.kt").writeText(
+            "package dev.lelonio.square\n\nobject BuildConfig {\n" +
+                "    const val VERSION_NAME = \"${value("versionName")}\"\n" +
+                "    const val VERSION_CODE = ${value("versionCode")}\n" +
+                "    const val BUILD_TYPE = \"release\"\n" +
+                "    const val DEBUG = false\n    const val VERBOSE_LOG = false\n    const val GLASS_FLAGS = false\n}\n",
+        )
         // The ids again, for looking a string up by one at run time.
         var id = 0
         out.get().file("resources/resource-ids.txt").asFile.apply { parentFile.mkdirs() }

@@ -19,6 +19,18 @@ open class Context {
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
         FilePreferences.of(File(folder("preferences"), "$name.json"))
 
+    /** A link opens in the browser; shared text goes to the clipboard. */
+    fun startActivity(intent: Intent) {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val link = intent.dataString
+        if (link != null) {
+            java.awt.Desktop.getDesktop().browse(java.net.URI(link))
+        } else if (text != null) {
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard
+                .setContents(java.awt.datatransfer.StringSelection(text), null)
+        }
+    }
+
     @Suppress("UNUSED_PARAMETER")
     fun <T> getSystemService(type: Class<T>): T? = null
 
