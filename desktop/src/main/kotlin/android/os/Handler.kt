@@ -6,8 +6,8 @@ import javax.swing.Timer
 class Looper private constructor() {
     companion object {
         private val main = Looper()
-        fun getMainLooper(): Looper = main
-        fun myLooper(): Looper? = if (SwingUtilities.isEventDispatchThread()) main else null
+        @JvmStatic fun getMainLooper(): Looper = main
+        @JvmStatic fun myLooper(): Looper? = if (SwingUtilities.isEventDispatchThread()) main else null
     }
 }
 

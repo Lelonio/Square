@@ -23,10 +23,10 @@ class Uri private constructor(private val text: String) {
     override fun hashCode() = text.hashCode()
 
     companion object {
-        val EMPTY = Uri("")
-        fun parse(text: String) = Uri(text)
-        fun fromFile(file: File) = Uri(file.toURI().toString())
-        fun encode(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-        fun decode(text: String): String = URLDecoder.decode(text, "UTF-8")
+        @JvmField val EMPTY = Uri("")
+        @JvmStatic fun parse(text: String) = Uri(text)
+        @JvmStatic fun fromFile(file: File) = Uri(file.toURI().toString())
+        @JvmStatic fun encode(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        @JvmStatic fun decode(text: String): String = URLDecoder.decode(text, "UTF-8")
     }
 }

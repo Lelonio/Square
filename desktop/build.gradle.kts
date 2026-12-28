@@ -25,6 +25,12 @@ val portScreens by tasks.registering(Sync::class) {
             exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
             exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")
             exclude("dev/lelonio/square/ui/glass/backdrop/internal/RenderEffect.kt")
+            // Only Android has these: home screen widgets, the car, its own
+            // background service and activity, and the reports about the phone.
+            exclude("dev/lelonio/square/widget/**", "dev/lelonio/square/diagnostics/**")
+            exclude("dev/lelonio/square/playback/PlaybackService.kt", "dev/lelonio/square/playback/MediaBrowseTree.kt")
+            exclude("dev/lelonio/square/playback/CarArtworkPlayer.kt", "dev/lelonio/square/playback/websdk/**")
+            exclude("dev/lelonio/square/ui/MainActivity.kt", "dev/lelonio/square/download/DownloadService.kt")
         }
         from(rootDir.resolve("../innertube/src/main/kotlin"))
     } else {
@@ -85,6 +91,16 @@ kotlin.sourceSets.main {
     }
 }
 
+// Android's media library is plain Java inside: its classes run here as they are,
+// with the few android.* classes they call supplied under src/main.
+val androidLibraries: Configuration by configurations.creating { isTransitive = false }
+
+val unpackAndroidLibraries by tasks.registering(Sync::class) {
+    from({ androidLibraries.map { aar -> zipTree(aar).matching { include("classes.jar") } } })
+    rename { "media3-common.jar" }
+    into(layout.buildDirectory.dir("androidLibraries"))
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.9.0")
@@ -93,6 +109,10 @@ dependencies {
     implementation("org.json:json:20240303")
     implementation("com.adamglin:phosphor-icon:1.0.0")
     if (fullPort) {
+        androidLibraries("androidx.media3:media3-common:1.11.1@aar")
+        implementation(files(layout.buildDirectory.file("androidLibraries/media3-common.jar")).builtBy(unpackAndroidLibraries))
+        implementation("com.google.guava:guava:33.4.8-jre")
+        implementation("androidx.annotation:annotation:1.9.1")
         implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.9.6")
         implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.6")
         implementation("org.jetbrains.androidx.navigation:navigation-compose:2.9.1")
