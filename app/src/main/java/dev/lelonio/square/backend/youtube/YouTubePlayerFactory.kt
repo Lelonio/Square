@@ -221,6 +221,10 @@ object YouTubePlayerFactory {
                 .setArtist(song.artists.joinToString(", ") { it.name })
                 .setAlbumTitle(song.album?.name ?: item.mediaMetadata.albumTitle)
                 .setArtworkUri(android.net.Uri.parse(song.thumbnail.atSize(COVER_SIZE)))
+                // The song's length too: left the video's, it was the one on
+                // screen and the one the lyrics were looked for by (#268).
+                // Unknown, the player says it.
+                .setDurationMs(song.duration?.takeIf { it > 0 }?.let { it * 1000L })
                 .build()
             player.replaceMediaItem(
                 index,

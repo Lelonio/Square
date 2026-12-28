@@ -445,7 +445,13 @@ object LyricsLibrary {
         } ?: return null
         if (title != null && !entry.chosen && (entry.title == null || same(entry.title) != same(title))) return null
         // Refresh auto-picked non-word-synced entries written before the Lyricofy providers were added.
-        if (!entry.chosen && entry.schema < CACHE_SCHEMA && rank(entry.lyrics) < 2) return null
+        if (!entry.chosen && entry.schema < WORDS_SCHEMA && rank(entry.lyrics) < 2) return null
+        // Kept from before these two looked at the song's length: they may be
+        // another version's words, so they are asked again (#268). Only where
+        // there is somebody to ask, as for the title.
+        if (title != null && !entry.chosen && entry.schema < LENGTH_SCHEMA &&
+            (entry.lyrics.source == LyricsSource.LRC_RED.name || entry.lyrics.source == LyricsSource.APPLE_MUSIC.name)
+        ) return null
         // A month at most for anything picked by the order, and for Spicy
         // Lyrics' answers even when chosen: its terms let a copy be kept for
         // thirty days and no longer.
@@ -479,5 +485,9 @@ object LyricsLibrary {
     private const val ASK_TIMEOUT_MS = 12_000L
 
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
-    private const val CACHE_SCHEMA = 2
+    /** Since the sources with words timed to the syllable. */
+    private const val WORDS_SCHEMA = 2
+    /** Since lrc.red and Apple Music leave out what is of another length. */
+    private const val LENGTH_SCHEMA = 3
+    private const val CACHE_SCHEMA = LENGTH_SCHEMA
 }
