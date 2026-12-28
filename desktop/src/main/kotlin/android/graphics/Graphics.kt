@@ -7,6 +7,15 @@ object Color {
         hsv[0] *= 360f
     }
 
+    fun parseColor(text: String): Int {
+        require(text.startsWith("#")) { "Unknown color" }
+        val value = text.drop(1).toLong(16)
+        return (if (text.length == 7) value or 0xFF000000 else value).toInt()
+    }
+
+    fun RGBToHSV(red: Int, green: Int, blue: Int, hsv: FloatArray) =
+        colorToHSV((red shl 16) or (green shl 8) or blue, hsv)
+
     fun HSVToColor(hsv: FloatArray): Int = java.awt.Color.HSBtoRGB(hsv[0] / 360f, hsv[1], hsv[2])
 }
 

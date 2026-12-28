@@ -18,6 +18,7 @@ playback/LocalPlayerFactory.kt
 playback/AudioOutput.kt
 playback/BungeeAudioProcessor.kt
 auth/LoginKeepAlive.kt
+ProfileReport.kt
 backend/spotify/SpotifyWebPlayback.kt
 ui/player/LyricCard.kt
 ui/home/WrappedStories.kt

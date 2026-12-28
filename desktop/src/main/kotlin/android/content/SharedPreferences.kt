@@ -38,8 +38,11 @@ interface SharedPreferences {
 }
 
 /** Preferences kept as one JSON file for each name. */
-internal class FilePreferences private constructor(private val file: File) : SharedPreferences {
-    private val values = JSONObject(if (file.length() > 0) file.readText() else "{}")
+internal class FilePreferences private constructor(private val file: File, private val codec: Codec) : SharedPreferences {
+    /** How the file's text is kept on disk. */
+    class Codec(val read: (ByteArray) -> String, val write: (String) -> ByteArray)
+
+    private val values = JSONObject(if (file.length() > 0) codec.read(file.readBytes()) else "{}")
     private val listeners = CopyOnWriteArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     override val all: Map<String, *>
@@ -84,7 +87,7 @@ internal class FilePreferences private constructor(private val file: File) : Sha
             synchronized(this@FilePreferences) {
                 if (cleared) values.keySet().toList().forEach(values::remove)
                 changes.forEach { (key, value) -> if (value == null) values.remove(key) else values.put(key, value) }
-                file.writeText(values.toString())
+                file.writeBytes(codec.write(values.toString()))
             }
             changes.keys.forEach { key -> listeners.forEach { it.onSharedPreferenceChanged(this@FilePreferences, key) } }
             return true
@@ -93,6 +96,7 @@ internal class FilePreferences private constructor(private val file: File) : Sha
 
     companion object {
         private val open = ConcurrentHashMap<String, FilePreferences>()
-        fun of(file: File) = open.getOrPut(file.absolutePath) { FilePreferences(file) }
+        private val plain = Codec({ it.toString(Charsets.UTF_8) }, { it.toByteArray() })
+        fun of(file: File, codec: Codec = plain) = open.getOrPut(file.absolutePath) { FilePreferences(file, codec) }
     }
 }

@@ -120,6 +120,7 @@ dependencies {
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.json:json:20240303")
+    implementation("net.java.dev.jna:jna-platform:5.17.0")
     implementation("com.adamglin:phosphor-icon:1.0.0")
     if (fullPort) {
         androidLibraries("androidx.media3:media3-common:1.11.1@aar")
