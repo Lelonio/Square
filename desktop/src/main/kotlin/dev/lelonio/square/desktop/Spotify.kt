@@ -16,10 +16,13 @@ data class Track(
     val artworkUrl: String?,
 )
 
-data class Playlist(val uri: String, val name: String)
+data class Playlist(val uri: String, val name: String, val artworkUrl: String? = null)
 
 /** The account, its catalogue and its player, all through the engine. Every call blocks. */
 object Spotify {
+    /** A stream Spotify generates as you listen: listed as a playlist, with nothing in it. */
+    private const val DJ_URI = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq"
+
     /**
      * In the user's folder and not under AppData: what is here is the sign-in,
      * the device's id and the audio cache.
@@ -71,8 +74,14 @@ object Spotify {
         val liked = Playlist(NativeBridge.nativeCollectionUri(), "Liked Songs")
         val list = JSONArray(NativeBridge.nativeRootlist())
         return listOf(liked) + list.objects()
-            .map { Playlist(it.getString("uri"), it.optString("name")) }
-            .filter { it.uri.startsWith("spotify:playlist:") && it.uri != liked.uri }
+            .map {
+                Playlist(
+                    it.getString("uri"),
+                    it.optString("name"),
+                    it.optString("artworkUrl").takeIf { url -> url.startsWith("http") },
+                )
+            }
+            .filter { it.uri.startsWith("spotify:playlist:") && it.uri != liked.uri && it.uri != DJ_URI }
     }
 
     fun tracks(playlist: Playlist): List<Track> {

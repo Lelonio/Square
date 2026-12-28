@@ -8,6 +8,25 @@ plugins {
 
 kotlin { jvmToolchain(21) }
 
+/**
+ * Screens shared with the Android app, taken from its sources at every build so
+ * that there is one copy of each. A file Windows cannot run as it is has a
+ * desktop version under src/main/kotlin and is left out here.
+ */
+val portScreens by tasks.registering(Sync::class) {
+    from(rootDir.resolve("../app/src/main/java")) {
+        include("dev/lelonio/square/ui/glass/**")
+        include("dev/lelonio/square/ui/theme/Theme.kt", "dev/lelonio/square/ui/theme/Fonts.kt")
+        exclude("dev/lelonio/square/ui/glass/Coroutines.kt", "dev/lelonio/square/ui/glass/WaveformSeekBar.kt")
+        exclude("dev/lelonio/square/ui/glass/backdrop/Platform.kt")
+        exclude("dev/lelonio/square/ui/glass/backdrop/RuntimeShader.kt")
+        exclude("dev/lelonio/square/ui/glass/backdrop/internal/Paint.kt")
+        exclude("dev/lelonio/square/ui/glass/backdrop/internal/RenderEffect.kt")
+    }
+    into(layout.buildDirectory.dir("ported"))
+}
+kotlin.sourceSets.main { kotlin.srcDir(portScreens) }
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.9.0")
@@ -33,7 +52,10 @@ val copyNative by tasks.registering(Copy::class) {
 }
 
 // Spotify's query identifiers, shared with the Android app.
-tasks.processResources { from(rootDir.resolve("../pathfinder.json")) }
+tasks.processResources {
+    from(rootDir.resolve("../pathfinder.json"))
+    from(rootDir.resolve("../app/src/main/res/font"))
+}
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyNative) }
 

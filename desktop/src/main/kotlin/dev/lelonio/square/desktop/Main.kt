@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
@@ -37,6 +39,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.URI
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import dev.lelonio.square.ui.theme.SquareTheme
+import dev.lelonio.square.ui.glass.GlassEffectConfig
+import dev.lelonio.square.ui.glass.LiquidBottomTab
+import dev.lelonio.square.ui.glass.LiquidBottomTabs
+import dev.lelonio.square.ui.glass.liquidGlass
+import dev.lelonio.square.ui.glass.backdrop.Backdrop
+import dev.lelonio.square.ui.glass.backdrop.backdrops.layerBackdrop
+import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
 
 /** What the window shows. Changed on the UI thread only. */
 class AppState(private val scope: CoroutineScope) {
@@ -159,8 +177,10 @@ fun main() = application {
         title = "Square",
         state = rememberWindowState(size = DpSize(1100.dp, 750.dp)),
     ) {
-        MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF1ED760))) {
-            Surface(Modifier.fillMaxSize()) { App(state) }
+        SquareTheme(darkTheme = true) {
+            Surface(Modifier.fillMaxSize(), color = Color(0xFF0D0E11), contentColor = Color(0xFFF7F8FA)) {
+                App(state)
+            }
         }
     }
     LaunchedEffect(Unit) { if (Spotify.hasSavedSignIn) state.signIn() }
@@ -173,18 +193,55 @@ fun main() = application {
     }
 }
 
+/**
+ * The page fills the window and the glass floats over it, as on the phone: the
+ * page is recorded into [rememberLayerBackdrop] and the bars bend that picture.
+ */
 @Composable
 private fun App(state: AppState) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.signedIn) Library(state) else SignIn(state)
+    val backdrop = rememberLayerBackdrop()
+    var tab by remember { mutableStateOf(0) }
+    var opened by remember { mutableStateOf<Playlist?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color(0xFF0D0E11))) {
+            // The record's own colours behind the page.
+            state.current?.artworkUrl?.let { Cover(it, Modifier.fillMaxSize().blur(90.dp).alpha(0.35f)) }
+            when {
+                !state.signedIn -> SignIn(state)
+                tab == 1 -> SearchPage(state)
+                opened != null -> TrackPage(state, onBack = { opened = null })
+                else -> LibraryPage(state, onOpen = { opened = it; state.open(it) })
+            }
         }
-        state.busy?.let {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(it, Modifier.padding(8.dp))
+        Column(
+            Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            state.busy?.let { Text(it) }
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.current != null) PlayerBar(state, backdrop)
+            if (state.signedIn) {
+                LiquidBottomTabs(
+                    selectedTabIndex = { tab },
+                    onTabSelected = { tab = it },
+                    backdrop = backdrop,
+                    tabsCount = 2,
+                    modifier = Modifier.width(280.dp),
+                    accentColor = Color(0xFFF7F8FA),
+                    indicatorColor = Color.Black.copy(alpha = 0.3f),
+                ) {
+                    LiquidBottomTab({ tab = 0; opened = null }) {
+                        Icon(Icons.Default.LibraryMusic, null)
+                        Text("Library", fontSize = 11.sp)
+                    }
+                    LiquidBottomTab({ tab = 1 }) {
+                        Icon(Icons.Default.Search, null)
+                        Text("Search", fontSize = 11.sp)
+                    }
+                }
+            }
         }
-        state.error?.let { Text(it, Modifier.padding(8.dp), color = MaterialTheme.colorScheme.error) }
-        if (state.current != null) PlayerBar(state)
     }
 }
 
@@ -197,55 +254,30 @@ private fun SignIn(state: AppState) {
     }
 }
 
+/** Room under the last row for the bars floating over the page. */
+private val UnderBars = PaddingValues(bottom = 200.dp)
+
 @Composable
-private fun Library(state: AppState) {
-    var term by remember { mutableStateOf("") }
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(250.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer)) {
-            LazyColumn(Modifier.weight(1f)) {
-                items(state.playlists) { playlist ->
-                    Text(
-                        playlist.name,
-                        Modifier.fillMaxWidth().clickable { state.open(playlist) }.padding(16.dp, 10.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            TextButton(onClick = state::signOut, Modifier.padding(8.dp)) { Text("Sign out") }
+private fun PageTitle(text: String) =
+    Text(text, Modifier.padding(vertical = 20.dp), fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+
+@Composable
+private fun LibraryPage(state: AppState, onOpen: (Playlist) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { PageTitle("Library") }
+            TextButton(onClick = state::signOut) { Text("Sign out") }
         }
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            OutlinedTextField(
-                term,
-                { term = it },
-                Modifier.fillMaxWidth().padding(top = 12.dp).onKeyEvent {
-                    if (it.key == Key.Enter) state.search(term)
-                    false
-                },
-                placeholder = { Text("Search songs, then press Enter") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                singleLine = true,
-            )
-            Text(state.title, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
-            LazyColumn {
-                itemsIndexed(state.shown) { index, track ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { state.play(index) }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Cover(track.artworkUrl, 44)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(
-                                track.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (track.uri == state.current?.uri) MaterialTheme.colorScheme.primary
-                                else Color.Unspecified,
-                            )
-                            Text(track.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text(time(track.durationMs), style = MaterialTheme.typography.bodySmall)
-                    }
+        LazyVerticalGrid(
+            GridCells.Adaptive(170.dp),
+            contentPadding = UnderBars,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(state.playlists) { playlist ->
+                Column(Modifier.clickable { onOpen(playlist) }) {
+                    Cover(playlist.artworkUrl, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
+                    Text(playlist.name, Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -253,63 +285,117 @@ private fun Library(state: AppState) {
 }
 
 @Composable
-private fun PlayerBar(state: AppState) {
+private fun TrackPage(state: AppState, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+            PageTitle(state.title)
+        }
+        TrackList(state)
+    }
+}
+
+@Composable
+private fun SearchPage(state: AppState) {
+    var term by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        PageTitle("Search")
+        OutlinedTextField(
+            term,
+            { term = it },
+            Modifier.fillMaxWidth().padding(bottom = 12.dp).onKeyEvent {
+                if (it.key == Key.Enter && it.type == KeyEventType.KeyUp) state.search(term)
+                false
+            },
+            placeholder = { Text("Songs, then press Enter") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+        )
+        TrackList(state)
+    }
+}
+
+@Composable
+private fun TrackList(state: AppState) {
+    LazyColumn(contentPadding = UnderBars) {
+        itemsIndexed(state.shown) { index, track ->
+            Row(
+                Modifier.fillMaxWidth().clickable { state.play(index) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(track.artworkUrl, Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        track.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (track.uri == state.current?.uri) MaterialTheme.colorScheme.primary
+                        else Color.Unspecified,
+                        fontWeight = if (track.uri == state.current?.uri) FontWeight.Bold else null,
+                    )
+                    Text(track.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(time(track.durationMs), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBar(state: AppState, backdrop: Backdrop) {
     val track = state.current ?: return
     var dragged by remember { mutableStateOf<Float?>(null) }
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val length = track.durationMs.coerceAtLeast(1)
+    val at = dragged?.toLong() ?: state.positionMs.coerceAtMost(length)
+    Column(
+        Modifier.fillMaxWidth()
+            .liquidGlass(GlassEffectConfig(), RoundedCornerShape(30.dp), ownBackdrop = backdrop)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        Cover(track.artworkUrl, 64)
-        Column(Modifier.width(200.dp).padding(horizontal = 12.dp)) {
-            Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row {
-                IconButton(onClick = state::toggleShuffle) {
-                    Icon(
-                        Icons.Default.Shuffle, "Shuffle",
-                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
-                }
-                IconButton(onClick = state::previous) { Icon(Icons.Default.SkipPrevious, "Previous") }
-                IconButton(onClick = state::toggle) {
-                    Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause")
-                }
-                IconButton(onClick = state::next) { Icon(Icons.Default.SkipNext, "Next") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Cover(track.artworkUrl, Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
             }
-            val length = track.durationMs.coerceAtLeast(1)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val at = dragged?.toLong() ?: state.positionMs.coerceAtMost(length)
-                Text(time(at), style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = at.toFloat(),
-                    onValueChange = { dragged = it },
-                    onValueChangeFinished = {
-                        dragged?.let { state.seek(it.toLong()) }
-                        dragged = null
-                    },
-                    valueRange = 0f..length.toFloat(),
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
-                Text(time(length), style = MaterialTheme.typography.bodySmall)
+            IconButton(onClick = state::toggleShuffle) {
+                Icon(Icons.Default.Shuffle, "Shuffle", Modifier.alpha(if (state.shuffle) 1f else 0.45f))
             }
+            IconButton(onClick = state::previous) { Icon(Icons.Default.SkipPrevious, "Previous") }
+            IconButton(onClick = state::toggle) {
+                Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(34.dp))
+            }
+            IconButton(onClick = state::next) { Icon(Icons.Default.SkipNext, "Next") }
+            Icon(Icons.Default.VolumeUp, "Volume", Modifier.padding(start = 8.dp))
+            Slider(
+                value = state.volume,
+                onValueChange = { state.volume = it },
+                onValueChangeFinished = state::applyVolume,
+                modifier = Modifier.width(90.dp).padding(start = 6.dp),
+            )
         }
-        Icon(Icons.Default.VolumeUp, "Volume", Modifier.padding(start = 16.dp))
-        Slider(
-            value = state.volume,
-            onValueChange = { state.volume = it },
-            onValueChangeFinished = state::applyVolume,
-            modifier = Modifier.width(120.dp).padding(start = 8.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(time(at), style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = at.toFloat(),
+                onValueChange = { dragged = it },
+                onValueChangeFinished = {
+                    dragged?.let { state.seek(it.toLong()) }
+                    dragged = null
+                },
+                valueRange = 0f..length.toFloat(),
+                modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 10.dp),
+            )
+            Text(time(length), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 private val covers = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
-private fun Cover(url: String?, size: Int) {
+private fun Cover(url: String?, modifier: Modifier) {
     val image by produceState(url?.let(covers::get), url) {
         value = url?.let(covers::get)
         if (value == null && url != null) {
@@ -321,8 +407,8 @@ private fun Cover(url: String?, size: Int) {
             }
         }
     }
-    val shape = Modifier.size(size.dp).clip(RoundedCornerShape(6.dp))
-    image?.let { Image(it, null, shape) } ?: Box(shape.background(MaterialTheme.colorScheme.surfaceVariant))
+    image?.let { Image(it, null, modifier, contentScale = ContentScale.Crop) }
+        ?: Box(modifier.background(Color.White.copy(alpha = 0.08f)))
 }
 
 private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
