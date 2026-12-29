@@ -155,4 +155,5 @@ val AppLanguages: List<Pair<String, String>> = listOf(
     "ja" to "日本語",
     "zh-CN" to "简体中文",
     "vi" to "Tiếng Việt",
+    "uk" to "Українська",
 )
