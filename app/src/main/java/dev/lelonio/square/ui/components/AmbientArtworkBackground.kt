@@ -10,6 +10,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -154,6 +155,8 @@ fun AmbientArtworkBackground(
      * dark. Empty puts the cover's own copies back.
      */
     columns: List<Color> = emptyList(),
+    /** Whether something lies over all of it: new [columns] are then not eased in. */
+    hidden: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val powerManager = remember(context) {
@@ -280,7 +283,7 @@ fun AmbientArtworkBackground(
             // the clip reports new colours more often than they finish easing:
             // the whole field was composed again on every frame a Canvas
             // played, a few milliseconds of each frame of the player.
-            val ease = rememberColumnEase(spread)
+            val ease = rememberColumnEase(spread, hidden)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -754,14 +757,17 @@ private class ColumnEase {
 }
 
 @Composable
-private fun rememberColumnEase(target: List<Color>): ColumnEase {
+private fun rememberColumnEase(target: List<Color>, hidden: () -> Boolean): ColumnEase {
     val ease = remember { ColumnEase() }
     LaunchedEffect(target) {
         val now = ease.colors()
         ease.from = if (now.size == target.size) now else target
         ease.to = target
         ease.progress.snapTo(0f)
-        ease.progress.animateTo(1f, tween(durationMillis = CLIP_TONE_MS))
+        // At once under the clip, which covers the field from edge to edge:
+        // eased there, the whole player was drawn at the screen's full rate
+        // for as long, and nothing of it to be seen.
+        ease.progress.animateTo(1f, if (hidden()) snap() else tween(durationMillis = CLIP_TONE_MS))
     }
     if (ease.to.isEmpty()) ease.to = target
     return ease

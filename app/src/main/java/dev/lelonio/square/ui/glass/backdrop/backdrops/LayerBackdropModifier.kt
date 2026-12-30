@@ -18,6 +18,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import dev.lelonio.square.ui.glass.backdrop.drawTouch
 import dev.lelonio.square.ui.glass.backdrop.internal.recordLayer
 
 /**
@@ -30,16 +31,25 @@ import dev.lelonio.square.ui.glass.backdrop.internal.recordLayer
  */
 fun Modifier.layerBackdrop(
     backdrop: LayerBackdrop,
-    frozen: () -> Boolean = { false }
-): Modifier = this then LayerBackdropElement(backdrop, frozen)
+    frozen: () -> Boolean = NeverFrozen,
+    /**
+     * While this returns true what is recorded is not drawn on the screen: it is
+     * covered there, and only the glass still looks at it.
+     */
+    hidden: () -> Boolean = NeverHidden
+): Modifier = this then LayerBackdropElement(backdrop, frozen, hidden)
+
+private val NeverFrozen: () -> Boolean = { false }
+private val NeverHidden: () -> Boolean = { false }
 
 private class LayerBackdropElement(
     val backdrop: LayerBackdrop,
-    val frozen: () -> Boolean
+    val frozen: () -> Boolean,
+    val hidden: () -> Boolean
 ) : ModifierNodeElement<LayerBackdropNode>() {
 
     override fun create(): LayerBackdropNode {
-        return LayerBackdropNode(backdrop, frozen)
+        return LayerBackdropNode(backdrop, frozen, hidden)
     }
 
     override fun update(node: LayerBackdropNode) {
@@ -48,6 +58,7 @@ private class LayerBackdropElement(
             node.backdrop = backdrop
         }
         node.frozen = frozen
+        node.hidden = hidden
         node.invalidateDraw()
     }
 
@@ -62,18 +73,20 @@ private class LayerBackdropElement(
 
         if (backdrop != other.backdrop) return false
         if (frozen != other.frozen) return false
+        if (hidden != other.hidden) return false
 
         return true
     }
 
     override fun hashCode(): Int {
-        return 31 * backdrop.hashCode() + frozen.hashCode()
+        return 31 * (31 * backdrop.hashCode() + frozen.hashCode()) + hidden.hashCode()
     }
 }
 
 private class LayerBackdropNode(
     var backdrop: LayerBackdrop,
-    var frozen: () -> Boolean
+    var frozen: () -> Boolean,
+    var hidden: () -> Boolean
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     override fun ContentDrawScope.draw() {
@@ -104,13 +117,23 @@ private class LayerBackdropNode(
         // bump is what keeps the glass surfaces on their existing captures.
         if (frozen() && backdrop.hasRecording) {
             backdrop.onDraw(this@draw)
+            drawDamage()
             return
         }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
-        drawLayer(backdrop.graphicsLayer)
+        if (!hidden()) {
+            drawLayer(backdrop.graphicsLayer)
+            drawDamage()
+        }
         // Notify sampling glass surfaces that the source pixels changed, so they
         // re-record their own layers. When the source is static they skip it.
         backdrop.contentRecorded()
+    }
+
+    private fun ContentDrawScope.drawDamage() {
+        if (!dev.lelonio.square.ui.glass.backdrop.SharedCaptures.possible) return
+        val damage = backdrop.damage ?: android.graphics.RenderNode("BackdropDamage").also { backdrop.damage = it }
+        drawTouch(damage, size.width.toInt(), size.height.toInt())
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {

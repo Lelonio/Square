@@ -7,7 +7,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -114,7 +113,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        setContent {
+        val content = androidx.compose.ui.platform.ComposeView(this)
+        // Has the glass's picture of the page made once the page is drawn.
+        setContentView(dev.lelonio.square.ui.glass.backdrop.SharedCaptureHost(this).apply { show(content) })
+        content.setContent {
             dev.lelonio.square.ui.theme.ChosenTheme {
                 SquareApp(
                     player = controller,

@@ -10,6 +10,7 @@
 
 package dev.lelonio.square.ui.glass
 
+import dev.lelonio.square.ui.glass.morph.glassAsleep
 import dev.lelonio.square.ui.glass.morph.liquidGlassIndicator
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import dev.lelonio.square.ui.glass.backdrop.backdrops.layerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
+import dev.lelonio.square.ui.glass.backdrop.RestingGlass
 import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
 import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.ui.glass.backdrop.effects.lens
@@ -252,6 +254,10 @@ fun LiquidToggle(
                             1f - progress
                         }
                         drawRect(Color.White.copy(alpha = resting))
+                    },
+                    // At rest the thumb is white all over, whatever is behind it.
+                    resting = {
+                        if (glassAsleep(dampedDragAnimation.pressProgress)) RestingGlass.Covered else RestingGlass.None
                     }
                 )
                 .size(40f.dp, 24f.dp)
