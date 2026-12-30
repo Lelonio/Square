@@ -14,6 +14,7 @@ pub mod dither;
 pub mod local_file;
 pub mod mixer;
 pub mod player;
+pub(crate) mod playplay;
 mod symphonia_util;
 
 pub const SAMPLE_RATE: u32 = 44100;

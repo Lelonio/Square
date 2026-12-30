@@ -20,7 +20,7 @@ use std::{
 #[cfg(feature = "passthrough-decoder")]
 use crate::decoder::PassthroughDecoder;
 use crate::{
-    audio::{AudioDecrypt, AudioFetchParams, AudioFile, StreamLoaderController},
+    audio::{AudioFetchParams, AudioFile, StreamLoaderController},
     audio_backend::Sink,
     config::{Bitrate, DownloadedTrack, NormalisationMethod, NormalisationType, PlayerConfig},
     convert::Converter,
@@ -29,6 +29,7 @@ use crate::{
     local_file::{LocalFileLookup, create_local_file_lookup},
     metadata::audio::{AudioFileFormat, AudioFiles, AudioItem},
     mixer::VolumeGetter,
+    playplay::{TrackDecryptor, playplay_eligible},
 };
 use futures_util::{
     FutureExt, StreamExt, TryFutureExt, future, future::FusedFuture,
@@ -1622,6 +1623,59 @@ impl PlayerTrackLoader {
         }
     }
 
+    /// LOCAL PATCH: a PlayPlay v5 license for one of the track's files, when
+    /// the backend still hands them out.
+    ///
+    /// Lossless first — both FLAC rungs, the way Mystify's quality picker
+    /// ranks them — then the Ogg rungs in the same preference order the AES
+    /// path uses, so a license for a lower rung is still better than falling
+    /// back to a key Spotify may refuse. Answers `None` when no file
+    /// licenses, which leaves the AES path exactly as it was.
+    async fn playplay_license(
+        &self,
+        audio_item: &AudioItem,
+        formats: &[AudioFileFormat; 7],
+    ) -> Option<(AudioFileFormat, librespot_core::FileId, [u8; 24])> {
+        let order = [
+            AudioFileFormat::FLAC_FLAC_24BIT,
+            AudioFileFormat::FLAC_FLAC,
+        ]
+        .into_iter()
+        .chain(
+            formats
+                .iter()
+                .copied()
+                .filter(|format| playplay_eligible(*format)),
+        );
+
+        for format in order {
+            let Some(&file_id) = audio_item.files.get(&format) else {
+                continue;
+            };
+            match self.session.spclient().playplay_license(&file_id).await {
+                Ok(response) => match <[u8; 24]>::try_from(response.as_ref()) {
+                    Ok(license) => {
+                        info!(
+                            "<{}> PlayPlay v5 license for {:?}",
+                            audio_item.name, format
+                        );
+                        return Some((format, file_id, license));
+                    }
+                    Err(_) => warn!(
+                        "PlayPlay license for <{}> {:?} was {} bytes, not 24",
+                        audio_item.name,
+                        format,
+                        response.len()
+                    ),
+                },
+                Err(e) => {
+                    debug!("no PlayPlay license for <{}> {:?}: {e}", audio_item.name, format)
+                }
+            }
+        }
+        None
+    }
+
     fn stream_data_rate(&self, format: AudioFileFormat) -> Option<usize> {
         let kbps = match format {
             AudioFileFormat::OGG_VORBIS_96 => 12.,
@@ -1642,7 +1696,9 @@ impl PlayerTrackLoader {
             AudioFileFormat::XHE_AAC_12 => 1.5,
             AudioFileFormat::XHE_AAC_16 => 2.,
             AudioFileFormat::XHE_AAC_24 => 3.,
-            AudioFileFormat::FLAC_FLAC_24BIT => 3.,
+            // 24-bit lossless runs nearer 1.5 Mbit/s; the upstream 3. would
+            // starve the prefetcher on exactly the files it now prefers.
+            AudioFileFormat::FLAC_FLAC_24BIT => 190.,
         };
         let data_rate: f32 = kbps * 1024.;
         Some(data_rate.ceil() as usize)
@@ -1744,8 +1800,19 @@ impl PlayerTrackLoader {
             }
         };
 
-        let key = downloaded.key.map(librespot_core::audio_key::AudioKey);
-        let mut decrypted_file = AudioDecrypt::new(key, file);
+        // LOCAL PATCH: the credential the file was fetched with decides the
+        // decryptor — a PlayPlay license or the classic AES key — and a file
+        // with neither is the rare unencrypted one, passed through as before.
+        let mut decrypted_file = match downloaded.playplay_license {
+            Some(license) => match TrackDecryptor::playplay(&license, file) {
+                Ok(decryptor) => decryptor,
+                Err(e) => {
+                    warn!("PlayPlay engine failed for download <{}>: {e}", downloaded.name);
+                    return None;
+                }
+            },
+            None => TrackDecryptor::aes(downloaded.key.map(librespot_core::audio_key::AudioKey), file),
+        };
 
         let is_ogg_vorbis = AudioFiles::is_ogg_vorbis(downloaded.format);
         let (offset, mut normalisation_data) = if is_ogg_vorbis {
@@ -1942,7 +2009,7 @@ impl PlayerTrackLoader {
             ],
         };
 
-        let (format, file_id) =
+        let (mut format, mut file_id) =
             match formats
                 .iter()
                 .find_map(|format| match audio_item.files.get(format) {
@@ -1958,6 +2025,28 @@ impl PlayerTrackLoader {
                     return None;
                 }
             };
+
+        // LOCAL PATCH: PlayPlay v5, asked before the AES key.
+        //
+        // The key endpoint is what Spotify throttles, and newer catalogue
+        // entries answer it with a refusal while still licensing the same
+        // file through PlayPlay. When a license comes back the file is
+        // decrypted by `TrackDecryptor::PlayPlay` instead of `AudioDecrypt`;
+        // every step after that — the header offset, the normalisation
+        // packet, the decoder, the crossfade — is the same code, because the
+        // cipher only changes what the bytes read as.
+        //
+        // FLAC is asked for first, so a track Spotify serves lossless plays
+        // lossless; the Ogg rungs follow in the usual preference order.
+        // Anything PlayPlay does not license keeps the AES path untouched.
+        let mut playplay_license = None;
+        if let Some((pp_format, pp_file_id, license)) =
+            self.playplay_license(&audio_item, &formats).await
+        {
+            format = pp_format;
+            file_id = pp_file_id;
+            playplay_license = Some(license);
+        }
 
         // LOCAL PATCH: says which file is actually being streamed.
         //
@@ -1988,24 +2077,33 @@ impl PlayerTrackLoader {
             // They are independent requests, one to the CDN and one to the
             // access point, and asking for the key only once the file had
             // opened put a whole round trip in front of every uncached track.
-            let (encrypted_file, after_open, key, after_key) = match known_key {
-                Some(key) => {
-                    let (file, after_open) = open.await;
-                    (file, after_open, key, after_open)
-                }
-                None => {
-                    let ((file, after_open), (key, after_key)) = future::join(
-                        open,
-                        self.request_key(track_id, file_id)
-                            .map(|key| (key, began.elapsed())),
-                    )
-                    .await;
-                    // A refusal ends the load whatever became of the file.
-                    let key = key?;
-                    known_key = Some(key);
-                    // Whichever came last is when both were in hand; the log
-                    // below reports the key as the wait beyond the file.
-                    (file, after_open, key, after_key.max(after_open))
+            //
+            // With a PlayPlay license there is no key to ask for: the license
+            // already in hand is the whole credential, so only the file is
+            // fetched and the AES path is skipped entirely.
+            let (encrypted_file, after_open, key, after_key) = if playplay_license.is_some() {
+                let (file, after_open) = open.await;
+                (file, after_open, None, after_open)
+            } else {
+                match known_key {
+                    Some(key) => {
+                        let (file, after_open) = open.await;
+                        (file, after_open, key, after_open)
+                    }
+                    None => {
+                        let ((file, after_open), (key, after_key)) = future::join(
+                            open,
+                            self.request_key(track_id, file_id)
+                                .map(|key| (key, began.elapsed())),
+                        )
+                        .await;
+                        // A refusal ends the load whatever became of the file.
+                        let key = key?;
+                        known_key = Some(key);
+                        // Whichever came last is when both were in hand; the log
+                        // below reports the key as the wait beyond the file.
+                        (file, after_open, key, after_key.max(after_open))
+                    }
                 }
             };
 
@@ -2023,39 +2121,54 @@ impl PlayerTrackLoader {
 
             // LOCAL PATCH: what playing this again from the cache, offline,
             // will need; see `HeardSink`.
-            if let (Some(sink), Some(key), Some(path)) = (
+            //
+            // The credential is whichever the load used: an AES key, or the
+            // PlayPlay license. An unencrypted file has neither and, as
+            // before, is not worth remembering.
+            if let (Some(sink), Some(path)) = (
                 self.config.heard.as_ref(),
-                key.as_ref(),
                 self.session.cache().and_then(|cache| cache.file_path(file_id)),
             ) {
-                if let UniqueFields::Track {
-                    album,
-                    album_artists,
-                    number,
-                    disc_number,
-                    ..
-                } = &audio_item.unique_fields
-                {
-                    sink(
-                        &track_id,
-                        DownloadedTrack {
-                            path,
-                            key: Some(key.0),
-                            format,
-                            name: audio_item.name.clone(),
-                            duration_ms: audio_item.duration_ms,
-                            is_explicit: audio_item.is_explicit,
-                            album: album.clone(),
-                            album_artists: album_artists.clone(),
-                            number: *number,
-                            disc_number: *disc_number,
-                        },
-                        stream_loader_controller.len() as u64,
-                    );
+                if key.is_some() || playplay_license.is_some() {
+                    if let UniqueFields::Track {
+                        album,
+                        album_artists,
+                        number,
+                        disc_number,
+                        ..
+                    } = &audio_item.unique_fields
+                    {
+                        sink(
+                            &track_id,
+                            DownloadedTrack {
+                                path,
+                                key: key.map(|k| k.0),
+                                playplay_license,
+                                format,
+                                name: audio_item.name.clone(),
+                                duration_ms: audio_item.duration_ms,
+                                is_explicit: audio_item.is_explicit,
+                                album: album.clone(),
+                                album_artists: album_artists.clone(),
+                                number: *number,
+                                disc_number: *disc_number,
+                            },
+                            stream_loader_controller.len() as u64,
+                        );
+                    }
                 }
             }
 
-            let mut decrypted_file = AudioDecrypt::new(key, encrypted_file);
+            let mut decrypted_file = match playplay_license {
+                Some(license) => match TrackDecryptor::playplay(&license, encrypted_file) {
+                    Ok(decryptor) => decryptor,
+                    Err(e) => {
+                        warn!("PlayPlay engine failed for <{track_id:?}>: {e}");
+                        return None;
+                    }
+                },
+                None => TrackDecryptor::aes(key, encrypted_file),
+            };
 
             let is_ogg_vorbis = AudioFiles::is_ogg_vorbis(format);
             let (offset, mut normalisation_data) = if is_ogg_vorbis {

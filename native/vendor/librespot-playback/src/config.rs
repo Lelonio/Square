@@ -25,6 +25,10 @@ pub struct DownloadedTrack {
     /// `None` for the rare unencrypted file, matching `AudioDecrypt`'s own
     /// convention that a missing key means "pass the bytes through".
     pub key: Option<[u8; 16]>,
+    /// LOCAL PATCH: the PlayPlay v5 license for files the AES key endpoint no
+    /// longer covers. Mutually exclusive with `key` in practice: whichever
+    /// credential the load asked for is the one stored.
+    pub playplay_license: Option<[u8; crate::playplay::PLAYPLAY_LICENSE_LEN]>,
     pub format: AudioFileFormat,
     pub name: String,
     pub duration_ms: u32,

@@ -66,8 +66,8 @@ android {
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
         targetSdk = 35
-        versionCode = 90
-        versionName = "2.14.1"
+        versionCode = 91
+        versionName = "2.15.0"
         buildConfigField("boolean", "VERBOSE_LOG", "false")
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 
@@ -378,6 +378,8 @@ val cargoBuild by tasks.registering(Exec::class) {
     // here rather than fetched. Left out, a change to one of them was not a
     // change to this task, and the build quietly shipped the previous library.
     inputs.dir(nativeDir.resolve("vendor"))
+    // The PlayPlay engine, a path dependency of the patched librespot-playback.
+    inputs.dir(nativeDir.resolve("playplay"))
     inputs.file(nativeDir.resolve("Cargo.toml"))
     inputs.file(nativeDir.resolve("Cargo.lock"))
     outputs.dir(layout.projectDirectory.dir("src/main/jniLibs"))

@@ -1276,6 +1276,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_distr",
  "shell-words",
+ "square-playplay",
  "symphonia",
  "thiserror 2.0.19",
  "tokio",
@@ -2351,6 +2352,13 @@ checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "square-playplay"
+version = "0.1.0"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]

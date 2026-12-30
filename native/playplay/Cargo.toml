@@ -1,0 +1,10 @@
+[package]
+name = "square-playplay"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.81"
+description = "PlayPlay v5 audio decryption engine ported for Square"
+license = "CC-BY-NC-SA-4.0"
+
+[dependencies]
+flate2 = "1"
