@@ -160,7 +160,7 @@ fun SquareTheme(
     }
 }
 
-private val DarkBase = Color(0xFF0D0E11)
+private val DarkBase = Color(0xFF090911)
 private val LightBase = Color(0xFFF1F2F6)
 
 /**
@@ -171,14 +171,14 @@ private val LightBase = Color(0xFFF1F2F6)
  * showing through. The glass code decides its own tint from whether this colour
  * is light or dark, so these are also the switch for that; see GlassEffect.
  */
-private val DarkFilm = Color.White.copy(alpha = 0.10f)
-private val DarkFilmStrong = Color.White.copy(alpha = 0.16f)
+private val DarkFilm = Color(0xFF1B1033).copy(alpha = 0.16f)
+private val DarkFilmStrong = Color(0xFF1B1033).copy(alpha = 0.24f)
 private val LightFilm = Color.White.copy(alpha = 0.55f)
 private val LightFilmStrong = Color.White.copy(alpha = 0.72f)
 
 /** Text and icons, on whichever side of the page they have to be read from. */
-private val DarkInk = Color(0xFFF7F8FA)
-private val LightInk = Color(0xFF15161A)
+private val DarkInk = Color(0xFFFAF9FF)
+private val LightInk = Color(0xFF1B1033)
 
 /**
  * The colour text and icons are drawn in.
@@ -229,7 +229,7 @@ val InkDim: Color
  * anything near it makes the app read as a clone no matter how the rest is laid
  * out.
  */
-private val DefaultAccent = Color(0xFF7C5CE6)
+private val DefaultAccent = Color(0xFFC0ADFF)
 
 /** Brighten until the colour reads against a near-black background. */
 private fun Color.liftFor(background: Color): Color {
@@ -288,33 +288,33 @@ fun Modifier.softShadow(
  * against small wide-tracked labels. The contrast between the two is what makes
  * a screen read as designed instead of as a list of controls.
  */
-private fun spotTypography(family: FontFamily, tracking: Float) = Typography(
+private fun spotTypography(family: FontFamily, tracking: Float, display: FontFamily = family) = Typography(
     displayLarge = TextStyle(
-        fontFamily = family,
+        fontFamily = display,
         fontSize = 34.sp,
         lineHeight = 38.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-1.2 * tracking).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = family,
+        fontFamily = display,
         fontSize = 27.sp,
         lineHeight = 31.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.8 * tracking).sp,
     ),
-    titleLarge = TextStyle(fontFamily = family, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3 * tracking).sp),
+    titleLarge = TextStyle(fontFamily = display, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3 * tracking).sp),
     titleMedium = TextStyle(fontFamily = family, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1 * tracking).sp),
     bodyMedium = TextStyle(fontFamily = family, fontSize = 13.5.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontFamily = family, fontSize = 12.sp, fontWeight = FontWeight.Normal),
     labelLarge = TextStyle(fontFamily = family, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp),
 )
 
-private val SpotTypography = spotTypography(Inter, tracking = 1f)
+private val SpotTypography = spotTypography(MixUi, tracking = 1f, display = MixUiTitle)
 
 /**
  * The same scale in the phone's own face. Tracked half as tight: the negative
- * spacing was set for Inter's shapes, and on a wider system face it crowded
+ * spacing was set for Mix UI's shapes, and on a wider system face it crowded
  * the letters of a large title together.
  */
 private val SystemTypography = spotTypography(FontFamily.Default, tracking = 0.5f)

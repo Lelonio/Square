@@ -2889,8 +2889,8 @@ private fun ArtistHeader(
                 val serif by remember(appContext) {
                     (appContext as dev.lelonio.square.SquareApplication).preferences.serifArtistNames
                 }.collectAsStateWithLifecycle()
-                // Larger in the serif: the face is narrow and light, and at
-                // the sans's size it reads a step smaller.
+                // Larger in the display face: it carries more presence at the
+                // same point size than the interface's sans.
                 val scale = if (serif) 1.18f else 1f
                 Text(
                     // As the artist spells it. Setting it in capitals was an
@@ -2901,11 +2901,11 @@ private fun ArtistHeader(
                     // loses the spelling the artist chose.
                     text = name,
                     style = MaterialTheme.typography.displaySmall.copy(
-                        // A serif set for the page, as a magazine sets a name
-                        // across a portrait; see InstrumentSerif. The app's own
-                        // face when the listener turned it off in Settings.
+                        // The display cut of the app's face, as Mystify sets a
+                        // page's headline; see MixUiTitle. The app's own face
+                        // when the listener turned it off in Settings.
                         fontFamily = if (serif) {
-                            dev.lelonio.square.ui.theme.InstrumentSerif
+                            dev.lelonio.square.ui.theme.MixUiTitle
                         } else {
                             MaterialTheme.typography.displaySmall.fontFamily
                         },
