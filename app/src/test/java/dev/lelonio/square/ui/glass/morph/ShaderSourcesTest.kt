@@ -14,7 +14,8 @@ class ShaderSourcesTest {
     private val programs = mapOf(
         "single" to LiquidGlassShader.SOURCE_SINGLE,
         "one" to LiquidGlassShader.SOURCE_SINGLE_ONE,
-        "rows" to LiquidGlassShader.SOURCE_ROWS,
+        "shared" to LiquidGlassShader.SOURCE_SHARED,
+        "shared_one" to LiquidGlassShader.SOURCE_SHARED_ONE,
     )
 
     @Test
@@ -22,10 +23,9 @@ class ShaderSourcesTest {
         programs.forEach { (name, source) ->
             assertFalse("$name reads two backdrops", source.contains("sharpBackdrop"))
             assertFalse("$name still draws squircles", source.contains("sdfSquircleAsym(p - center"))
-            assertTrue("$name lost texelAt", source.contains("float3 texelAt(float2 p)") || name == "rows")
+            assertTrue("$name lost texelAt", source.contains("float3 texelAt(float2 p)"))
         }
         assertFalse(LiquidGlassShader.SOURCE_SINGLE.contains("float centre = clipSDF"))
-        assertTrue(LiquidGlassShader.SOURCE_ROWS.trimEnd().endsWith("}"))
     }
 
     @Test

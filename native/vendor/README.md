@@ -135,6 +135,21 @@ cannot log in and says only that it is offline. The new contents are written to
 a file beside it and renamed over it, so the old one stays whole until the new
 one is.
 
+#### 7. `src/spclient.rs` and `src/http_client.rs` — PlayPlay v5 licenses
+
+PlayPlay is the decryption scheme newer catalogue entries are served under:
+instead of an AES key per file, the client asks
+`POST /playplay/v1/key/<file id>` and gets a 24-byte license back, which
+`square-playplay` (in `native/playplay`, ported from Mystify under the terms
+of Angelydapeely56/Mystify#137) turns into the stream cipher key.
+
+`SpClient::playplay_license` sends the request with the headers and protobuf
+body the 1.3.8.620 desktop client sends — `Client-Token`, `App-Platform:
+Linux`, `Spotify-App-Version: 130800620` and that client's user agent. The
+user agent needed one more patch: `HttpClient::request_fut` used to overwrite
+whatever `User-Agent` a request carried, so it now only fills one in when the
+caller did not set it.
+
 ### Maintenance
 
 Re-apply this patch when bumping `librespot-core`. If the whole file is replaced,
@@ -310,6 +325,25 @@ the cached file is still there at its full size; such a track then loads
 through the download path. Unlike the session's own memory of keys (see
 librespot-core, patch 5) these are written to disk, as a download's key
 already is.
+
+### The patch: PlayPlay v5 decryption
+
+`src/playplay.rs` wraps a reader in either cipher the catalogue uses.
+`TrackDecryptor::Aes` is upstream's `AudioDecrypt` unchanged; `PlayPlay` is
+the `square-playplay` engine, which decrypts by absolute file offset — the
+same thing `Subfile` and symphonia's seeks need, so nothing downstream of
+the wrapper knows which ran.
+
+`load_remote_track` asks `SpClient::playplay_license` for the track's Ogg
+Vorbis files before it asks for an AES key (see librespot-core, patch 7).
+A license wins and the key request is skipped entirely; no license leaves
+the AES path exactly as it was. `DownloadedTrack` gained
+`playplay_license`, which the heard sink and the download sidecar carry
+beside `key`, and `load_downloaded_track` picks the decryptor from
+whichever credential the file was fetched with.
+
+The markers are `LOCAL PATCH` in `src/playplay.rs`, `src/player.rs` and
+`src/config.rs`.
 
 ### Maintenance
 

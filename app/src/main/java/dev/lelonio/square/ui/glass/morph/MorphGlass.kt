@@ -63,6 +63,11 @@ object LiquidGlassRenderer {
         android.graphics.RuntimeShader(LiquidGlassShader.SOURCE_SINGLE)
     }
 
+    /** [groupShader] over a page the panes share their picture of. */
+    fun sharedGroupShader(): android.graphics.RuntimeShader? = create("shared blend group") {
+        android.graphics.RuntimeShader(LiquidGlassShader.SOURCE_SHARED)
+    }
+
     fun unavailable(error: Throwable) {
         if (available) {
             android.util.Log.w("SquareGlass", "Liquid Glass is unavailable on this GPU; using compatible glass", error)
@@ -300,21 +305,53 @@ data class LiquidGlassFrame(
 @Stable
 class LiquidGlassCapture internal constructor(
     internal val layer: GraphicsLayer,
-) {
+    private val view: android.view.View,
+) : androidx.compose.runtime.RememberObserver {
     internal var coordinates: LayoutCoordinates? = null
 
-    internal val shader: android.graphics.RuntimeShader? = LiquidGlassRenderer.groupShader()
+    internal val shader: android.graphics.RuntimeShader? by lazy { LiquidGlassRenderer.groupShader() }
     internal val shapeData = FloatArray(LiquidGlassShader.MAX_SHAPES * LiquidGlassShader.SHAPE_STRIDE)
 
     /** Whether the shader can draw: there is no picture to wait for. */
     val ready: Boolean
-        get() = shader != null
+        get() = LiquidGlassRenderer.enabled
+
+    private var reader: dev.lelonio.square.ui.glass.backdrop.SharedCaptureReader? = null
+    private var sharedShader: android.graphics.RuntimeShader? = null
+
+    /** The program over the page's shared picture, where the menu can read one; see SharedCapture. */
+    internal fun shared(backdrop: Backdrop, blurPx: Float): android.graphics.RuntimeShader? {
+        if (Build.VERSION.SDK_INT < 33 || blurPx <= 0f) return null
+        if (backdrop.captureSources.isNullOrEmpty()) return null
+        if (!dev.lelonio.square.ui.glass.backdrop.SharedCaptures.availableTo(view)) return null
+        return sharedShader ?: LiquidGlassRenderer.sharedGroupShader()?.also { sharedShader = it }
+    }
+
+    @androidx.annotation.RequiresApi(33)
+    internal fun readPage(shader: android.graphics.RuntimeShader, backdrop: Backdrop, blurPx: Float): Boolean {
+        val reader = reader ?: dev.lelonio.square.ui.glass.backdrop.SharedCaptureReader().also { reader = it }
+        return reader.read(shader, backdrop.captureSources ?: return false, coordinates, blurPx, 0f, 1f)
+    }
+
+    @androidx.annotation.RequiresApi(33)
+    internal fun drawPage(scope: androidx.compose.ui.graphics.drawscope.DrawScope, shader: android.graphics.RuntimeShader, area: Rect) {
+        reader?.draw(scope, shader, area)
+    }
+
+    private fun leave() {
+        if (Build.VERSION.SDK_INT >= 33) reader?.leave()
+    }
+
+    override fun onRemembered() = Unit
+    override fun onForgotten() = leave()
+    override fun onAbandoned() = leave()
 }
 
 @Composable
 fun rememberLiquidGlassCapture(): LiquidGlassCapture {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { LiquidGlassCapture(layer) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    return remember(layer, view) { LiquidGlassCapture(layer, view) }
 }
 
 /**
@@ -335,17 +372,27 @@ fun Modifier.liquidGlassGroup(
     .onGloballyPositioned { capture.coordinates = it }
     .drawBehind {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@drawBehind
-        val shader = capture.shader ?: return@drawBehind
+        val shader = capture.shader
         val pixels = IntSize(size.width.toInt(), size.height.toInt())
         if (pixels.width <= 0 || pixels.height <= 0) return@drawBehind
         val current = frame()
         if (current.opacity <= 0f || current.shapes.isEmpty()) return@drawBehind
 
-        writeUniforms(shader, capture, settings, darkPage, current, density, size.width, size.height)
+        val blurPx = blurRadiusForSigma(settings.effectiveBlur * density)
+        val shared = capture.shared(backdrop, blurPx)
+        if (shared != null) {
+            val covers = writeUniforms(shared, capture, settings, darkPage, current, density, size.width, size.height)
+                .intersect(Rect(0f, 0f, size.width, size.height))
+            if (covers.isEmpty || !capture.readPage(shared, backdrop, blurPx)) return@drawBehind
+            capture.drawPage(this, shared, covers)
+            return@drawBehind
+        }
+        val fallbackShader = shader ?: return@drawBehind
+        writeUniforms(fallbackShader, capture, settings, darkPage, current, density, size.width, size.height)
         // The page under the group, blurred as upstream's blur pass blurs it,
         // then put through the glass. Made again each frame: the effect takes
         // the shader's uniforms as they are when it is made.
-        val glass = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val glass = android.graphics.RenderEffect.createRuntimeShaderEffect(fallbackShader, "content")
         val blur = blurEffect(settings.effectiveBlur * density)?.asAndroidRenderEffect()
         capture.layer.renderEffect = (
             if (blur != null) android.graphics.RenderEffect.createChainEffect(glass, blur) else glass

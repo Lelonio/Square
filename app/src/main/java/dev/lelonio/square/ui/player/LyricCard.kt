@@ -139,12 +139,15 @@ object LyricCard {
         cover: Bitmap?,
         accent: Int,
     ): Bitmap {
-        val inter = runCatching {
-            androidx.core.content.res.ResourcesCompat.getFont(context, dev.lelonio.square.R.font.inter)
-        }.getOrNull() ?: Typeface.DEFAULT
+        // The app's own face, in its two static cuts; see Fonts.kt.
+        fun font(res: Int) = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, res)
+        }.getOrNull()
+        val mixUi = font(dev.lelonio.square.R.font.spotify_mix_ui_regular)
+        val mixUiBold = font(dev.lelonio.square.R.font.spotify_mix_ui_bold)
         fun TextPaint.weight(value: Int) {
-            typeface = inter
-            fontVariationSettings = "'wght' $value"
+            typeface = (if (value >= 600) mixUiBold ?: mixUi else mixUi) ?: Typeface.DEFAULT
+            fontVariationSettings = null
         }
         val card = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(card)

@@ -13,12 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
-import dev.lelonio.square.ui.glass.backdrop.effects.blur
-import dev.lelonio.square.ui.glass.backdrop.effects.lens
-import dev.lelonio.square.ui.glass.backdrop.effects.vibrancy
-import dev.lelonio.square.ui.glass.backdrop.highlight.Highlight
-import dev.lelonio.square.ui.glass.backdrop.shadow.Shadow
 import dev.lelonio.square.ui.glass.floatingtabbar.gooey
+import dev.lelonio.square.ui.glass.morph.liquidGlassMaterial
 import dev.lelonio.square.ui.glass.shapes.ContinuousCapsule
 
 /**
@@ -61,17 +57,60 @@ fun GlassWarmUp(backdrop: dev.lelonio.square.ui.glass.backdrop.Backdrop) {
             // The fold's own effect, around the pane rather than on it: that is
             // where it sits in the bar, and a shader is compiled for the way it
             // is used.
-            .gooey { 6f }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { ContinuousCapsule() },
-                effects = {
-                    vibrancy()
-                    blur(8f.dp.toPx())
-                    lens(10f.dp.toPx(), 14f.dp.toPx(), chromaticAberration = true)
-                },
-                highlight = { Highlight.Default },
-                shadow = { Shadow() },
-            ),
+            .gooey { 6f },
     )
+    if (dev.lelonio.square.ui.glass.morph.LiquidGlassRenderer.enabled) {
+        val warmSettings = remember {
+            dev.lelonio.square.ui.glass.morph.LiquidGlassSettings.Ios27Dark.copy(frost = 0f, blur = 2f)
+        }
+        val warmGroupShapes = remember {
+            listOf(
+                dev.lelonio.square.ui.glass.morph.LiquidShape(
+                    type = dev.lelonio.square.ui.glass.morph.LiquidShapeType.RoundedRectangle,
+                    bounds = androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f),
+                    cornerRadius = 0.5f,
+                ),
+                dev.lelonio.square.ui.glass.morph.LiquidShape(
+                    type = dev.lelonio.square.ui.glass.morph.LiquidShapeType.RoundedRectangle,
+                    bounds = androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f),
+                    cornerRadius = 0.5f,
+                ),
+            )
+        }
+        // Warm the single-pane iOS 27 shader (SharedCapture or fallback) at startup.
+        Box(
+            Modifier
+                .size(1.dp)
+                .graphicsLayer { alpha = 0.01f }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { ContinuousCapsule() },
+                    effects = {
+                        liquidGlassMaterial(warmSettings, sharedBlurPx = 2f)
+                    },
+                    highlight = null,
+                    shadow = null,
+                ),
+        )
+        // Warm the blend-group shader for menus and merged control bars.
+        Box(
+            Modifier
+                .size(1.dp)
+                .graphicsLayer { alpha = 0.01f }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { ContinuousCapsule() },
+                    effects = {
+                        liquidGlassMaterial(
+                            warmSettings,
+                            groupShapes = warmGroupShapes,
+                            blendPx = 1f,
+                            sharedBlurPx = 2f,
+                        )
+                    },
+                    highlight = null,
+                    shadow = null,
+                ),
+        )
+    }
 }

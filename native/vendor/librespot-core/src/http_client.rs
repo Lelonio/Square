@@ -232,7 +232,11 @@ impl HttpClient {
 
     pub fn request_fut(&self, mut req: Request<Bytes>) -> Result<ResponseFuture, Error> {
         let headers_mut = req.headers_mut();
-        headers_mut.insert(USER_AGENT, self.user_agent.clone());
+        // LOCAL PATCH: allow callers to override the user agent when an endpoint
+        // requires a specific client identity (e.g. PlayPlay licenses).
+        if !headers_mut.contains_key(USER_AGENT) {
+            headers_mut.insert(USER_AGENT, self.user_agent.clone());
+        }
 
         // For rate limiting we cannot *just* depend on Spotify sending us HTTP/429
         // Retry-After headers. For example, when there is a service interruption

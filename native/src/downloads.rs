@@ -33,7 +33,7 @@ use crate::engine::{self, EngineResult};
 use http::{header::RANGE, Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use librespot_core::{cdn_url::CdnUrl, session::Session, spotify_uri::SpotifyUri, SpotifyId};
-use librespot_metadata::audio::{AudioFileFormat, AudioItem, UniqueFields};
+use librespot_metadata::audio::{AudioFileFormat, AudioFiles, AudioItem, UniqueFields};
 use librespot_playback::config::{DownloadLookup, DownloadedTrack};
 use serde_json::{json, Value};
 use std::{
@@ -252,6 +252,16 @@ fn format_from_name(name: &str) -> Option<AudioFileFormat> {
 ///
 /// Only the ordering matters. A track already downloaded at 320 is not fetched
 /// again because some playlist asked for it at 160.
+/// The formats PlayPlay licenses — Ogg Vorbis and both FLAC rungs. Mirrors
+/// `playplay_eligible` in librespot-playback's playplay.rs.
+fn playplay_eligible(format: AudioFileFormat) -> bool {
+    AudioFiles::is_ogg_vorbis(format)
+        || matches!(
+            format,
+            AudioFileFormat::FLAC_FLAC | AudioFileFormat::FLAC_FLAC_24BIT
+        )
+}
+
 fn format_rank(format: AudioFileFormat) -> u32 {
     match format {
         AudioFileFormat::XHE_AAC_12 => 12,
@@ -367,11 +377,20 @@ fn remember_heard(track_id: &SpotifyId, track: DownloadedTrack, bytes: u64) {
     let Some(root) = root() else { return };
     let Ok(id) = track_id.to_base16() else { return };
     let Some(path) = heard_path(&root, &id) else { return };
-    let Some(key) = track.key else { return };
+    // LOCAL PATCH: a PlayPlay license stands in for the AES key; a file with
+    // neither is unencrypted and, as before, not worth a record.
+    if track.key.is_none() && track.playplay_license.is_none() {
+        return;
+    }
+    let key_hex = track.key.map(|key| bytes_to_hex(&key));
+    let license_hex = track
+        .playplay_license
+        .map(|license| bytes_to_hex(&license));
     let value = json!({
         "cachePath": track.path.to_string_lossy(),
         "bytes": bytes,
-        "key": key.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        "key": key_hex,
+        "playplayLicense": license_hex,
         "format": format_name(track.format),
         "name": track.name,
         "durationMs": track.duration_ms,
@@ -419,6 +438,14 @@ fn track_from_sidecar(value: &Value, path: PathBuf) -> Option<DownloadedTrack> {
         .and_then(hex_to_bytes)
         .and_then(|bytes| <[u8; 16]>::try_from(bytes.as_slice()).ok());
 
+    // LOCAL PATCH: the PlayPlay v5 license, for files fetched without an AES
+    // key. Same hex encoding as `key`, 24 bytes rather than 16.
+    let playplay_license = value
+        .get("playplayLicense")
+        .and_then(Value::as_str)
+        .and_then(hex_to_bytes)
+        .and_then(|bytes| <[u8; 24]>::try_from(bytes.as_slice()).ok());
+
     let strings = |field: &str| -> Vec<String> {
         value
             .get(field)
@@ -435,6 +462,7 @@ fn track_from_sidecar(value: &Value, path: PathBuf) -> Option<DownloadedTrack> {
     Some(DownloadedTrack {
         path,
         key,
+        playplay_license,
         format,
         name: value
             .get("name")
@@ -682,10 +710,55 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
     }
 
     let item = resolve_item(&session, uri.clone()).await?;
-    let (format, file_id) = preferred_formats(kbps)
+    let (mut format, mut file_id) = preferred_formats(kbps)
         .iter()
         .find_map(|format| item.files.get(format).map(|file| (*format, *file)))
         .ok_or("this track exists in no format the app can play")?;
+
+    // LOCAL PATCH: PlayPlay v5 before the AES key, the same order playback
+    // asks in — lossless FLAC first, then the usual preference order. A
+    // license replaces both the format choice and the key request; no
+    // license leaves the AES path exactly as it was.
+    let mut playplay_license = None;
+    {
+        let mut order = vec![
+            AudioFileFormat::FLAC_FLAC_24BIT,
+            AudioFileFormat::FLAC_FLAC,
+        ];
+        order.extend(
+            preferred_formats(kbps)
+                .iter()
+                .copied()
+                .filter(|format| playplay_eligible(*format)),
+        );
+        for candidate in order {
+            let Some(&candidate_id) = item.files.get(&candidate) else {
+                continue;
+            };
+            match session.spclient().playplay_license(&candidate_id).await {
+                Ok(response) => match <[u8; 24]>::try_from(response.as_ref()) {
+                    Ok(license) => {
+                        log::info!(
+                            "download of <{uri_text}> licensed through PlayPlay v5 as {}",
+                            format_name(candidate)
+                        );
+                        format = candidate;
+                        file_id = candidate_id;
+                        playplay_license = Some(license);
+                        break;
+                    }
+                    Err(_) => log::warn!(
+                        "PlayPlay license for <{uri_text}> {} was {} bytes, not 24",
+                        format_name(candidate),
+                        response.len()
+                    ),
+                },
+                Err(e) => {
+                    log::debug!("no PlayPlay license for <{uri_text}> {}: {e}", format_name(candidate))
+                }
+            }
+        }
+    }
 
     let track_id: SpotifyId = (&uri)
         .try_into()
@@ -728,26 +801,30 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
     }
 
     let key_began = std::time::Instant::now();
-    let audio_key = match session.audio_key().request(track_id, file_id).await {
-        Ok(key) => {
-            key_granted();
-            key
-        }
-        Err(e) => {
-            let refused = matches!(
-                e.error
-                    .downcast_ref::<librespot_core::audio_key::AudioKeyError>(),
-                Some(librespot_core::audio_key::AudioKeyError::AesKey)
-                    | Some(librespot_core::audio_key::AudioKeyError::Timeout)
-            );
-            return Err(if refused && refused_to_account() {
-                format!("{KEY_ACCOUNT_REFUSED}: {e}")
-            } else if refused {
-                format!("{KEY_THROTTLED}: {e}")
-            } else {
-                format!("no key for this track: {e}")
-            });
-        }
+    let audio_key = if playplay_license.is_some() {
+        None
+    } else {
+        Some(match session.audio_key().request(track_id, file_id).await {
+            Ok(key) => {
+                key_granted();
+                key
+            }
+            Err(e) => {
+                let refused = matches!(
+                    e.error
+                        .downcast_ref::<librespot_core::audio_key::AudioKeyError>(),
+                    Some(librespot_core::audio_key::AudioKeyError::AesKey)
+                        | Some(librespot_core::audio_key::AudioKeyError::Timeout)
+                );
+                return Err(if refused && refused_to_account() {
+                    format!("{KEY_ACCOUNT_REFUSED}: {e}")
+                } else if refused {
+                    format!("{KEY_THROTTLED}: {e}")
+                } else {
+                    format!("no key for this track: {e}")
+                });
+            }
+        })
     };
     // Timed here rather than at the end of the download, which is what it used
     // to be: the number reported was the key wait plus the whole transfer, so
@@ -902,7 +979,8 @@ async fn fetch(session: Session, uri_text: String, kbps: i32) -> Result<String, 
         "fileId": file_id.to_base16().unwrap_or_default(),
         "format": format_name(format),
         "bytes": done,
-        "key": bytes_to_hex(&audio_key.0),
+        "key": audio_key.as_ref().map(|key| bytes_to_hex(&key.0)),
+        "playplayLicense": playplay_license.map(|license| bytes_to_hex(&license)),
         "name": item.name,
         "durationMs": item.duration_ms,
         "isExplicit": item.is_explicit,

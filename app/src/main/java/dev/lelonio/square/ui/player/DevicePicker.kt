@@ -284,7 +284,7 @@ private fun DeviceRow(
                     switching -> stringResource(R.string.switching)
                     device.restricted -> stringResource(R.string.connect_device_restricted)
                     device.isActive -> stringResource(R.string.now_playing)
-                    else -> device.type
+                    else -> device.subtitle ?: device.type
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = GlassInkDim,

@@ -32,7 +32,10 @@ use futures_util::future::IntoStream;
 use http::{Uri, header::HeaderValue};
 use hyper::{
     HeaderMap, Method, Request,
-    header::{ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName, RANGE},
+    header::{
+        ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName, RANGE,
+        USER_AGENT,
+    },
 };
 use hyper_util::client::legacy::ResponseFuture;
 use protobuf::{Enum, EnumOrUnknown, Message, MessageFull};
@@ -796,6 +799,58 @@ impl SpClient {
         self.request(&Method::GET, &endpoint, None, None).await
     }
 
+    // PlayPlay v5 key license (Mystify protocol, issue Angelydapeely56/Mystify#137).
+    // The backend answers with the raw 24-byte license response that
+    // `square-playplay` turns into the stream cipher key.
+    pub async fn playplay_license(&self, file_id: &FileId) -> SpClientResult {
+        const PLAYPLAY_VERSION: u64 = 5;
+        const PLAYPLAY_APP_VERSION: &str = "130800620";
+        const PLAYPLAY_TOKEN: [u8; 16] = [
+            0x02, 0x9e, 0x6d, 0x79, 0xcf, 0xb7, 0x82, 0x0c, 0xa6, 0xc3, 0x59, 0x72, 0xd3, 0x3c,
+            0x44, 0x2a,
+        ];
+
+        let mut body = Vec::with_capacity(64);
+        playplay_field_varint(&mut body, 1, PLAYPLAY_VERSION);
+        playplay_field_bytes(&mut body, 2, &PLAYPLAY_TOKEN);
+        playplay_field_varint(&mut body, 4, 1); // INTERACTIVE
+        playplay_field_varint(&mut body, 5, 1); // AUDIO_TRACK
+        let timestamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        playplay_field_varint(&mut body, 6, timestamp);
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_static("Spotify/130800620 Linux/0 (PC desktop)"),
+        );
+        headers.insert("app-platform", HeaderValue::from_static("Linux"));
+        headers.insert(
+            "spotify-app-version",
+            HeaderValue::from_static(PLAYPLAY_APP_VERSION),
+        );
+        headers.insert(
+            "origin",
+            HeaderValue::from_static("https://spclient.wg.spotify.com"),
+        );
+
+        let endpoint = format!("/playplay/v1/key/{}", file_id.to_base16()?);
+        self.request_with_options(
+            &Method::POST,
+            &endpoint,
+            Some(headers),
+            Some(&body),
+            &RequestOptions::plain(),
+        )
+        .await
+    }
+
     pub fn stream_from_cdn<U>(
         &self,
         cdn_url: U,
@@ -975,4 +1030,29 @@ impl SpClient {
         )
         .await
     }
+}
+
+fn playplay_varint(out: &mut Vec<u8>, mut value: u64) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        out.push(byte);
+        if value == 0 {
+            break;
+        }
+    }
+}
+
+fn playplay_field_varint(out: &mut Vec<u8>, field: u32, value: u64) {
+    playplay_varint(out, (field as u64) << 3);
+    playplay_varint(out, value);
+}
+
+fn playplay_field_bytes(out: &mut Vec<u8>, field: u32, value: &[u8]) {
+    playplay_varint(out, ((field as u64) << 3) | 2);
+    playplay_varint(out, value.len() as u64);
+    out.extend_from_slice(value);
 }

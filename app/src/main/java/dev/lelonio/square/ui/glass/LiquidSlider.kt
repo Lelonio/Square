@@ -10,6 +10,7 @@
 
 package dev.lelonio.square.ui.glass
 
+import dev.lelonio.square.ui.glass.morph.glassAsleep
 import dev.lelonio.square.ui.glass.morph.liquidGlassIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -52,6 +53,7 @@ import dev.lelonio.square.ui.glass.backdrop.backdrops.layerBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberCombinedBackdrop
 import dev.lelonio.square.ui.glass.backdrop.backdrops.rememberLayerBackdrop
+import dev.lelonio.square.ui.glass.backdrop.RestingGlass
 import dev.lelonio.square.ui.glass.backdrop.drawBackdrop
 import dev.lelonio.square.ui.glass.backdrop.effects.blur
 import dev.lelonio.square.ui.glass.backdrop.effects.lens
@@ -86,6 +88,9 @@ fun LiquidSlider(
     // half the pane it sits in is what hangs the refraction shader.
     thumbRestScale: Float = 1f,
     thumbPressedScale: Float = 1.5f,
+    // LOCAL CHANGE: false puts the thumb where the value is however far that
+    // is, for a value caught up with before anybody has seen it.
+    springs: () -> Boolean = { true },
 ) {
 
     val trackBackdrop = rememberLayerBackdrop()
@@ -112,6 +117,7 @@ fun LiquidSlider(
         // given: a progress bar whose song turned into its video kept drawing
         // the thumb against the song's length, well past where the video was.
         val latestValue by rememberUpdatedState(value)
+        val latestSprings by rememberUpdatedState(springs)
         val animationScope = rememberCoroutineScope()
         var didDrag by remember { mutableStateOf(false) }
         val dampedDragAnimation = remember(animationScope) {
@@ -149,7 +155,9 @@ fun LiquidSlider(
                         // song) still springs. See snapValue.
                         val span = valueRange.endInclusive - valueRange.start
                         val step = kotlin.math.abs(value - dampedDragAnimation.targetValue)
-                        if (dampedDragAnimation.pressProgress <= 0f && step <= span * 0.02f) {
+                        if (dampedDragAnimation.pressProgress <= 0f &&
+                            (step <= span * 0.02f || !latestSprings())
+                        ) {
                             dampedDragAnimation.snapValue(value)
                         } else {
                             dampedDragAnimation.updateValue(value)
@@ -345,6 +353,10 @@ fun LiquidSlider(
                             1f - progress
                         }
                         drawRect(Color.White.copy(alpha = resting))
+                    },
+                    // At rest the thumb is white all over, whatever is behind it.
+                    resting = {
+                        if (glassAsleep(dampedDragAnimation.pressProgress)) RestingGlass.Covered else RestingGlass.None
                     }
                 )
                 // Required rather than asked for: a thumb taller than the

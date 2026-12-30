@@ -256,7 +256,7 @@ class PreferencesStore(context: Context) {
     private val _systemFont = MutableStateFlow(prefs.getBoolean(KEY_SYSTEM_FONT, false))
 
     /**
-     * The phone's own typeface instead of Inter.
+     * The phone's own typeface instead of Mix UI.
      *
      * Asked for by listeners whose phones set a face of their own (HyperOS,
      * One UI), next to which the app's thinner type read as out of place.
@@ -305,8 +305,8 @@ class PreferencesStore(context: Context) {
     private val _serifArtistNames = MutableStateFlow(prefs.getBoolean(KEY_SERIF_ARTIST_NAMES, true))
 
     /**
-     * An artist page without a drawn logo sets the name in Instrument Serif.
-     * Off, it takes the app's own face: the serif does not suit every artist.
+     * An artist page without a drawn logo sets the name in the display face.
+     * Off, it takes the app's own face: the display cut does not suit every artist.
      */
     val serifArtistNames: StateFlow<Boolean> = _serifArtistNames.asStateFlow()
 

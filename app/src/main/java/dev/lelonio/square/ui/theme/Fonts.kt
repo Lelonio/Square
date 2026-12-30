@@ -1,51 +1,30 @@
 package dev.lelonio.square.ui.theme
 
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import dev.lelonio.square.R
 
-/** The weights the app sets; anything else is interpolated between them. */
-private val WEIGHTS = listOf(300, 400, 500, 600, 700, 800, 900)
-
 /**
- * The app's own face.
- *
- * Inter rather than the face the reference uses. Apple's is SF Pro, and its
- * licence covers interfaces on Apple's platforms — putting the file inside an
- * Android package is redistribution, which that licence does not grant, whatever
- * the app is imitating. Inter was drawn for screens against the same brief and
- * shares what makes the reference's text look the way it does: an upright
- * grotesque with a tall x-height, open apertures and flat terminals. At the same
- * sizes and tracking it is very close, and it is ours to ship.
- *
- * One variable file rather than seven static ones: it weighs less than three of
- * them, and every weight in between is available — which the display sizes here
- * want, since a name set at 46sp needs a different weight from the same name at
- * 22.
+ * The app's own face: Spotify Mix UI, the interface face Mystify sets its
+ * whole window in (`themes::FONT` in the Mystify sources). Two static cuts —
+ * regular and bold — rather than a variable file; Compose resolves every
+ * weight the typography asks for to the nearer of the two.
  */
-@OptIn(ExperimentalTextApi::class)
-val Inter = FontFamily(
-    WEIGHTS.map { weight ->
-        Font(
-            R.font.inter,
-            weight = FontWeight(weight),
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
-        )
-    },
+val MixUi = FontFamily(
+    Font(R.font.spotify_mix_ui_regular, weight = FontWeight.Normal),
+    Font(R.font.spotify_mix_ui_bold, weight = FontWeight.Bold),
 )
 
 /**
- * The face an artist's name is set in on their page, where the catalogue has
- * no lettering of their own for it.
- *
- * A serif drawn for display sizes, so the name reads as the page's headline
- * rather than as the app's interface shouted larger. Instrument Serif, under
- * the SIL Open Font License; see assets/licenses/InstrumentSerif-OFL.txt.
+ * The display cut of the same family, `themes::TITLE_FONT` in Mystify: what
+ * a page's headline is set in. Bold and extrabold, matching the two title
+ * weights the interface uses.
  */
-val InstrumentSerif = FontFamily(Font(R.font.instrument_serif, weight = FontWeight.Normal))
+val MixUiTitle = FontFamily(
+    Font(R.font.spotify_mix_ui_title_bold, weight = FontWeight.Bold),
+    Font(R.font.spotify_mix_ui_title_extrabold, weight = FontWeight.ExtraBold),
+)
 
 /**
  * [content] with the system font scale held at [max] at most.

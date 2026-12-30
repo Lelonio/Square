@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -98,9 +99,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,6 +119,7 @@ import dev.lelonio.square.data.LyricLine
 import dev.lelonio.square.data.LyricWord
 import dev.lelonio.square.data.Lyrics
 import dev.lelonio.square.data.PreferencesStore.LyricsSyncMode
+import dev.lelonio.square.ui.components.changesWithin
 import dev.lelonio.square.ui.glass.backdrop.Backdrop
 import dev.lelonio.square.ui.glass.pressable
 import kotlin.math.abs
@@ -248,6 +254,9 @@ fun Modifier.scrollFocusEffect(
         val absDistance = abs(itemCenterY - focalPointY)
         val normalizedDistance = (absDistance / (viewportHeight / 2f)).coerceIn(0f, 1f)
         alpha = (1f - (normalizedDistance * 0.6f)).coerceIn(0.3f, 1f)
+        // Dimmed as it is drawn. Put on a layer for it, the line being sung was
+        // made again as a whole for every step of a word.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }
 
@@ -267,6 +276,61 @@ fun Modifier.overflowBounds(extra: Dp) = this.layout { measurable, constraints -
         placeable.place(-extraPx, -extraPx)
     }
 }
+
+/**
+ * Fades an item of the lyrics out towards the top and the bottom of the list.
+ *
+ * Only the lines that reach into a fade go through a buffer, and theirs stays
+ * as it is until the list moves on. The list used to go through one as a whole,
+ * made again, masked and copied to the screen for every step of a word lighting
+ * up in the middle of it, where nothing fades. And of the screen only the line
+ * with that word is drawn again; see [changesWithin].
+ */
+@Composable
+private fun Modifier.fadesAtEnds(index: Int, state: LazyListState): Modifier {
+    // More than a line's glow, its jump and its blur reach beyond it.
+    val room = 24.dp + 24.dp * LocalLyricVisualSettings.current.glowRadius.coerceAtLeast(1f)
+    val reach = with(LocalDensity.current) { room.toPx() }
+    val fades = remember(index, state, reach) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val item = info.visibleItemsInfo.find { it.index == index } ?: return@derivedStateOf true
+            val top = item.offset - info.viewportStartOffset
+            val height = info.viewportSize.height
+            top - reach < height * FADED_UNTIL || top + item.size + reach > height * FADED_FROM
+        }
+    }
+    return this
+        // It ends at its bounds: with room for the glow round the words.
+        .overflowBounds(room)
+        .graphicsLayer {
+            compositingStrategy = if (fades.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }
+        .changesWithin()
+        .drawWithContent {
+            drawContent()
+            if (!fades.value) return@drawWithContent
+            val info = state.layoutInfo
+            val item = info.visibleItemsInfo.find { it.index == index } ?: return@drawWithContent
+            val listTop = room.roundToPx() - (item.offset - info.viewportStartOffset).toFloat()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    FADED_UNTIL to Color.Black,
+                    FADED_FROM to Color.Black,
+                    1f to Color.Transparent,
+                    startY = listTop,
+                    endY = listTop + info.viewportSize.height,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        .padding(room)
+}
+
+/** Where the lyrics have faded in from the top, and where they begin to fade out, of the list's height. */
+private const val FADED_UNTIL = 0.14f
+private const val FADED_FROM = 0.84f
 
 /**
  * Ensures every synced lyric line has word-level timings (timer-estimated when the
@@ -380,6 +444,8 @@ fun LyricsView(
 
     val playbackSpeed by dev.lelonio.square.playback.AudioEffects.speed.collectAsStateWithLifecycle()
     val smoothProgressState = rememberSmoothPosition(positionMs, isPlaying, lyrics, playbackSpeed, live)
+    val playingNow by rememberUpdatedState(isPlaying)
+    val songMoving = remember { { playingNow } }
 
     val activeLyricIndexState = remember(lyrics, lines, smoothProgressState) {
         derivedStateOf {
@@ -451,27 +517,17 @@ fun LyricsView(
             .fillMaxSize()
             .graphicsLayer { clip = false },
     ) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides noOpBringIntoViewSpec,
+            LocalSongMoving provides songMoving,
+        ) {
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(top = 64.dp, bottom = 180.dp, start = 0.dp, end = 0.dp),
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { clip = false }
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.14f to Color.Black,
-                                0.84f to Color.Black,
-                                1f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
+                    .graphicsLayer { clip = false },
             ) {
                 if (hasIntro) {
                     item(key = "intro_prelude_dots") {
@@ -487,6 +543,7 @@ fun LyricsView(
                                 onSeek(0L)
                             },
                             modifier = Modifier
+                                .fadesAtEnds(index = 0, state = listState)
                                 .scrollFocusEffect(index = 0, lazyListState = listState),
                         )
                     }
@@ -512,6 +569,7 @@ fun LyricsView(
 
                     Column(
                         modifier = Modifier
+                            .fadesAtEnds(index = itemIndex, state = listState)
                             .scrollFocusEffect(index = itemIndex, lazyListState = listState),
                     ) {
                         LyricLineItem(
@@ -621,6 +679,9 @@ fun LyricsView(
 }
 
 private const val MAX_EXTRAPOLATION_MS = 650L
+
+/** Whether the song is moving on, asked by what pulses with it; see [PulsingGlowDot]. */
+private val LocalSongMoving = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /**
  * The position the words follow, frame by frame: what is heard ([live], for
@@ -748,12 +809,20 @@ private fun PulsingGlowDot(
 ) {
     val visualSettings = LocalLyricVisualSettings.current
 
+    val playing = LocalSongMoving.current
     val jumpProgress = remember { Animatable(0f) }
     LaunchedEffect(isActive, isLooping) {
         if (isActive) {
             if (isLooping) {
                 delay(staggerDelay.toLong())
                 while (isActive) {
+                    // Paused, the pulse under way is finished and no other
+                    // begun. Going on, the dots wait for each other again: all
+                    // three began at once, and the wave was gone.
+                    if (!playing()) {
+                        snapshotFlow { playing() }.first { it }
+                        delay(staggerDelay.toLong())
+                    }
                     jumpProgress.animateTo(1f, tween(1800, easing = AppleEase))
                     jumpProgress.snapTo(0f)
                 }
@@ -995,7 +1064,7 @@ private fun LyricLineItem(
         animationSpec = tween(durationMillis = 1000, easing = AppleSmooth),
         label = "lyricBlur",
     )
-    val effectiveBlur = animatedBlur + (aboveBlurBoost.value * 4f)
+    val blurred by remember { derivedStateOf { animatedBlur + (aboveBlurBoost.value * 4f) > LEAST_BLUR } }
     val originX = if (isOpposite) 1f else 0f
 
     Box(
@@ -1018,17 +1087,27 @@ private fun LyricLineItem(
                 transformOrigin = TransformOrigin(originX, 0.5f)
                 clip = false
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    renderEffect = if (effectiveBlur > 0.4f) {
-                        RenderEffect
-                            .createBlurEffect(effectiveBlur, effectiveBlur, Shader.TileMode.DECAL)
-                            .asComposeRenderEffect()
-                    } else {
-                        null
-                    }
-                }
             }
+            .then(
+                // On a layer of its own, there while the line is out of focus. A
+                // layer that has had an effect goes on drawing into a buffer
+                // without it, and the line being sung went through that one
+                // whole for every step of a word.
+                if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.graphicsLayer {
+                        val blur = animatedBlur + (aboveBlurBoost.value * 4f)
+                        renderEffect = if (blur > LEAST_BLUR) {
+                            RenderEffect
+                                .createBlurEffect(blur, blur, Shader.TileMode.DECAL)
+                                .asComposeRenderEffect()
+                        } else {
+                            null
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .padding(start = 24.dp, end = 16.dp, top = 19.dp, bottom = 19.dp)
             .zIndex(if (highlighted) 100f else 1f),
     ) {
@@ -1447,6 +1526,9 @@ class LyricSpring(initial: Float, private val frequency: Float, private val damp
         }
     }
 
+    /** Where it is going, and no longer moving: another step changes nothing to be seen. */
+    fun rests(): Boolean = abs(position - goal) < SETTLED && abs(velocity) < SETTLED
+
     fun step(dt: Float): Float {
         if (dt <= 0f) return position
         val w = frequency * 2f * Math.PI.toFloat()
@@ -1467,6 +1549,9 @@ class LyricSpring(initial: Float, private val frequency: Float, private val damp
         return position
     }
 }
+
+/** Less than this from its goal a spring counts as there: a twentieth of a pixel at the most. */
+private const val SETTLED = 0.0005f
 
 private val WordScaleSpline = NaturalCubicSpline(floatArrayOf(0f, 0.7f, 1f), floatArrayOf(0.95f, 1.0505f, 1f))
 private val WordYOffsetSpline = NaturalCubicSpline(floatArrayOf(0f, 0.9f, 1f), floatArrayOf(1f / 100f, -(1f / 60f), 0f))
@@ -1494,6 +1579,8 @@ private class GlyphSprings(scale: Float, yOffset: Float, glow: Float) {
     val scale = LyricSpring(scale, 0.70f, 0.75f)
     val yOffset = LyricSpring(yOffset, 1.10f, 0.60f)
     val glow = LyricSpring(glow, 0.90f, 0.70f)
+
+    fun rest(): Boolean = scale.rests() && yOffset.rests() && glow.rests()
 }
 
 private fun phaseOf(now: Long, start: Long, end: Long): Int = when {
@@ -1560,6 +1647,15 @@ fun KaraokeWordItem(
     }
 }
 
+/**
+ * [text], lit up to where [anim] has got to.
+ *
+ * What lights it is a layer that is pushed across the word, not a gradient drawn
+ * at another place each time. Anything drawn again in a window of Compose has the
+ * whole window made again, and with a word always on its way that was the cover,
+ * the glass and every other line on every frame of a song. A layer that is only
+ * moved leaves all of them be.
+ */
 @Composable
 private fun GradientGlyphText(
     text: String,
@@ -1570,34 +1666,59 @@ private fun GradientGlyphText(
     val litAlpha = if (isBackground) 0.60f else LIT_ALPHA
     val unlitAlpha = if (isBackground) 0.30f else UNLIT_ALPHA
 
-    Text(
-        text = text,
-        color = Color.White,
-        softWrap = false,
-        style = style,
-        modifier = Modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val w = size.width
-                if (w > 0f) {
-                    val start = anim.gradient.floatValue * w
+    Box(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        Text(
+            text = text,
+            color = Color.White,
+            softWrap = false,
+            style = style,
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                // As wide as it takes to cover the word at either end of its way.
+                .layout { measurable, constraints ->
+                    val width = constraints.maxWidth
+                    val mask = measurable.measure(
+                        Constraints.fixed((width * MASK_WIDTHS).roundToInt() + 2, constraints.maxHeight),
+                    )
+                    layout(width, constraints.maxHeight) {
+                        mask.placeWithLayer(-(width * MASK_LIT).roundToInt() - 1, 0) {
+                            translationX = anim.gradient.floatValue * width
+                            blendMode = BlendMode.DstIn
+                        }
+                    }
+                }
+                .drawBehind {
+                    val word = (size.width - 2f) / MASK_WIDTHS
+                    val start = (word * MASK_LIT).roundToInt() + 1f
                     drawRect(
-                        brush = Brush.horizontalGradient(
+                        Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Black.copy(alpha = litAlpha),
                                 Color.Black.copy(alpha = unlitAlpha),
                             ),
                             startX = start,
-                            endX = start + w * GRADIENT_SOFT_EDGE,
+                            endX = start + word * GRADIENT_SOFT_EDGE,
                         ),
-                        blendMode = BlendMode.DstIn,
                     )
-                }
-            },
-    )
+                },
+        )
+    }
 }
 
+/** How far the lit part of the mask reaches, and all of it, in widths of the word. */
+private const val MASK_LIT = 1.05f
+private const val MASK_WIDTHS = 2.3f
+
+/**
+ * The light round [text], as strong and as wide as [anim] has it glow.
+ *
+ * It widens as it gets stronger. Drawn again at every step of that it had the
+ * whole window made again, and as a blur of a layer it took several passes for
+ * each letter. So it is drawn a few times over, each at a width of its own, and
+ * what changes is only how much is seen of each; see [GradientGlyphText].
+ */
 @Composable
 private fun GlowGlyphText(
     text: String,
@@ -1606,30 +1727,50 @@ private fun GlowGlyphText(
     alphaPerGlow: Float,
     blurBase: Float,
     blurPerGlow: Float,
+    widths: Int,
 ) {
     val visualSettings = LocalLyricVisualSettings.current
     val density = LocalDensity.current.density
-    val glowStep by remember(anim) {
-        derivedStateOf { (anim.glow.floatValue.coerceAtLeast(0f) * 20f).roundToInt() }
-    }
-    if (glowStep > 0 && visualSettings.glowIntensity > 0f && visualSettings.glowRadius > 0f) {
-        val g = glowStep / 20f
-        Text(
-            text = text,
-            color = Color.Transparent,
-            softWrap = false,
-            style = style.copy(
-                shadow = Shadow(
-                    color = Color.White.copy(
-                        alpha = (g * alphaPerGlow * visualSettings.glowIntensity).coerceIn(0f, 1f),
-                    ),
-                    offset = Offset.Zero,
-                    blurRadius = (blurBase + blurPerGlow * g) * density * visualSettings.glowRadius,
-                ),
-            ),
-        )
+    val glows by remember(anim) { derivedStateOf { anim.glow.floatValue >= LEAST_GLOW } }
+    if (!glows || visualSettings.glowIntensity <= 0f || visualSettings.glowRadius <= 0f) return
+    val measurer = rememberTextMeasurer()
+    val word = remember(measurer, text, style) { measurer.measure(text, style, softWrap = false) }
+    val size = with(LocalDensity.current) { DpSize(word.size.width.toDp(), word.size.height.toDp()) }
+    Box(Modifier.size(size)) {
+        for (i in 1..widths) {
+            val shadow = Shadow(
+                // Not quite opaque: the platform gives one that is the text's
+                // own alpha, and the text is not drawn.
+                color = Color(0xFEFFFFFF),
+                offset = Offset.Zero,
+                blurRadius = (blurBase + blurPerGlow * i / widths) * density * visualSettings.glowRadius,
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val g = anim.glow.floatValue.coerceAtLeast(0f)
+                        // Between two of the widths, some of either.
+                        val at = (g * widths).coerceIn(1f, widths.toFloat())
+                        val share = (1f - abs(at - i)).coerceAtLeast(0f)
+                        alpha = (g * alphaPerGlow * visualSettings.glowIntensity).coerceIn(0f, 1f) * share
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                    .drawBehind { drawText(word, color = Color.Transparent, shadow = shadow) },
+            )
+        }
     }
 }
+
+/** A line less out of focus than this, in pixels, is sharp. */
+private const val LEAST_BLUR = 0.4f
+
+/** Less than this of a glow is not to be seen. */
+private const val LEAST_GLOW = 0.025f
+
+/** How many widths the glow is drawn at round a word, where it hardly widens, and round a letter. */
+private const val WORD_GLOW_WIDTHS = 2
+private const val LETTER_GLOW_WIDTHS = 4
 
 private const val LEAD_BASE_FONT_SP = 38.4f
 private const val LEAD_BASE_LINE_HEIGHT_SP = 46f
@@ -1682,14 +1823,22 @@ private fun KaraokePlainWord(
 
     LaunchedEffect(word) {
         val springs = GlyphSprings(WordScaleSpline.at(0f), WordYOffsetSpline.at(0f), GlowSpline.at(0f))
+        var first = true
         var last = 0L
+        var shownAt = -1L
         while (true) {
+            // With the song standing still and the springs settled there is
+            // nothing to draw: no frame is asked for until it moves on.
+            if (!first && progress() == shownAt && springs.rest()) {
+                snapshotFlow { progress() }.first { it != shownAt }
+                last = 0L
+            }
             withFrameNanos { nanos ->
-                val first = last == 0L
-                val dt = if (first) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                val dt = if (last == 0L) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = nanos
 
                 val now = progress()
+                shownAt = now
                 val pct = progressOf(now, word.startMs, word.endMs)
                 val at = when (phaseOf(now, word.startMs, word.endMs)) {
                     0 -> 0f
@@ -1708,6 +1857,7 @@ private fun KaraokePlainWord(
                     2 -> 1f
                     else -> GRADIENT_REST + 1.2f * pct
                 }
+                first = false
             }
         }
     }
@@ -1741,6 +1891,7 @@ private fun KaraokePlainWord(
                     alphaPerGlow = if (isBackground) 0.25f else 0.35f,
                     blurBase = 4f,
                     blurPerGlow = 2f,
+                    widths = WORD_GLOW_WIDTHS,
                 )
                 GradientGlyphText(text, style, anim, isBackground = isBackground)
             }
@@ -1793,15 +1944,22 @@ private fun KaraokeLetterGroup(
         val restScale = LetterScaleSpline.at(0f)
         val restY = LetterYOffsetSpline.at(0f)
         val restGlow = GlowSpline.at(0f)
+        var first = true
         var last = 0L
+        var shownAt = -1L
 
         while (true) {
+            // As for a whole word above.
+            if (!first && progress() == shownAt && wordSprings.rest() && letterSprings.all { it.rest() }) {
+                snapshotFlow { progress() }.first { it != shownAt }
+                last = 0L
+            }
             withFrameNanos { nanos ->
-                val first = last == 0L
-                val dt = if (first) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                val dt = if (last == 0L) 0f else ((nanos - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = nanos
 
                 val now = progress()
+                shownAt = now
                 val wordPhase = phaseOf(now, word.startMs, word.endMs)
                 val wordAt = when (wordPhase) {
                     0 -> 0f
@@ -1883,6 +2041,7 @@ private fun KaraokeLetterGroup(
                     anim.glow.floatValue = springs.glow.step(dt)
                     anim.gradient.floatValue = tGrad
                 }
+                first = false
             }
         }
     }
@@ -1964,6 +2123,7 @@ private fun KaraokeLetterItem(
             alphaPerGlow = if (isBackground) 1.25f else 1.85f,
             blurBase = 4f,
             blurPerGlow = 12f,
+            widths = LETTER_GLOW_WIDTHS,
         )
         GradientGlyphText(text, style, anim, isBackground = isBackground)
     }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,12 +19,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.lelonio.square.R
 import dev.lelonio.square.ui.theme.Ink
+import kotlin.math.ceil
 
 /**
  * The name, drawn rather than typeset.
@@ -45,33 +52,47 @@ fun SquareWordmark(
     modifier: Modifier = Modifier,
     color: Color = Ink,
 ) {
-    Canvas(
+    Spacer(
         modifier
             .height(height)
             // 6 glyphs on a 9.5-unit advance, over a 12-unit box.
-            .width(height * (6f * 9.5f / 12f)),
-    ) {
-        val unit = size.height / 12f
-        // The stroke stays near one unit and the advance well over the glyph
-        // width, or the counters close up and the word turns into a dark block.
-        val stroke = unit * 1.15f
-        val path = Path()
-        GLYPHS.forEachIndexed { index, lines ->
-            val originX = index * 9.5f * unit + stroke / 2f
-            lines.forEach { points ->
-                points.forEachIndexed { at, (gx, gy) ->
-                    val x = originX + gx * unit
-                    val y = gy * unit + stroke / 2f
-                    if (at == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            .width(height * (6f * 9.5f / 12f))
+            .drawnOnce {
+                val unit = it.height / 12f
+                // The stroke stays near one unit and the advance well over the glyph
+                // width, or the counters close up and the word turns into a dark block.
+                val stroke = unit * 1.15f
+                val path = Path()
+                GLYPHS.forEachIndexed { index, lines ->
+                    val originX = index * 9.5f * unit + stroke / 2f
+                    lines.forEach { points ->
+                        points.forEachIndexed { at, (gx, gy) ->
+                            val x = originX + gx * unit
+                            val y = gy * unit + stroke / 2f
+                            if (at == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                    }
                 }
-            }
-        }
-        drawPath(
-            path,
-            color = color,
-            style = Stroke(width = stroke, cap = StrokeCap.Square, join = StrokeJoin.Miter),
-        )
-    }
+                drawPath(
+                    path,
+                    color = color,
+                    style = Stroke(width = stroke, cap = StrokeCap.Square, join = StrokeJoin.Miter),
+                )
+            },
+    )
+}
+
+/**
+ * Draws [lines] into a picture the renderer keeps, and that from then on: as
+ * strokes they were rasterised again on every frame anything on the page moved.
+ * They may run past the bottom of the box, as a Q's tail does, by a quarter of it.
+ */
+internal fun Modifier.drawnOnce(lines: DrawScope.(box: Size) -> Unit): Modifier = drawWithCache {
+    val box = size
+    val layer = obtainGraphicsLayer()
+    layer.compositingStrategy = CompositingStrategy.Offscreen
+    layer.record(size = IntSize(ceil(box.width).toInt(), ceil(box.height * 1.25f).toInt())) { lines(box) }
+    onDrawBehind { drawLayer(layer) }
 }
 
 /**

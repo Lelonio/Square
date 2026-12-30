@@ -149,6 +149,11 @@ default-features = false
 [dependencies.rand_distr]
 version = "0.5"
 
+# LOCAL PATCH: PlayPlay v5 stream decryption for Spotify files that no longer
+# answer the legacy audio-key endpoint. See native/playplay.
+[dependencies.square-playplay]
+path = "../../playplay"
+
 [dependencies.rodio]
 version = "0.21"
 features = ["playback"]

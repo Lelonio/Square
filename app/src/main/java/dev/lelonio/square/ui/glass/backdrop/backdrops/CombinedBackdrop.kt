@@ -63,7 +63,13 @@ private class Combined2Backdrops(
         with(backdrop1) { drawBackdrop(density, coordinates, layerBlock) }
         with(backdrop2) { drawBackdrop(density, coordinates, layerBlock) }
     }
+
+    override val captureSources = sourcesOf(backdrop1, backdrop2)
 }
+
+/** All the pages of [backdrops] in order, or null if one of them is not only pages. */
+private fun sourcesOf(vararg backdrops: Backdrop): List<LayerBackdrop>? =
+    backdrops.map { it.captureSources ?: return null }.flatten()
 
 @Immutable
 private class Combined3Backdrops(
@@ -86,6 +92,8 @@ private class Combined3Backdrops(
         with(backdrop2) { drawBackdrop(density, coordinates, layerBlock) }
         with(backdrop3) { drawBackdrop(density, coordinates, layerBlock) }
     }
+
+    override val captureSources = sourcesOf(backdrop1, backdrop2, backdrop3)
 }
 
 @Immutable
@@ -105,4 +113,6 @@ private class CombinedBackdrops(
             with(backdrop) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
+
+    override val captureSources = sourcesOf(*backdrops)
 }

@@ -264,12 +264,11 @@ fun LibraryScreen(
             // Made again as a page shrinks away over it, the library fills in a
             // few entries to a frame: all of them at once was one long frame
             // just as the page set off back. The one it is shrinking into is
-            // there from the first. A mid-range phone makes it in one go.
+            // there from the first.
             val stagger = remember {
                 androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
                     Stagger(
-                        staged = !dev.lelonio.square.ui.perf.DeviceTier.midRange &&
-                            dev.lelonio.square.ui.PageMorph.shrinking(),
+                        staged = dev.lelonio.square.ui.PageMorph.shrinking(),
                         first = dev.lelonio.square.ui.PageMorph.returningTo,
                     )
                 }
