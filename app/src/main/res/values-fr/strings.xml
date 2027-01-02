@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app\'s text, in French.
+    The app's text. values/ is the English base, which a locale nobody
+    translated falls back to; every values-* folder is kept in step with it
+    through Crowdin (see crowdin.yml).
 -->
 <resources>
     <string name="app_name">Square</string>
-
     <!-- Shared -->
     <string name="back">Retour</string>
     <string name="close">Fermer</string>
@@ -29,7 +30,6 @@
     <string name="credits_writers">Auteurs</string>
     <string name="credits_producers">Producteurs</string>
     <string name="search_history">D\'après vos recherches</string>
-    <string name="search_top_results">Meilleurs résultats</string>
     <string name="lyrics_match">Correspondance des paroles</string>
     <string name="retry">Réessayer</string>
     <string name="log_out">Se déconnecter</string>
@@ -74,7 +74,6 @@
     <string name="log_in_with_spotify">Se connecter avec Spotify</string>
     <string name="connect">Connecter</string>
     <string name="client_id">ID client</string>
-
     <!-- Home -->
     <string name="good_morning">Bonjour</string>
     <string name="good_afternoon">Bon après-midi</string>
@@ -92,7 +91,6 @@
     <string name="all_time_favourites">Vos favoris de toujours</string>
     <string name="cannot_connect">Impossible de joindre Spotify.</string>
     <string name="rootlist_unavailable">playlists indisponibles</string>
-
     <!-- Library -->
     <string name="recently_opened">Ouverts récemment</string>
     <string name="spotify_order">Ordre Spotify</string>
@@ -104,7 +102,6 @@
     <string name="item_count">%1$d éléments</string>
     <string name="artist_count">%1$d artistes</string>
     <string name="album_count">%1$d albums</string>
-
     <!-- Playlist, album, artist -->
     <string name="playlist_order">Ordre de la playlist</string>
     <string name="recently_added">Ajoutés récemment</string>
@@ -118,7 +115,6 @@
     <string name="minutes_only">%1$dmin</string>
     <string name="artist_needs_app">L\'ouverture d\'un artiste nécessite votre propre application Spotify ; configurez-la dans Recherche.</string>
     <string name="liked_songs_failed">Impossible de lire les titres likés ; réessayez dans un instant.</string>
-
     <!-- Track menu -->
     <string name="add_to_queue">Ajouter à la file d\'attente</string>
     <string name="add_to_playlist">Ajouter à une playlist</string>
@@ -142,7 +138,6 @@
     <string name="unlike_failed">Impossible de retirer des titres likés.</string>
     <string name="permission_needed">Square a besoin d\'une autorisation qui ne lui a pas été accordée. Reconnectez le compte dans les paramètres.</string>
     <string name="remove_failed">%1$s n\'a pas pu être modifié. Réessayez dans un instant.</string>
-
     <!-- Player -->
     <string name="play_on">Lire sur</string>
     <string name="no_devices">Aucun appareil disponible</string>
@@ -171,11 +166,9 @@
     <string name="shuffle_play">Lecture aléatoire</string>
     <string name="unnamed">Sans nom</string>
     <string name="preset_original">Original</string>
-
     <!-- Search -->
     <string name="search_placeholder">Titres, artistes, albums, playlists</string>
     <string name="search_prompt">Recherchez quelque chose à écouter</string>
-
     <!-- Settings -->
     <string name="account">Compte</string>
     <string name="not_connected">Non connecté</string>
@@ -243,10 +236,8 @@
     <string name="youtube_expired_body">YouTube Music n\'accepte plus cette connexion. Les pages s\'ouvrent toujours sans elle ; reconnectez-vous pour accéder à votre accueil et à votre bibliothèque.</string>
     <string name="later">Plus tard</string>
     <string name="needs_your_app">Vous avez besoin de votre propre application Spotify : configurez-la dans Recherche.</string>
-
     <!-- Web API setup -->
     <string name="redirect_uri_note">Cette URI de redirection exacte doit être ajoutée à l\'application :</string>
-
     <!-- Onboarding -->
     <string name="onboarding_start">Commencer l\'écoute</string>
     <string name="onboarding_welcome_1">Votre musique Spotify, avec paroles, Canvas et effets audio.</string>
@@ -261,7 +252,6 @@
     <string name="onboarding_done_1">L\'accueil affiche vos playlists, et la loupe recherche dans tout le catalogue.</string>
     <string name="onboarding_done_2">Dans le lecteur, faites glisser pour changer de titre et ouvrez les paroles, la file d\'attente et les effets depuis la barre sous la pochette.</string>
     <string name="onboarding_done_3">Vous pouvez revoir ce guide depuis les Paramètres, en touchant votre photo sur la page d\'accueil.</string>
-
     <!-- Auth -->
     <string name="browser_return">Vous pouvez revenir à l\'application.</string>
     <string name="language">Langue</string>
@@ -398,7 +388,6 @@
     <string name="pin">Épingler en haut</string>
     <string name="unpin">Désépingler</string>
     <string name="radio">Radio</string>
-
     <string name="glass">Verre</string>
     <string name="glass_performance">Le plus rapide</string>
     <string name="glass_performance_note">Un film teinté, sans échantillonnage de l\'arrière-plan. Coûte à peu près autant que l\'affichage d\'un rectangle.</string>
@@ -433,7 +422,6 @@
     <string name="glass_where_mini_player">Verre sur la barre de lecture</string>
     <string name="glass_where_player">Verre dans le lecteur</string>
     <string name="glass_reset">Revenir au profil</string>
-
     <string name="bar_folds">Barre rétractable</string>
     <string name="bar_folds_note">La barre inférieure se réduit en pilule lors du défilement. C\'est l\'animation la plus gourmande de l\'application : la désactiver est plus fluide sur les téléphones anciens.</string>
     <string name="delete_playlist_title">Supprimer cette playlist ?</string>
@@ -449,38 +437,6 @@
     <string name="playback_refused_account">Spotify n\'autorise pas ce compte à lire des titres dans des applications comme Square. L\'application ne peut pas corriger cela ; un autre compte Premium peut fonctionner.</string>
     <string name="downloaded">Téléchargé</string>
     <string name="local_file">Fichier local</string>
-    <string name="imported_file">Fichier importé</string>
-    <string name="upload_action">Importer dans la bibliothèque Spotify</string>
-    <string name="upload_no_room">Plus de place pour les importations sur Spotify</string>
-    <string name="upload_failed">Impossible d\'importer « %1$s »</string>
-    <string name="create_import">Importer dans votre bibliothèque</string>
-    <string name="create_import_note">Conservez vos fichiers locaux sur Spotify</string>
-    <string name="import_row">Importer</string>
-    <string name="filter_imported">Importés</string>
-    <string name="filter_this_device">Cet appareil</string>
-    <string name="only_this_device">Cet appareil uniquement</string>
-    <string name="uploads_used">%1$s sur %2$d heures d\'importation utilisées</string>
-    <string name="uploads_running">Importation en cours : %1$d</string>
-    <string name="upload_channel">Importations</string>
-    <string name="upload_stage_prepare">Préparation du fichier…</string>
-    <string name="upload_stage_send">Envoi vers Spotify · %1$d %%</string>
-    <string name="upload_stage_ready">Spotify le prépare…</string>
-    <string name="upload_count">%1$d sur %2$d</string>
-    <string name="upload_over_done">Dans votre bibliothèque Spotify</string>
-    <string name="upload_over_pending">Envoyé. Spotify le prépare encore</string>
-    <string name="upload_over_already">Déjà dans votre bibliothèque Spotify</string>
-    <string name="upload_over_failed">Échec de l\'importation</string>
-    <string name="upload_batch_over">Importés : %1$d · Non importés : %2$d</string>
-    <string name="import_info">Comment fonctionne l\'importation</string>
-    <string name="import_info_what">Importer un fichier audio l\'ajoute à votre bibliothèque Spotify. Vous pouvez ensuite l\'écouter sur tous les appareils avec votre compte, même là où le fichier n\'est pas.</string>
-    <string name="import_info_how">Comment importer</string>
-    <string name="import_info_how_text">Touchez Importer et choisissez un ou plusieurs fichiers, ou ouvrez le menu d\'un titre de cet appareil.</string>
-    <string name="import_info_play">En streaming ou depuis le téléphone</string>
-    <string name="import_info_play_text">Les titres importés sont écoutés en streaming et utilisent des données. Ceux de « Cet appareil uniquement » sont lus depuis le téléphone, même sans connexion.</string>
-    <string name="import_info_room">Espace et confidentialité</string>
-    <string name="import_info_room_text">Les importations utilisent les heures de votre compte, indiquées sous le titre. Elles restent privées, sauf si vous les partagez sur Spotify. N\'importez que des fichiers que vous avez le droit d\'utiliser.</string>
-    <string name="import_info_remove">Supprimer un fichier</string>
-    <string name="import_info_remove_text">Un fichier importé se supprime dans l\'application Spotify. Le fichier du téléphone n\'est pas touché.</string>
     <string name="downloading">Téléchargement</string>
     <string name="downloads">Téléchargements</string>
     <string name="download_count">%1$d téléchargés</string>
@@ -575,9 +531,7 @@
     <string name="video_unavailable">Le clip officiel ne peut pas être lu : affichage de la vidéo du titre.</string>
     <string name="added_to_queue">Ajouté à la file d\'attente : %s</string>
     <string name="videos">Vidéos</string>
-    <string name="device_this_app" translatable="false">%1$s (Square)</string>
     <string name="web_playback_on">Spotify refuse à ce compte les clés nécessaires à la lecture de ses titres : lecture via le mode lecteur web. Spotify Connect et les téléchargements ne sont pas disponibles ainsi.</string>
-
     <!-- Official Spotify SDK proof of concept. -->
     <string name="web_sdk_title">Lecture web Spotify · prototype</string>
     <string name="web_sdk_open">Ouvrir le test de lecture</string>
@@ -627,7 +581,6 @@
     <string name="suggested_songs_note">Selon le contenu de cette playlist</string>
     <string name="refresh_suggestions">Actualiser</string>
     <string name="add_to_this_playlist">Ajouter à cette playlist</string>
-
     <string name="followed_releases_empty">Aucune sortie au cours des douze derniers mois chez les artistes que vous suivez.</string>
     <string name="followed_releases_no_artists">Suivez des artistes pour voir ici leurs nouveaux albums et singles.</string>
     <string name="followed_releases_partial">Certains artistes n\'ont pas pu être mis à jour. Vous pouvez réessayer.</string>
@@ -635,7 +588,6 @@
     <string name="followed_releases_connect">Connectez Spotify dans les paramètres pour voir les sorties des artistes que vous suivez.</string>
     <string name="new_from_followed_artists">Nouveautés de vos artistes</string>
     <string name="connected_device_label">Afficher l\'appareil connecté</string>
-
     <string name="recap_title">Votre mois en musique</string>
     <string name="recap_plays">%1$d lectures</string>
     <string name="recap_minutes">%1$d minutes dans Square</string>
@@ -717,7 +669,6 @@
     <string name="lyrics_preferred_note">Seules les paroles provenant de la source choisie sont affichées : si elle n\'en a aucune pour le titre, aucune parole n\'est affichée. Le mode Automatique choisit la meilleure source disponible.</string>
     <string name="youtube_account_fallback_name">Compte Google</string>
     <string name="youtube_sign_in_failed">Impossible de se connecter à YouTube Music. Réessayez, et si le problème persiste, enregistrez un rapport dans Paramètres → À propos.</string>
-    <string name="spotify_dj" translatable="false">DJ</string>
     <string name="spotify_dj_title">Spotify DJ, avec sa voix</string>
     <string name="spotify_dj_starting">Le DJ se prépare…</string>
     <string name="spotify_dj_failed">Le DJ n\'est pas disponible pour le moment. Réessayez plus tard.</string>
@@ -830,7 +781,6 @@
     <string name="wrapped_title">Votre Wrapped %1$d</string>
     <string name="wrapped_subtitle">Revivez votre année sur Spotify.</string>
     <string name="wrapped_go">C\'est parti !</string>
-    <string name="wrapped_chip" translatable="false">Wrapped</string>
     <string name="wrapped_for_you">Vos meilleurs titres</string>
     <string name="lyrics_syllable">Syllabe par syllabe</string>
     <string name="lyrics_sync_mode">Synchronisation</string>
@@ -850,33 +800,4 @@
     <string name="lyrics_jump">Saut</string>
     <string name="lyrics_size">Taille des paroles</string>
     <string name="lyrics_recenter">Revenir à la chanson</string>
-    <string name="lyrics_in_notification">Ligne dans la notification</string>
-    <string name="lyrics_in_notification_summary">Afficher la ligne chantée sous le titre dans la notification et sur l\'écran de verrouillage</string>
-    <string name="share_song">Partager le titre</string>
-    <string name="glass_clear_player">Verre du lecteur plus rapide</string>
-    <string name="glass_bar_blur">Barre du haut floutée</string>
-    <string name="glass_group_effects">Effets</string>
-    <string name="create_playlist">Playlist</string>
-    <string name="create_collaborative">Playlist collaborative</string>
-    <string name="create_mixed">Playlist mixée</string>
-    <string name="create_blend">Blend</string>
-    <string name="create_jam">Jam</string>
-    <string name="create_link_failed">Impossible de créer le lien d\'invitation</string>
-    <string name="create_mix_failed">La playlist a été créée, mais Spotify ne l\'a pas mixée</string>
-    <string name="blend_share_text">Crée un Blend avec moi sur Spotify</string>
-    <string name="collaborative_share_text">Ajoute des titres à %1$s avec moi</string>
-    <string name="blend_joined">Blend créé : il est dans ta bibliothèque</string>
-    <string name="blend_join_failed">Impossible de rejoindre le Blend</string>
-    <string name="contributor_joined">Tu peux maintenant ajouter des titres à cette playlist</string>
-    <string name="contributor_join_failed">Impossible de rejoindre la playlist</string>
-    <string name="create_playlist_note">Des titres et épisodes de ton choix</string>
-    <string name="create_collaborative_note">Avec tes amis : eux aussi ajoutent des titres</string>
-    <string name="create_mixed_note">Des titres qui s\'enchaînent comme chez un DJ</string>
-    <string name="create_blend_note">Tes goûts et ceux d\'un ami, dans une playlist</string>
-    <string name="create_jam_note">Écoutez ensemble, où que vous soyez</string>
-    <string name="web_api_optional">TA PROPRE CLÉ (FACULTATIF)</string>
-    <string name="web_api_fallback_explainer">Square fonctionne avec ta seule connexion Spotify. Si quelque chose ne se charge pas, il peut aussi interroger l\'API web de Spotify, qui limite les requêtes par application : crée ta propre app dans le tableau de bord développeur et colle ici son client ID, et cette limite sera à toi seul.</string>
 </resources>
-                
-
-                
